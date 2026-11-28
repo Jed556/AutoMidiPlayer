@@ -1,14 +1,14 @@
 use crate::logging::{self, LogChannel};
 use chrono::{DateTime, Utc};
-use sentry::protocol::Event;
-use sentry::{ClientInitGuard, ClientOptions, Hub, Level, Scope, User};
+use sentry::protocol::{Event, Log, LogAttribute, LogLevel, Map};
+use sentry::{BeforeCallback, ClientInitGuard, ClientOptions, Hub, Level, Scope, User};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub const SENTRY_DSN: &str =
     "https://b023bd031b673f35306771bae355120d@o4511550890967040.ingest.us.sentry.io/4511550899355648";
@@ -114,37 +114,69 @@ impl TelemetryClient {
         Hub::new_from_top(&self.hub).capture_message(&crate::log_privacy::redact_paths(message), level)
     }
 
-    fn capture_metric<M: sentry::metrics::IntoProtocolMetric>(&self, metric: M) {
-        Hub::new_from_top(&self.hub).capture_metric(metric);
+    fn capture_log(&self, log: Log) {
+        Hub::new_from_top(&self.hub).capture_log(log);
     }
 
     fn track_app_started(&self) {
-        let mut metric = sentry::metrics::counter("app.started", 1)
-            .attribute("opted", "in")
-            .attribute("distribution", logging::get_distribution_type())
-            .attribute("os.name", std::env::consts::OS);
-        if let Some(user_id) = &self.anonymous_user_id {
-            metric = metric.attribute("user.id", user_id.clone());
-        }
-        self.capture_metric(metric);
+        self.capture_log(build_info_log(
+            "App started",
+            "app.started",
+            vec![
+                ("opted", "in".into()),
+                ("distribution", logging::get_distribution_type().into()),
+            ],
+        ));
     }
 
     fn track_playback_started(&self, event: &PlaybackMetricEvent) {
-        let mut metric = sentry::metrics::counter("playback.started", 1)
-            .attribute("game", event.game.clone())
-            .attribute("instrument", event.instrument.clone())
-            .attribute("mode", event.mode)
-            .attribute("opted", "in")
-            .attribute("distribution", logging::get_distribution_type())
-            .attribute("os.name", std::env::consts::OS);
+        let mut attrs: Vec<(&str, LogAttribute)> = vec![
+            ("game", event.game.clone().into()),
+            ("instrument", event.instrument.clone().into()),
+            ("mode", event.mode.into()),
+            ("opted", "in".into()),
+            ("distribution", logging::get_distribution_type().into()),
+        ];
         if let Some(user_id) = &self.anonymous_user_id {
-            metric = metric.attribute("user.id", user_id.clone());
             if let Some(song_key) = event.song_key.as_deref().filter(|s| !s.is_empty()) {
-                metric = metric.attribute("song.id", salted_song_id(user_id, song_key));
+                attrs.push(("song.id", salted_song_id(user_id, song_key).into()));
             }
         }
-        self.capture_metric(metric);
+        self.capture_log(build_info_log(
+            "Playback started",
+            "playback.started",
+            attrs,
+        ));
     }
+}
+
+fn build_info_log(body: &str, event_name: &str, extra_attrs: Vec<(&str, LogAttribute)>) -> Log {
+    let mut attributes = Map::new();
+    attributes.insert("event.name".to_string(), event_name.into());
+    for (key, value) in extra_attrs {
+        attributes.insert(key.to_string(), value);
+    }
+    Log {
+        level: LogLevel::Info,
+        body: body.to_owned(),
+        trace_id: None,
+        timestamp: SystemTime::now(),
+        severity_number: None,
+        attributes,
+    }
+}
+
+fn opted_in_before_send_log() -> BeforeCallback<Log> {
+    Arc::new(|mut log: Log| {
+        log.attributes.remove("server.address");
+        log.attributes
+            .entry("os.name".to_string())
+            .or_insert_with(|| std::env::consts::OS.into());
+        log.attributes
+            .entry("os.arch".to_string())
+            .or_insert_with(|| std::env::consts::ARCH.into());
+        Some(log)
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -357,9 +389,9 @@ fn ensure_monthly_monitor_started() {
 }
 
 /// Initializes the telemetry service with the user's opt-in preference.
-/// If opted in: starts Sentry and records the `app.started` metric.
+/// If opted in: starts Sentry and records the `app.started` structured log.
 /// If opted out: checks persisted 30-day refresh timer. If >= 30 days have elapsed
-/// since last report, sends an anonymized `telemetry.opted_out` metric ping to refresh active metrics.
+/// since last report, sends an anonymized `telemetry.opted_out` structured log ping to refresh active counts.
 pub fn init(telemetry_opt_in: bool) {
     if telemetry_opt_in {
         start_sentry();
@@ -468,6 +500,7 @@ fn start_sentry() {
         }
         Some(event)
     }));
+    options.before_send_log = Some(opted_in_before_send_log());
 
     let anonymous_id = get_or_create_anonymous_id();
     let client = TelemetryClient::new(options, Some(anonymous_id));
@@ -490,18 +523,21 @@ fn build_opt_out_options() -> ClientOptions {
     options.default_integrations = false;
     options.auto_session_tracking = false;
     options.send_default_pii = false;
-    options.before_send_metric = Some(Arc::new(|mut metric: sentry::protocol::Metric| {
-        metric.attributes.remove("server.address");
-        metric.attributes.remove("sentry.release");
-        metric.attributes.remove("user.id");
-        metric.attributes.remove("user.name");
-        metric.attributes.remove("user.email");
-        metric.attributes.insert("opted".into(), "out".into());
-        metric.attributes.insert(
-            "distribution".into(),
+    options.before_send_log = Some(Arc::new(|mut log: Log| {
+        log.attributes.remove("server.address");
+        log.attributes.remove("sentry.release");
+        log.attributes.remove("user.id");
+        log.attributes.remove("user.name");
+        log.attributes.remove("user.email");
+        log.attributes.remove("os.name");
+        log.attributes.remove("os.version");
+        log.attributes.remove("os.arch");
+        log.attributes.insert("opted".to_string(), "out".into());
+        log.attributes.insert(
+            "distribution".to_string(),
             logging::get_distribution_type().into(),
         );
-        Some(metric)
+        Some(log)
     }));
     options
 }
@@ -509,16 +545,20 @@ fn build_opt_out_options() -> ClientOptions {
 fn send_opt_out_with_options(options: ClientOptions) {
     // Keep the temporary opt-out client isolated from the opted-in client/hubs.
     let client = TelemetryClient::new(options, None);
-    client.capture_metric(sentry::metrics::counter("telemetry.opted_out", 1));
+    client.capture_log(build_info_log(
+        "Telemetry opted out",
+        "telemetry.opted_out",
+        Vec::new(),
+    ));
     client.guard.flush(Some(Duration::from_secs(2)));
 }
 
-/// Sends an anonymized metric reporting opt-out
+/// Sends an anonymized structured log reporting opt-out
 fn report_opt_out() {
     send_opt_out_with_options(build_opt_out_options());
 }
 
-/// Reports application startup as a Sentry counter metric
+/// Reports application startup as a Sentry structured log
 pub fn track_app_started() {
     let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(client) = &state.client {
@@ -526,7 +566,7 @@ pub fn track_app_started() {
     }
 }
 
-/// Reports a song play as a Sentry counter metric
+/// Reports a song play as a Sentry structured log
 pub fn track_playback_started(event: &PlaybackMetricEvent) {
     let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(client) = &state.client {
@@ -641,7 +681,7 @@ mod tests {
     struct RecordingTransport {
         events: Mutex<Vec<Event<'static>>>,
         sessions: Mutex<Vec<sentry::protocol::SessionUpdate<'static>>>,
-        metrics: Mutex<Vec<sentry::protocol::Metric>>,
+        logs: Mutex<Vec<Log>>,
         flush_succeeds: AtomicBool,
     }
 
@@ -650,7 +690,7 @@ mod tests {
             Arc::new(Self {
                 events: Mutex::new(Vec::new()),
                 sessions: Mutex::new(Vec::new()),
-                metrics: Mutex::new(Vec::new()),
+                logs: Mutex::new(Vec::new()),
                 flush_succeeds: AtomicBool::new(true),
             })
         }
@@ -667,9 +707,9 @@ mod tests {
                         self.sessions.lock().unwrap().push(session.clone());
                     }
                     sentry::protocol::EnvelopeItem::ItemContainer(
-                        sentry::protocol::ItemContainer::Metrics(metrics),
+                        sentry::protocol::ItemContainer::Logs(logs),
                     ) => {
-                        self.metrics.lock().unwrap().extend(metrics.iter().cloned());
+                        self.logs.lock().unwrap().extend(logs.iter().cloned());
                     }
                     _ => {}
                 }
@@ -686,10 +726,12 @@ mod tests {
         let mut options = ClientOptions::default();
         options.dsn = Some(SENTRY_DSN.parse().unwrap());
         options.environment = Some(Cow::Borrowed(get_environment()));
+        options.server_name = Some(Cow::Borrowed("test-host"));
         options.default_integrations = false;
         options.transport = Some(Arc::new(transport.clone()));
         options.before_send =
             drop_events.then(|| Arc::new(|_: Event<'static>| None) as Arc<_>);
+        options.before_send_log = Some(opted_in_before_send_log());
         let client = TelemetryClient::new(options, Some("test-anonymous-id".to_string()));
         client.hub.configure_scope(|scope| scope.set_tag("Opted", "in"));
         (
@@ -848,7 +890,7 @@ mod tests {
     }
 
     #[test]
-    fn opt_out_metric_preserves_environment_and_strips_identifying_metadata() {
+    fn opt_out_log_preserves_environment_and_strips_identifying_metadata() {
         let transport = RecordingTransport::new();
         let mut options = build_opt_out_options();
         options.transport = Some(Arc::new(transport.clone()));
@@ -858,41 +900,50 @@ mod tests {
         assert!(transport.events.lock().unwrap().is_empty());
         assert!(transport.sessions.lock().unwrap().is_empty());
 
-        let metrics = transport.metrics.lock().unwrap();
-        assert_eq!(metrics.len(), 1);
-        assert_eq!(metrics[0].name.as_ref(), "telemetry.opted_out");
-        assert_eq!(metrics[0].r#type, sentry::protocol::MetricType::Counter);
-        assert_eq!(metrics[0].value, 1.0);
+        let logs = transport.logs.lock().unwrap();
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0].level, LogLevel::Info);
+        assert_eq!(logs[0].body, "Telemetry opted out");
         assert_eq!(
-            metrics[0]
+            logs[0]
+                .attributes
+                .get("event.name")
+                .and_then(|attr| attr.0.as_str()),
+            Some("telemetry.opted_out")
+        );
+        assert_eq!(
+            logs[0]
                 .attributes
                 .get("sentry.environment")
                 .and_then(|attr| attr.0.as_str()),
             Some(get_environment())
         );
         assert_eq!(
-            metrics[0]
+            logs[0]
                 .attributes
                 .get("opted")
                 .and_then(|attr| attr.0.as_str()),
             Some("out")
         );
         assert_eq!(
-            metrics[0]
+            logs[0]
                 .attributes
                 .get("distribution")
                 .and_then(|attr| attr.0.as_str()),
             Some(logging::get_distribution_type())
         );
-        assert!(!metrics[0].attributes.contains_key("sentry.release"));
-        assert!(!metrics[0].attributes.contains_key("server.address"));
-        assert!(!metrics[0].attributes.contains_key("user.id"));
-        assert!(!metrics[0].attributes.contains_key("user.name"));
-        assert!(!metrics[0].attributes.contains_key("user.email"));
+        assert!(!logs[0].attributes.contains_key("sentry.release"));
+        assert!(!logs[0].attributes.contains_key("server.address"));
+        assert!(!logs[0].attributes.contains_key("user.id"));
+        assert!(!logs[0].attributes.contains_key("user.name"));
+        assert!(!logs[0].attributes.contains_key("user.email"));
+        assert!(!logs[0].attributes.contains_key("os.name"));
+        assert!(!logs[0].attributes.contains_key("os.version"));
+        assert!(!logs[0].attributes.contains_key("os.arch"));
     }
 
     #[test]
-    fn app_started_sends_counter_metric_without_creating_issue_event() {
+    fn app_started_sends_structured_log_without_creating_issue_event() {
         let (state, transport) = test_state(false);
         let client = state.client.as_ref().unwrap();
         client.track_app_started();
@@ -900,50 +951,64 @@ mod tests {
 
         assert!(transport.events.lock().unwrap().is_empty());
 
-        let metrics = transport.metrics.lock().unwrap();
-        assert_eq!(metrics.len(), 1);
-        assert_eq!(metrics[0].name.as_ref(), "app.started");
-        assert_eq!(metrics[0].r#type, sentry::protocol::MetricType::Counter);
-        assert_eq!(metrics[0].value, 1.0);
+        let logs = transport.logs.lock().unwrap();
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0].level, LogLevel::Info);
+        assert_eq!(logs[0].body, "App started");
         assert_eq!(
-            metrics[0]
+            logs[0]
+                .attributes
+                .get("event.name")
+                .and_then(|attr| attr.0.as_str()),
+            Some("app.started")
+        );
+        assert_eq!(
+            logs[0]
                 .attributes
                 .get("opted")
                 .and_then(|attr| attr.0.as_str()),
             Some("in")
         );
         assert_eq!(
-            metrics[0]
+            logs[0]
                 .attributes
                 .get("distribution")
                 .and_then(|attr| attr.0.as_str()),
             Some(logging::get_distribution_type())
         );
         assert_eq!(
-            metrics[0]
+            logs[0]
                 .attributes
                 .get("os.name")
                 .and_then(|attr| attr.0.as_str()),
             Some(std::env::consts::OS)
         );
         assert_eq!(
-            metrics[0]
+            logs[0]
+                .attributes
+                .get("os.arch")
+                .and_then(|attr| attr.0.as_str()),
+            Some(std::env::consts::ARCH)
+        );
+        assert_eq!(
+            logs[0]
                 .attributes
                 .get("user.id")
                 .and_then(|attr| attr.0.as_str()),
             Some("test-anonymous-id")
         );
         assert_eq!(
-            metrics[0]
+            logs[0]
                 .attributes
                 .get("sentry.environment")
                 .and_then(|attr| attr.0.as_str()),
             Some(get_environment())
         );
+        assert!(!logs[0].attributes.contains_key("server.address"));
     }
 
     #[test]
-    fn playback_started_sends_counter_metric_with_game_instrument_mode_and_ids() {
+    fn playback_started_sends_structured_log_with_game_instrument_mode_and_ids() {
         let (state, transport) = test_state(false);
         let client = state.client.as_ref().unwrap();
 
@@ -967,64 +1032,72 @@ mod tests {
 
         assert!(transport.events.lock().unwrap().is_empty());
 
-        let metrics = transport.metrics.lock().unwrap();
-        assert_eq!(metrics.len(), 3);
+        let logs = transport.logs.lock().unwrap();
+        assert_eq!(logs.len(), 3);
 
-        for m in metrics.iter() {
-            assert_eq!(m.name.as_ref(), "playback.started");
-            assert_eq!(m.r#type, sentry::protocol::MetricType::Counter);
-            assert_eq!(m.value, 1.0);
+        for log in logs.iter() {
+            assert_eq!(log.level, LogLevel::Info);
+            assert_eq!(log.body, "Playback started");
             assert_eq!(
-                m.attributes.get("opted").and_then(|a| a.0.as_str()),
+                log.attributes.get("event.name").and_then(|a| a.0.as_str()),
+                Some("playback.started")
+            );
+            assert_eq!(
+                log.attributes.get("opted").and_then(|a| a.0.as_str()),
                 Some("in")
             );
             assert_eq!(
-                m.attributes.get("distribution").and_then(|a| a.0.as_str()),
+                log.attributes.get("distribution").and_then(|a| a.0.as_str()),
                 Some(logging::get_distribution_type())
             );
             assert_eq!(
-                m.attributes.get("os.name").and_then(|a| a.0.as_str()),
+                log.attributes.get("os.name").and_then(|a| a.0.as_str()),
                 Some(std::env::consts::OS)
             );
             assert_eq!(
-                m.attributes.get("user.id").and_then(|a| a.0.as_str()),
+                log.attributes.get("os.arch").and_then(|a| a.0.as_str()),
+                Some(std::env::consts::ARCH)
+            );
+            assert_eq!(
+                log.attributes.get("user.id").and_then(|a| a.0.as_str()),
                 Some("test-anonymous-id")
             );
             assert_eq!(
-                m.attributes
+                log.attributes
                     .get("sentry.environment")
                     .and_then(|a| a.0.as_str()),
                 Some(get_environment())
             );
+            assert!(!log.attributes.contains_key("server.address"));
         }
 
         assert_eq!(
-            metrics[0].attributes.get("game").and_then(|a| a.0.as_str()),
+            logs[0].attributes.get("game").and_then(|a| a.0.as_str()),
             Some("Genshin Impact")
         );
         assert_eq!(
-            metrics[0]
+            logs[0]
                 .attributes
                 .get("instrument")
                 .and_then(|a| a.0.as_str()),
             Some("windsong-lyre")
         );
         assert_eq!(
-            metrics[0].attributes.get("mode").and_then(|a| a.0.as_str()),
+            logs[0].attributes.get("mode").and_then(|a| a.0.as_str()),
             Some("game")
         );
 
-        let song_id_0 = metrics[0]
+        let song_id_0 = logs[0]
             .attributes
             .get("song.id")
             .and_then(|a| a.0.as_str())
             .expect("song.id should be present");
-        let song_id_1 = metrics[1]
+        let song_id_1 = logs[1]
             .attributes
             .get("song.id")
             .and_then(|a| a.0.as_str())
             .expect("song.id should be present");
-        let song_id_2 = metrics[2]
+        let song_id_2 = logs[2]
             .attributes
             .get("song.id")
             .and_then(|a| a.0.as_str())
@@ -1035,18 +1108,18 @@ mod tests {
         assert_ne!(song_id_0, song_id_2);
 
         assert_eq!(
-            metrics[2].attributes.get("game").and_then(|a| a.0.as_str()),
+            logs[2].attributes.get("game").and_then(|a| a.0.as_str()),
             Some("Sky")
         );
         assert_eq!(
-            metrics[2]
+            logs[2]
                 .attributes
                 .get("instrument")
                 .and_then(|a| a.0.as_str()),
             Some("piano")
         );
         assert_eq!(
-            metrics[2].attributes.get("mode").and_then(|a| a.0.as_str()),
+            logs[2].attributes.get("mode").and_then(|a| a.0.as_str()),
             Some("listen")
         );
     }
