@@ -46,6 +46,9 @@ export async function confirmAndDeletePlaylist(playlist: PlaylistInfo): Promise<
     if (playbackStore.queuePlaylistId === playlist.id) {
       playbackStore.queuePlaylistId = null;
     }
+    if (playbackStore.autoplaySourcePlaylistId === playlist.id) {
+      playbackStore.setAutoplaySource(null);
+    }
     notificationCenter.info(
       t('playlists.deletedTitle'),
       t('playlists.deletedMsg', { title: playlist.title })

@@ -237,3 +237,44 @@ test('Tauri drag-drop is enabled, wired in App, removed from playbackStore, and 
   assert.ok(navCompiled.js.code.length > 0);
   assert.ok(songsViewCompiled.js.code.length > 0);
 });
+
+test('Autoplay, Pedal swap, single-song playlist play, Queue divider, and Settings toggle compile and match expected structure', () => {
+  const autoplayIconSource = readFileSync(new URL('../src/renderer/lib/components/Icons/AutoplayIcon.svelte', import.meta.url), 'utf8');
+  const mainPlaybackSource = readFileSync(new URL('../src/renderer/lib/components/PlayerControlPanel/MainPlaybackControl.svelte', import.meta.url), 'utf8');
+  const audioSettingsSource = readFileSync(new URL('../src/renderer/lib/components/PlayerControlPanel/AudioSettingsControl.svelte', import.meta.url), 'utf8');
+  const queueViewSource = readFileSync(new URL('../src/renderer/lib/views/QueueView.svelte', import.meta.url), 'utf8');
+  const songsViewSource = readFileSync(new URL('../src/renderer/lib/views/SongsView.svelte', import.meta.url), 'utf8');
+  const settingsViewSource = readFileSync(new URL('../src/renderer/lib/views/SettingsView.svelte', import.meta.url), 'utf8');
+  const tableSource = readFileSync(new URL('../src/renderer/lib/components/Common/SongListTable.svelte', import.meta.url), 'utf8');
+  const rowSource = readFileSync(new URL('../src/renderer/lib/components/Common/SongListRow.svelte', import.meta.url), 'utf8');
+
+  assert.match(songsViewSource, /playbackStore\.play\(song\)/);
+  assert.doesNotMatch(songsViewSource, /playPlaylist\([^)]*index/);
+
+  assert.match(mainPlaybackSource, /name="Autoplay"/);
+  assert.doesNotMatch(mainPlaybackSource, /PedalIcon/);
+
+  const pedalPos = audioSettingsSource.indexOf('pedal-anchor');
+  const keyPos = audioSettingsSource.indexOf('<!-- Key Dropdown -->');
+  assert.ok(pedalPos !== -1 && keyPos !== -1 && pedalPos < keyPos, 'Pedal button must be placed to the left of Key Offset');
+
+  assert.match(queueViewSource, /autoplayItems=\{filteredAutoplay\}/);
+  assert.match(tableSource, /class="autoplay-divider"/);
+  assert.match(tableSource, /:not\(\.is-autoplay-row\)/);
+  assert.match(rowSource, /class:is-autoplay-row=\{isAutoplay\}/);
+  assert.match(settingsViewSource, /doNotRepeatPlayedSongs/);
+
+  for (const [filename, source] of [
+    ['AutoplayIcon.svelte', autoplayIconSource],
+    ['MainPlaybackControl.svelte', mainPlaybackSource],
+    ['AudioSettingsControl.svelte', audioSettingsSource],
+    ['QueueView.svelte', queueViewSource],
+    ['SongsView.svelte', songsViewSource],
+    ['SettingsView.svelte', settingsViewSource],
+    ['SongListTable.svelte', tableSource],
+    ['SongListRow.svelte', rowSource],
+  ]) {
+    const compiled = compile(source, { filename, generate: 'client' });
+    assert.ok(compiled.js.code.length > 0, `${filename} failed to compile`);
+  }
+});

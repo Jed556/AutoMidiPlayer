@@ -6,6 +6,7 @@
   import SpeedIcon from './SpeedIcon.svelte';
   import HeadphonesIcon from './HeadphonesIcon.svelte';
   import ShuffleIcon from './ShuffleIcon.svelte';
+  import AutoplayIcon from './AutoplayIcon.svelte';
   import PlayPauseIcon from './PlayPauseIcon.svelte';
   import LoopIcon from './LoopIcon.svelte';
   import ThemeToggleIcon from './ThemeToggleIcon.svelte';
@@ -100,6 +101,11 @@
   let isShuffleVariant = $derived.by(() => {
     const raw = String(name || '').replace(/^(local|media):/i, '').toLowerCase();
     return raw === 'shuffle';
+  });
+
+  let isAutoplayVariant = $derived.by(() => {
+    const raw = String(name || '').replace(/^(local|media):/i, '').toLowerCase();
+    return raw === 'autoplay' || raw === 'autoplayicon';
   });
 
   let isLoopVariant = $derived.by(() => {
@@ -235,6 +241,16 @@
   />
 {:else if isShuffleVariant}
   <ShuffleIcon
+    active={active || filled}
+    {size}
+    class={className}
+    {style}
+    {title}
+    {duration}
+    {trigger}
+  />
+{:else if isAutoplayVariant}
+  <AutoplayIcon
     active={active || filled}
     {size}
     class={className}

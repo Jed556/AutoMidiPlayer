@@ -22,6 +22,8 @@ export interface PlaybackPreferences {
   queuePlaylistId: string | null;
   shuffledSongIds: string[];
   isShuffled: boolean;
+  isAutoplay: boolean;
+  autoplaySourcePlaylistId: string | null;
   loopMode: 'off' | 'all' | 'single';
   isListenMode: boolean;
   synthMode: 'adapted' | 'raw';
@@ -98,6 +100,7 @@ export interface AppSettings {
   minimizeToTray: boolean;
   closeToTray: boolean;
   autoEnableListenMode: boolean;
+  doNotRepeatPlayedSongs: boolean;
   volumeNormalization: boolean;
   keypressMethod?: KeypressMethod;
   enableKeyUp: boolean;

@@ -30,6 +30,9 @@ export function normalizePlayback(value: Partial<PlaybackPreferences> = {}): Pla
     shuffledSongIds: Array.isArray(value.shuffledSongIds)
       ? [...new Set(value.shuffledSongIds.filter(id => typeof id === 'string'))] : [...DEFAULT_UI_PREFERENCES.playback.shuffledSongIds],
     isShuffled: typeof value.isShuffled === 'boolean' ? value.isShuffled : DEFAULT_UI_PREFERENCES.playback.isShuffled,
+    isAutoplay: typeof value.isAutoplay === 'boolean' ? value.isAutoplay : DEFAULT_UI_PREFERENCES.playback.isAutoplay,
+    autoplaySourcePlaylistId: typeof value.autoplaySourcePlaylistId === 'string'
+      ? value.autoplaySourcePlaylistId : DEFAULT_UI_PREFERENCES.playback.autoplaySourcePlaylistId,
     loopMode: value.loopMode === 'off' || value.loopMode === 'all' || value.loopMode === 'single' ? value.loopMode : DEFAULT_UI_PREFERENCES.playback.loopMode,
     isListenMode: typeof value.isListenMode === 'boolean' ? value.isListenMode : DEFAULT_UI_PREFERENCES.playback.isListenMode,
     synthMode: value.synthMode === 'raw' || value.synthMode === 'adapted' ? value.synthMode : DEFAULT_UI_PREFERENCES.playback.synthMode,

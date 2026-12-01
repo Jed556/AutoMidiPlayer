@@ -23,6 +23,7 @@
     showDropAfter: boolean;
     isMenuOpen: boolean;
     isQueue?: boolean;
+    isAutoplay?: boolean;
     isLiked?: boolean;
     likedActionLabel?: string;
     hasPlaylistSubmenu?: boolean;
@@ -64,6 +65,7 @@
     showDropAfter,
     isMenuOpen,
     isQueue = false,
+    isAutoplay = false,
     isLiked = false,
     likedActionLabel,
     hasPlaylistSubmenu = true,
@@ -192,6 +194,7 @@
   class:drop-after={showDropAfter}
   class:is-drag-origin={isOrigin}
   class:is-playing-row={isActivelyPlaying}
+  class:is-autoplay-row={isAutoplay}
   {onclick}
   {onpointerdown}
   {oncontextmenu}

@@ -75,6 +75,7 @@ class SettingsStore {
   }
 
   onAutoEnableListenModeChanged?: (enabled: boolean) => void;
+  onDoNotRepeatPlayedSongsChanged?: (enabled: boolean) => void;
   private _isHotkeysSuspended = false;
   private folderSync: Promise<void> = Promise.resolve();
   private pendingOverlapSettings: Partial<OverlapSettings> | null = null;
@@ -277,6 +278,8 @@ class SettingsStore {
       themeStore.setTheme(value);
     } else if (key === 'autoEnableListenMode' && typeof value === 'boolean') {
       this.onAutoEnableListenModeChanged?.(value);
+    } else if (key === 'doNotRepeatPlayedSongs' && typeof value === 'boolean') {
+      this.onDoNotRepeatPlayedSongsChanged?.(value);
     } else if (key === 'hotkeysEnabled') {
       this.syncHotkeys();
     } else if (key === 'autoCheckUpdates' || key === 'updateCheckFrequency' || key === 'autoDownloadUpdates' || key === 'includeBetaUpdates') {
@@ -510,6 +513,7 @@ class SettingsStore {
     void this.syncMidiFolder();
     themeStore.setTheme(DEFAULT_APP_SETTINGS.theme);
     themeStore.setAccentColor(DEFAULT_APP_SETTINGS.accentColor);
+    this.onDoNotRepeatPlayedSongsChanged?.(this.settings.doNotRepeatPlayedSongs);
     notificationCenter.info(t('settings.toastTitleReset'), t('settings.toastResetSuccess'));
     setTimeout(() => {
       this.isResettingAll = false;

@@ -128,6 +128,23 @@ test('volume normalization defaults on, persists when disabled, and resets to on
   assert.equal(reloaded.saved().volumeNormalization, true);
 });
 
+test('doNotRepeatPlayedSongs defaults on, persists when disabled, notifies listeners, and resets to on', async () => {
+  const h = await harness();
+  await h.store.init();
+  const notifications = [];
+  h.store.onDoNotRepeatPlayedSongsChanged = value => notifications.push(value);
+  assert.equal(h.store.settings.doNotRepeatPlayedSongs, true);
+  h.store.update('doNotRepeatPlayedSongs', false);
+  await settle();
+  assert.deepEqual(notifications, [false]);
+  const reloaded = await harness(h.saved());
+  await reloaded.store.init();
+  assert.equal(reloaded.store.settings.doNotRepeatPlayedSongs, false);
+  reloaded.store.resetAllDefaults();
+  await settle();
+  assert.equal(reloaded.saved().doNotRepeatPlayedSongs, true);
+});
+
 test('song, note, hotkey and full resets restore the shared defaults without mutating them', async () => {
   const h = await harness({ defaultHoldNotes: false, defaultMergeNotes: true,
     defaultTranspose: 'Down', defaultSpeed: 2, defaultMergeToleranceMs: 300 });

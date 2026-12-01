@@ -9,7 +9,9 @@
   import { t } from '../../i18n';
   import { generateKeyOptions, getKeyNoteNameWithOctave } from '../../utils/musicConstants';
   import { PLAYBACK_SPEEDS } from '../../utils/playbackSpeeds';
+  import { tooltip } from '../../actions/tooltip';
   import FluentIcon from '../Icons/FluentIcon.svelte';
+  import PedalIcon from '../Icons/PedalIcon.svelte';
   import Slider from '../Common/Slider.svelte';
   import GradientSweep from '../Common/GradientSweep.svelte';
   import CustomScrollViewer from '../Common/CustomScrollViewer.svelte';
@@ -25,14 +27,23 @@
   let speedMenuOpen = $derived(speedDropdown.isOpen);
   let transposeMenuOpen = $derived(transposeDropdown.isOpen);
   let volumeMenuOpen = $derived(volumeDropdown.isOpen);
+  // Breakpoints account for the added Pedal button on the right side of the symmetric footer grid.
+  const COMPACT_BREAKPOINT_PX = 1080;
+  const INLINE_VOLUME_MIN_WIDTH = 1240;
+
   let prevVolume = $state(0.85);
   let isVolumeInline = $state(false);
+  const pedalsActive = $derived(playbackStore.supportsPedals && playbackStore.pedals.enabled);
+
+  function handlePedalClick() {
+    playbackStore.togglePedals();
+  }
 
   function observePanelWidth(node: HTMLElement) {
     const panel = node.closest('.player-control-panel');
     if (!panel) return;
     const observer = createFrameResizeObserver(([entry]) => {
-      isVolumeInline = entry.contentRect.width >= 1200;
+      isVolumeInline = entry.contentRect.width >= INLINE_VOLUME_MIN_WIDTH;
       if (isVolumeInline) volumeDropdown.isOpen = false;
     });
     observer.observe(panel);
@@ -54,11 +65,11 @@
     uiStore.isBottomPickerActive = isAnyMenuOpen;
   });
 
-  let isMediaCompact = $state(typeof window !== 'undefined' && Boolean(window.matchMedia?.('(max-width: 900px)').matches));
+  let isMediaCompact = $state(typeof window !== 'undefined' && Boolean(window.matchMedia?.(`(max-width: ${COMPACT_BREAKPOINT_PX}px)`).matches));
 
   onMount(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mql = window.matchMedia('(max-width: 900px)');
+    const mql = window.matchMedia(`(max-width: ${COMPACT_BREAKPOINT_PX}px)`);
     isMediaCompact = mql.matches;
     const handler = (e: MediaQueryListEvent) => {
       isMediaCompact = e.matches;
@@ -67,7 +78,7 @@
     return () => mql.removeEventListener('change', handler);
   });
 
-  let isCompact = $derived(isMediaCompact || uiStore.windowWidth <= 900);
+  let isCompact = $derived(isMediaCompact || uiStore.windowWidth <= COMPACT_BREAKPOINT_PX);
 
   // Keep zero relative to the corrected base key; the picker edits the manual offset.
   const keyOffsets = $derived(generateKeyOptions(playbackStore.keyOffsetBase)
@@ -359,6 +370,41 @@
 }} />
 
 <div class="audio-settings-control" class:compact={isCompact} data-tooltip-disabled={isAnyMenuOpen ? 'true' : undefined}>
+  <!-- Pedal Status Button -->
+  <div
+    class="pedal-anchor"
+    use:tooltip={playbackStore.supportsPedals
+      ? {
+          contentType: 'pedals',
+          position: 'top',
+          text: t('player.pedals') || 'Pedals',
+          arrow: false
+        }
+      : {
+          position: 'top',
+          text: t('instrument.noPedalSupport') || 'Selected instrument does not support pedals.'
+        }}
+  >
+    <button
+      type="button"
+      class="pedal-btn"
+      class:pedals-on={pedalsActive}
+      class:pedals-off={!pedalsActive}
+      onclick={handlePedalClick}
+      aria-label={playbackStore.supportsPedals ? t('player.pedalsTooltip') : (t('instrument.noPedalSupport') || 'Selected instrument does not support pedals.')}
+      aria-pressed={pedalsActive}
+      disabled={!playbackStore.supportsPedals}
+    >
+      <PedalIcon
+        isSoftActive={playbackStore.pedals.unaCorda}
+        isSostenutoActive={playbackStore.pedals.sostenuto}
+        isSustainActive={playbackStore.pedals.sustain}
+        isActive={pedalsActive}
+        size={15}
+      />
+    </button>
+  </div>
+
   <!-- Key Dropdown -->
   <div class="selector-dropdown">
     <button
@@ -579,6 +625,63 @@
     display: flex;
     align-items: center;
     flex-shrink: 0;
+  }
+
+  .pedal-anchor {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .pedal-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-sm, 4px);
+    background: transparent;
+    border: none;
+    color: var(--text-primary);
+    opacity: 0.35;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: opacity var(--transition-normal, 0.22s cubic-bezier(0, 0, 0.2, 1)),
+                color var(--transition-fast, 0.16s ease);
+  }
+
+  .pedal-btn:is(:hover, :focus-visible):not(:disabled) {
+    background: transparent;
+    opacity: 1;
+    color: var(--text-primary);
+  }
+
+  .pedal-btn.pedals-on:not(:disabled) {
+    opacity: 0.4;
+  }
+
+  .pedal-btn.pedals-on:is(:hover, :focus-visible):not(:disabled) {
+    opacity: 1;
+  }
+
+  .pedal-btn.pedals-off:not(:disabled) {
+    opacity: 0.38;
+  }
+
+  .pedal-btn.pedals-off:is(:hover, :focus-visible):not(:disabled) {
+    opacity: 0.85;
+  }
+
+  .pedal-btn:disabled,
+  .pedal-btn:disabled:hover {
+    opacity: 0.22;
+    cursor: not-allowed;
+  }
+
+  .pedal-btn:focus-visible {
+    outline: 2px solid var(--accent-color, #1DB954);
+    outline-offset: 2px;
   }
 
   .key-adjustment {

@@ -1,3 +1,4 @@
+export { default as AutoplayIcon } from './AutoplayIcon.svelte';
 export { default as FluentIcon } from './FluentIcon.svelte';
 export { default as HeadphonesIcon } from './HeadphonesIcon.svelte';
 export { default as LoopIcon } from './LoopIcon.svelte';

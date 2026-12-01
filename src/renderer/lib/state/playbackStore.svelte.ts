@@ -9,6 +9,7 @@ import type { GameInfo } from '../../../shared/types/games.js';
 import type { ArrangementState, SongSettingsContext } from '../../../shared/types/ipc.js';
 import { api, isTauri, loadedMidiToMidiFile, type RawLoadedMidiFile } from '../backend/index.js';
 import { getKeyNoteName, getMarkerNoteDisplay, formatSignedOffset, getTrackColor } from '../utils/musicConstants.js';
+import { sortLibrarySongs } from '../utils/libraryOrdering.js';
 import { notificationCenter } from '../ui/notificationCenter.svelte';
 import { PlaybackPositionGate } from '../utils/playbackPosition.js';
 import { uiStore } from './uiStore.svelte.js';
@@ -21,6 +22,13 @@ const STOCK_SOUND_FONTS = {
   default: 'GeneralUser GS.sf2',
   legacy: 'Roland GM.sf2',
 };
+
+export interface AutoplayQueueItem {
+  uid: string;
+  song: MidiFile;
+  played: boolean;
+  sourcePlaylistId?: string | null;
+}
 
 class PlaybackStore {
   // ==========================================
@@ -39,6 +47,8 @@ class PlaybackStore {
   chordDetectionMilliseconds = $state<number>(DEFAULT_APP_SETTINGS.defaultChordDetectionMilliseconds);
   enableKeyChangeMarkers = $state<boolean>(DEFAULT_APP_SETTINGS.defaultEnableKeyChangeMarkers);
   isShuffled = $state<boolean>(DEFAULT_UI_PREFERENCES.playback.isShuffled);
+  isAutoplay = $state<boolean>(DEFAULT_UI_PREFERENCES.playback.isAutoplay);
+  autoplaySourcePlaylistId = $state<string | null>(DEFAULT_UI_PREFERENCES.playback.autoplaySourcePlaylistId);
   loopMode = $state<'off' | 'all' | 'single'>(DEFAULT_UI_PREFERENCES.playback.loopMode);
   isListenMode = $state<boolean>(DEFAULT_UI_PREFERENCES.playback.isListenMode);
   synthMode = $state<'adapted' | 'raw'>(DEFAULT_UI_PREFERENCES.playback.synthMode);
@@ -64,15 +74,23 @@ class PlaybackStore {
 
   // Queue & Active Track
   queue = $state<MidiFile[]>([]);
+  autoplayQueue = $state<AutoplayQueueItem[]>([]);
   activeQueueIndex = $state<number>(-1);
+  activeTrackSource = $state<'queue' | 'autoplay' | null>(null);
+  activeAutoplayUid = $state<string | null>(null);
   queuePlaylistId = $state<string | null>(null);
+  playedSongIds = $state<string[]>([]);
   activeSong = $state<MidiFile | null>(null);
   isChangingSongContext = $state(false);
   private loadedSongContext: SongSettingsContext | null = null;
   private contextRevision = 0;
   private contextRefresh: Promise<void> = Promise.resolve();
   historyStack = $state<MidiFile[]>([]);
+  private historyLocations: Array<{ source: 'queue' | 'autoplay'; autoplayUid: string | null }> = [];
   shuffledQueue = $state<MidiFile[]>([]);
+  private dismissedAutoplayIds = new Set<string>();
+  private queueResumeIndex: number | null = null;
+  private autoplaySeq = 0;
   private _songFinishTimer: any = null;
   private _currentLoadedPath: string | null = null;
   private queueWrites: Promise<void> = Promise.resolve();
@@ -335,6 +353,9 @@ class PlaybackStore {
           notificationCenter.error('Unable to load song settings', String(error));
         });
       });
+      settingsStore.onDoNotRepeatPlayedSongsChanged = () => {
+        this.refreshAutoplayLookahead();
+      };
 
       onProgress?.('startup.player');
       // Subscribe to backend events
@@ -459,12 +480,23 @@ class PlaybackStore {
     this.soundFontOrder = saved.soundFontOrder;
     this.soundFontId = saved.soundFontId;
     this.isShuffled = saved.isShuffled;
+    this.isAutoplay = saved.isAutoplay;
+    this.autoplaySourcePlaylistId = saved.autoplaySourcePlaylistId
+      && libraryStore.playlists.some(playlist => playlist.id === saved.autoplaySourcePlaylistId)
+      ? saved.autoplaySourcePlaylistId : null;
     this.loopMode = saved.loopMode;
     this.queuePlaylistId = libraryStore.playlists.some(playlist => playlist.id === saved.queuePlaylistId)
       ? saved.queuePlaylistId : null;
     const playlistId = preferences.selectedPlaylistId;
     libraryStore.selectedPlaylistId = libraryStore.playlists.some(playlist => playlist.id === playlistId)
       ? playlistId! : DEFAULT_UI_PREFERENCES.selectedPlaylistId;
+
+    this.autoplayQueue = [];
+    this.activeAutoplayUid = null;
+    this.queueResumeIndex = null;
+    this.playedSongIds = [];
+    this.dismissedAutoplayIds.clear();
+    this.historyLocations = [];
 
     const byId = new Map(this.queue.map(song => [song.id, song]));
     this.shuffledQueue = saved.shuffledSongIds.flatMap(id => byId.has(id) ? [byId.get(id)!] : []);
@@ -481,6 +513,8 @@ class PlaybackStore {
     }
     this.currentTimeSeconds = restoredSong ? Math.min(saved.positionSeconds, this.durationSeconds) : 0;
     this.syncQueueIndex();
+    this.activeTrackSource = this.activeSong && this.queue.some(song => song.id === this.activeSong!.id) ? 'queue' : null;
+    this.ensureAutoplayLookahead();
     // Restore a preview only; the engine loads the song and seeks when Play is pressed.
     this.status = 'Stopped';
     await Promise.all([
@@ -502,6 +536,8 @@ class PlaybackStore {
       queuePlaylistId: this.queuePlaylistId,
       shuffledSongIds: this.shuffledQueue.map(song => song.id),
       isShuffled: this.isShuffled,
+      isAutoplay: this.isAutoplay,
+      autoplaySourcePlaylistId: this.autoplaySourcePlaylistId,
       loopMode: this.loopMode,
       isListenMode: this.isListenMode,
       synthMode: this.synthMode,
@@ -532,6 +568,14 @@ class PlaybackStore {
   private songSettingsWrites: Promise<void> = Promise.resolve();
 
   async prepareSongRemoval(ids: string[]) {
+    const idSet = new Set(ids);
+    this.autoplayQueue = this.autoplayQueue.filter(item => !idSet.has(item.song.id));
+    this.playedSongIds = this.playedSongIds.filter(id => !idSet.has(id));
+    ids.forEach(id => this.dismissedAutoplayIds.delete(id));
+    if (this.activeTrackSource === 'autoplay' && this.activeSong && idSet.has(this.activeSong.id)) {
+      this.activeTrackSource = null;
+      this.activeAutoplayUid = null;
+    }
     await Promise.all([this.queueWrites, this.flushSongSettings()]);
     if (this.queueWriteError) throw this.queueWriteError;
     if (this.activeSong && ids.includes(this.activeSong.id)) {
@@ -1091,7 +1135,42 @@ class PlaybackStore {
   }
 
   get hasPlayableSong(): boolean {
-    return Boolean(this.activeSong || this.playbackQueue.length);
+    return Boolean(this.activeSong || this.playbackQueue.length || this.autoplayQueue.length);
+  }
+
+  get hasUpcomingAutoplay(): boolean {
+    return this.autoplayQueue.some(item => !item.played);
+  }
+
+  get canGoNext(): boolean {
+    if (this.hasUpcomingAutoplay) return true;
+    if (this.activeTrackSource === 'autoplay') {
+      const apIdx = this.activeAutoplayIndex;
+      if (apIdx !== -1 && apIdx < this.autoplayQueue.length - 1) return true;
+      if (this.queueResumeIndex !== null && this.queueResumeIndex < this.playbackQueue.length) return true;
+      if (this.loopMode !== 'off' && (this.playbackQueue.length > 0 || this.autoplayQueue.length > 0)) return true;
+      return false;
+    }
+    if (this.playbackQueue.length === 0) return false;
+    if (this.playbackQueue.length === 1 && this.loopMode === 'off') return false;
+    return true;
+  }
+
+  get autoplaySourcePlaylistTitle(): string | null {
+    let id = this.autoplaySourcePlaylistId;
+    if (this.autoplayQueue.length > 0) {
+      const firstSource = this.autoplayQueue[0].sourcePlaylistId ?? null;
+      const uniform = this.autoplayQueue.every(item => (item.sourcePlaylistId ?? null) === firstSource);
+      id = uniform ? firstSource : null;
+    }
+    if (!id || id === 'songs' || id === 'all-songs') return null;
+    return libraryStore.playlists.find(playlist => playlist.id === id)?.title ?? null;
+  }
+
+  private get activeAutoplayIndex(): number {
+    return this.activeTrackSource === 'autoplay' && this.activeAutoplayUid
+      ? this.autoplayQueue.findIndex(item => item.uid === this.activeAutoplayUid)
+      : -1;
   }
 
   private get playbackQueue(): MidiFile[] {
@@ -1131,35 +1210,28 @@ class PlaybackStore {
     this.nextAfterRemovalId = null;
     this.removedActiveSongId = null;
     this.historyStack = [];
+    this.historyLocations = [];
+    this.autoplayQueue = [];
+    this.activeTrackSource = null;
+    this.activeAutoplayUid = null;
+    this.queueResumeIndex = null;
+    this.dismissedAutoplayIds.clear();
     this.updateShuffledQueue(this.queue[startIndex]?.id);
     this.syncQueueIndex();
     return this.persistQueue();
   }
 
-  async playPlaylist(songs: MidiFile[], playlistId: string, startIndex?: number) {
+  async playPlaylist(songs: MidiFile[], playlistId: string) {
     if (songs.length === 0) return;
-    const hasExplicitStart = startIndex !== undefined;
-    const clampedStart = hasExplicitStart
-      ? Math.max(0, Math.min(startIndex, songs.length - 1))
-      : 0;
-    const targetSong = songs[clampedStart];
-    if (!targetSong) return;
-
-    if (!hasExplicitStart) {
-      if (this.queuePlaylistId === playlistId && songs.some(s => s.id === this.activeSong?.id)
-        && this.queue.some(s => s.id === this.activeSong?.id)) {
-        await this.togglePlay();
-        return;
-      }
-    } else if (this.queuePlaylistId === playlistId && this.activeSong?.id === targetSong.id
-      && this.queue.some(s => s.id === targetSong.id)) {
+    if (this.queuePlaylistId === playlistId && songs.some(s => s.id === this.activeSong?.id)
+      && this.queue.some(s => s.id === this.activeSong?.id)) {
       await this.togglePlay();
       return;
     }
 
-    const queuedSongs = songs.slice(clampedStart);
-    await this.setQueueList(queuedSongs, 0, playlistId);
-    await this.play(queuedSongs[0]);
+    this.autoplaySourcePlaylistId = playlistId === 'all-songs' ? 'songs' : playlistId;
+    await this.setQueueList(songs, 0, playlistId);
+    await this.play(songs[0]);
   }
 
   private notifyMissingLayout() {
@@ -1177,7 +1249,10 @@ class PlaybackStore {
     return mappingReady;
   }
 
-  async play(song?: MidiFile): Promise<boolean> {
+  async play(
+    song?: MidiFile,
+    options?: { source?: 'queue' | 'autoplay'; autoplayUid?: string | null },
+  ): Promise<boolean> {
     const playRequest = ++this.playRequestRevision;
     const originalContext = this.contextRevision;
     const wasChangingContext = this.isChangingSongContext;
@@ -1186,7 +1261,29 @@ class PlaybackStore {
       const requestedId = song.id;
       song = libraryStore.songs.find(entry => entry.id === requestedId) ?? song;
     }
-    const targetSong = song || this.activeSong || this.playbackQueue[0];
+
+    let targetSource: 'queue' | 'autoplay';
+    let targetAutoplayUid: string | null = null;
+    if (options?.source) {
+      targetSource = options.source;
+      targetAutoplayUid = options.source === 'autoplay' ? (options.autoplayUid ?? null) : null;
+    } else if (song) {
+      targetSource = 'queue';
+    } else if (this.activeTrackSource === 'autoplay' && this.activeSong) {
+      targetSource = 'autoplay';
+      targetAutoplayUid = this.activeAutoplayUid;
+    } else if (!this.activeSong && this.playbackQueue.length === 0 && this.autoplayQueue.length > 0) {
+      const nextAp = this.autoplayQueue.find(item => !item.played) ?? this.autoplayQueue[0];
+      targetSource = 'autoplay';
+      targetAutoplayUid = nextAp?.uid ?? null;
+    } else {
+      targetSource = 'queue';
+    }
+
+    const targetSong = song || this.activeSong || this.playbackQueue[0]
+      || (targetSource === 'autoplay'
+        ? (this.autoplayQueue.find(item => item.uid === targetAutoplayUid)?.song ?? this.autoplayQueue[0]?.song)
+        : undefined);
     if (!targetSong) return false;
     this.cancelSongFinish();
 
@@ -1214,6 +1311,17 @@ class PlaybackStore {
     }
 
     if (playRequest !== this.playRequestRevision) return false;
+    const prevSource = this.activeTrackSource;
+    const prevAutoplayUid = this.activeAutoplayUid;
+    const prevQueueResumeIndex = this.queueResumeIndex;
+    const restoreSourceState = () => {
+      if (playRequest === this.playRequestRevision) {
+        this.activeTrackSource = prevSource;
+        this.activeAutoplayUid = prevAutoplayUid;
+        this.queueResumeIndex = prevQueueResumeIndex;
+      }
+    };
+
     const isNewSong = !this.activeSong || this.activeSong.id !== targetSong.id;
     const isPathLoaded = this._currentLoadedPath === targetSong.filePath;
 
@@ -1221,10 +1329,23 @@ class PlaybackStore {
       this.cancelSeekAnim();
       this.loadSong(targetSong);
     }
-    // A song play adds only that song. Playlist play explicitly replaces the queue.
-    if (!this.queue.some(s => s.id === targetSong.id)) {
-      this.queuePlaylistId = null;
-      await this.addToQueue(targetSong);
+
+    if (targetSource === 'queue') {
+      // A song play adds only that song. Playlist play explicitly replaces the queue.
+      if (!this.queue.some(s => s.id === targetSong.id)) {
+        this.queuePlaylistId = null;
+        await this.addToQueue(targetSong);
+      }
+      this.activeTrackSource = 'queue';
+      this.activeAutoplayUid = null;
+      this.queueResumeIndex = null;
+      this.removeUnplayedAutoplaySong(targetSong.id);
+    } else {
+      this.activeTrackSource = 'autoplay';
+      this.activeAutoplayUid = targetAutoplayUid;
+      if (this.queueResumeIndex === null) {
+        this.queueResumeIndex = this.playbackQueue.length;
+      }
     }
     this.syncQueueIndex();
 
@@ -1249,6 +1370,7 @@ class PlaybackStore {
             await this.seek(this.currentTimeSeconds);
           }
         } catch (e) {
+          restoreSourceState();
           notificationCenter.error('Unable to load song', String(e));
           return false;
         }
@@ -1258,7 +1380,10 @@ class PlaybackStore {
     if (song && !isNewSong && isPathLoaded) await this.seek(0);
 
     // The selection or transport request can change while a MIDI file is loading.
-    if (!await this.canStartPlayback(playRequest)) return false;
+    if (!await this.canStartPlayback(playRequest)) {
+      restoreSourceState();
+      return false;
+    }
     if (!this.isListenMode && gameStore.activeGame?.requiresManualFocus) {
       notificationCenter.info('Switch to your game', 'Allow keyboard access if prompted, then switch to the game within 30 seconds. Playback starts after AMP loses focus.');
     }
@@ -1266,13 +1391,34 @@ class PlaybackStore {
     this.status = 'Playing';
     try {
       if (!await api.playback.play(targetSong.id)) throw new Error(t('player.chooseValidLayout'));
-      return playRequest === this.playRequestRevision;
+      if (playRequest !== this.playRequestRevision) return false;
+      this.markSongPlayed(targetSong.id);
+      if (targetSource === 'autoplay' && targetAutoplayUid) {
+        const entry = this.autoplayQueue.find(item => item.uid === targetAutoplayUid);
+        if (entry) {
+          entry.played = true;
+          this.trimOldAutoplayHistory();
+        }
+      }
+      this.ensureAutoplayLookahead();
+      return true;
     } catch (error) {
       if (playRequest !== this.playRequestRevision) return false;
       if (this.status === 'Playing') this.status = previousStatus;
+      restoreSourceState();
       if (!String(error).includes('cancelled')) notificationCenter.error('Unable to start playback', String(error));
       return false;
     }
+  }
+
+  async playAutoplayItem(uid: string) {
+    const item = this.autoplayQueue.find(entry => entry.uid === uid);
+    if (!item) return;
+    if (this.activeTrackSource === 'autoplay' && this.activeAutoplayUid === uid) {
+      await this.togglePlay();
+      return;
+    }
+    await this.play(item.song, { source: 'autoplay', autoplayUid: uid });
   }
 
   async pause() {
@@ -1367,12 +1513,16 @@ class PlaybackStore {
     this.queue = [...this.queue, ...added];
     this.syncShuffledQueue();
     this.syncQueueIndex();
+    if (added.some(song => this.removeUnplayedAutoplaySong(song.id))) {
+      this.ensureAutoplayLookahead();
+    }
     return this.persistQueue();
   }
 
   playNext(songs: MidiFile | MidiFile[]) {
     const incoming = Array.isArray(songs) ? songs : [songs];
-    const currentIsQueued = this.queue.some(s => s.id === this.activeSong?.id);
+    const currentIsQueued = this.activeTrackSource !== 'autoplay'
+      && this.queue.some(s => s.id === this.activeSong?.id);
     const seen = new Set<string>();
     const next = incoming.filter(song => {
       if ((currentIsQueued && song.id === this.activeSong?.id) || seen.has(song.id)) return false;
@@ -1382,11 +1532,16 @@ class PlaybackStore {
     if (next.length === 0) return this.queueWrites;
     const insertNext = (list: MidiFile[]) => {
       const filtered = list.filter(s => !seen.has(s.id));
-      const index = filtered.findIndex(s => s.id === this.activeSong?.id);
-      const successor = filtered.findIndex(s => s.id === this.nextAfterRemovalId);
-      const insertIndex = index !== -1 ? index + 1
-        : this.removedActiveSongId === this.activeSong?.id
-          ? (successor === -1 ? filtered.length : successor) : 0;
+      let insertIndex: number;
+      if (this.activeTrackSource === 'autoplay') {
+        insertIndex = Math.min(this.queueResumeIndex ?? filtered.length, filtered.length);
+      } else {
+        const index = filtered.findIndex(s => s.id === this.activeSong?.id);
+        const successor = filtered.findIndex(s => s.id === this.nextAfterRemovalId);
+        insertIndex = index !== -1 ? index + 1
+          : this.removedActiveSongId === this.activeSong?.id
+            ? (successor === -1 ? filtered.length : successor) : 0;
+      }
       filtered.splice(insertIndex, 0, ...next);
       return filtered;
     };
@@ -1394,6 +1549,9 @@ class PlaybackStore {
     if (this.isShuffled) this.shuffledQueue = insertNext(this.shuffledQueue);
     if (this.removedActiveSongId === this.activeSong?.id) this.nextAfterRemovalId = next[0].id;
     this.syncQueueIndex();
+    if (next.some(song => this.removeUnplayedAutoplaySong(song.id))) {
+      this.ensureAutoplayLookahead();
+    }
     return this.persistQueue();
   }
 
@@ -1411,7 +1569,22 @@ class PlaybackStore {
     const remainingBefore = oldList.slice(0, Math.max(0, previousIndex)).filter(s => !idSet.has(s.id)).length;
     this.queue = this.queue.filter(s => !idSet.has(s.id));
     this.shuffledQueue = this.shuffledQueue.filter(s => !idSet.has(s.id));
-    this.historyStack = this.historyStack.filter(s => !idSet.has(s.id));
+    const keptHistory: MidiFile[] = [];
+    const keptLocations: Array<{ source: 'queue' | 'autoplay'; autoplayUid: string | null }> = [];
+    for (let i = 0; i < this.historyStack.length; i++) {
+      const entry = this.historyStack[i];
+      const loc = this.historyLocations[i];
+      if (loc?.source === 'autoplay' || !idSet.has(entry.id)) {
+        keptHistory.push(entry);
+        if (loc) keptLocations.push(loc);
+      }
+    }
+    this.historyStack = keptHistory;
+    this.historyLocations = keptLocations;
+    if (this.queueResumeIndex !== null) {
+      const removedBeforeResume = oldList.slice(0, this.queueResumeIndex).filter(s => idSet.has(s.id)).length;
+      this.queueResumeIndex = Math.max(0, this.queueResumeIndex - removedBeforeResume);
+    }
     this.syncQueueIndex();
     if (previousIndex !== -1 && idSet.has(this.activeSong!.id)) {
       this.removedActiveSongId = this.activeSong!.id;
@@ -1425,14 +1598,35 @@ class PlaybackStore {
     return this.persistQueue();
   }
 
+  removeAutoplayItems(uids: string[]) {
+    const uidSet = new Set(uids);
+    for (const item of this.autoplayQueue) {
+      if (uidSet.has(item.uid) && !item.played) {
+        this.dismissedAutoplayIds.add(item.song.id);
+      }
+    }
+    this.autoplayQueue = this.autoplayQueue.filter(item => !uidSet.has(item.uid));
+    if (this.activeTrackSource === 'autoplay' && this.activeAutoplayUid && uidSet.has(this.activeAutoplayUid)) {
+      this.activeAutoplayUid = null;
+    }
+    this.ensureAutoplayLookahead();
+  }
+
   clearQueue() {
     this.queue = [];
     this.shuffledQueue = [];
+    this.autoplayQueue = [];
     this.historyStack = [];
+    this.historyLocations = [];
+    this.playedSongIds = [];
+    this.dismissedAutoplayIds.clear();
     this.queuePlaylistId = null;
     this.nextAfterRemovalId = null;
     this.removedActiveSongId = null;
     this.activeQueueIndex = -1;
+    this.activeTrackSource = null;
+    this.activeAutoplayUid = null;
+    this.queueResumeIndex = null;
     return this.persistQueue();
   }
 
@@ -1440,6 +1634,7 @@ class PlaybackStore {
     this.queue = [...newQueue];
     if (this.isShuffled) this.shuffledQueue = [...newQueue];
     this.syncQueueIndex();
+    if (this.isAutoplay) this.refreshAutoplayLookahead();
     return this.persistQueue();
   }
 
@@ -1469,10 +1664,187 @@ class PlaybackStore {
     this.isShuffled = !this.isShuffled;
     this.updateShuffledQueue();
     this.syncQueueIndex();
+    if (this.isAutoplay) this.refreshAutoplayLookahead();
     notificationCenter.info(
       this.isShuffled ? 'Shuffle On' : 'Shuffle Off',
       this.isShuffled ? 'Playing tracks in randomized order' : 'Restored original queue sequence'
     );
+  }
+
+  toggleAutoplay() {
+    this.isAutoplay = !this.isAutoplay;
+    if (this.isAutoplay) {
+      this.ensureAutoplayLookahead();
+    } else {
+      this.autoplayQueue = this.autoplayQueue.filter(item => item.played);
+    }
+  }
+
+  setAutoplaySource(playlistId: string | null) {
+    const normalized = playlistId === 'all-songs' ? 'songs' : playlistId;
+    if (this.autoplaySourcePlaylistId === normalized) return;
+    this.autoplaySourcePlaylistId = normalized;
+    if (this.isAutoplay) this.refreshAutoplayLookahead();
+  }
+
+  private getAutoplayPool(sourceId: string | null = this.autoplaySourcePlaylistId): MidiFile[] {
+    const isAllSongs = !sourceId || sourceId === 'songs' || sourceId === 'all-songs';
+    let raw: MidiFile[];
+    if (!isAllSongs && sourceId) {
+      if (libraryStore.playlists.some(playlist => playlist.id === sourceId)) {
+        raw = libraryStore.songsByPlaylist[sourceId] ?? [];
+      } else {
+        if (sourceId === this.autoplaySourcePlaylistId) {
+          this.autoplaySourcePlaylistId = null;
+        }
+        raw = libraryStore.songs;
+      }
+    } else {
+      raw = libraryStore.songs;
+    }
+
+    const available = raw.filter(song => !song.isMissing);
+    const sortMode = (uiStore as { songsSortMode?: any }).songsSortMode;
+    const sorted = sortMode
+      ? sortLibrarySongs(
+          available,
+          sortMode,
+          (uiStore as { songsSortDirection?: any }).songsSortDirection ?? 'asc',
+          isAllSongs ? ((uiStore as { librarySongOrder?: string[] }).librarySongOrder ?? []) : []
+        )
+      : available;
+
+    const seen = new Set<string>();
+    return sorted.filter(song => {
+      if (seen.has(song.id)) return false;
+      seen.add(song.id);
+      return true;
+    });
+  }
+
+  private pickNextAutoplaySong(): { song: MidiFile; sourcePlaylistId: string | null } | null {
+    const doNotRepeat = settingsStore.settings.doNotRepeatPlayedSongs
+      ?? DEFAULT_APP_SETTINGS.doNotRepeatPlayedSongs;
+
+    const anchorId = this.autoplayQueue.at(-1)?.song.id
+      ?? this.playbackQueue.at(-1)?.id
+      ?? this.activeSong?.id
+      ?? null;
+
+    const upcomingQueueIds = this.activeTrackSource === 'autoplay'
+      ? this.playbackQueue.slice(this.queueResumeIndex ?? this.playbackQueue.length).map(s => s.id)
+      : this.playbackQueue.slice(Math.max(0, this.activeQueueIndex + 1)).map(s => s.id);
+
+    const unplayedAutoplayIds = this.autoplayQueue.filter(i => !i.played).map(i => i.song.id);
+
+    const pickFromPool = (pool: MidiFile[], allowAnchorRepeat: boolean): MidiFile | null => {
+      if (pool.length === 0) return null;
+
+      let eligible: MidiFile[];
+      if (doNotRepeat) {
+        const excluded = new Set<string>([
+          ...this.playedSongIds,
+          ...this.queue.map(s => s.id),
+          ...this.autoplayQueue.map(i => i.song.id),
+          ...this.dismissedAutoplayIds,
+        ]);
+        if (this.activeSong?.id) excluded.add(this.activeSong.id);
+        eligible = pool.filter(s => !excluded.has(s.id));
+        if (eligible.length === 0) return null;
+      } else {
+        const buildEligible = (includeDismissed: boolean) => {
+          const excluded = new Set<string>([
+            ...upcomingQueueIds,
+            ...unplayedAutoplayIds,
+            ...(includeDismissed ? this.dismissedAutoplayIds : []),
+          ]);
+          if ((pool.length > 1 || !allowAnchorRepeat) && anchorId) excluded.add(anchorId);
+          return pool.filter(s => !excluded.has(s.id));
+        };
+        eligible = buildEligible(true);
+        if (eligible.length === 0) eligible = buildEligible(false);
+        if (eligible.length === 0) {
+          if (!allowAnchorRepeat) return null;
+          eligible = pool;
+        }
+      }
+
+      if (this.isShuffled) {
+        return eligible[Math.floor(Math.random() * eligible.length)] ?? null;
+      }
+
+      const eligibleIds = new Set(eligible.map(s => s.id));
+      const anchorIdx = anchorId ? pool.findIndex(s => s.id === anchorId) : -1;
+      for (let offset = 1; offset <= pool.length; offset++) {
+        const candidate = pool[(anchorIdx + offset) % pool.length];
+        if (candidate && eligibleIds.has(candidate.id)) return candidate;
+      }
+      return eligible[0] ?? null;
+    };
+
+    const primaryPool = this.getAutoplayPool(this.autoplaySourcePlaylistId);
+    const effectiveSourceId = (
+      this.autoplaySourcePlaylistId
+      && this.autoplaySourcePlaylistId !== 'songs'
+      && this.autoplaySourcePlaylistId !== 'all-songs'
+    ) ? this.autoplaySourcePlaylistId : null;
+
+    if (effectiveSourceId) {
+      const fromPlaylist = pickFromPool(primaryPool, false);
+      if (fromPlaylist) {
+        return { song: fromPlaylist, sourcePlaylistId: effectiveSourceId };
+      }
+    }
+
+    const libraryPool = effectiveSourceId ? this.getAutoplayPool(null) : primaryPool;
+    const fromLibrary = pickFromPool(libraryPool, true);
+    return fromLibrary ? { song: fromLibrary, sourcePlaylistId: null } : null;
+  }
+
+  private ensureAutoplayLookahead() {
+    if (!this.isAutoplay || (!this.activeSong && this.queue.length === 0 && this.autoplayQueue.length === 0)) {
+      return;
+    }
+    if (this.autoplayQueue.some(item => !item.played)) return;
+    const next = this.pickNextAutoplaySong();
+    if (next) {
+      this.autoplayQueue = [
+        ...this.autoplayQueue,
+        {
+          uid: `ap-${++this.autoplaySeq}`,
+          song: next.song,
+          played: false,
+          sourcePlaylistId: next.sourcePlaylistId,
+        },
+      ];
+    }
+  }
+
+  refreshAutoplayLookahead() {
+    this.autoplayQueue = this.autoplayQueue.filter(item => item.played);
+    if (this.isAutoplay) {
+      this.ensureAutoplayLookahead();
+    }
+  }
+
+  private removeUnplayedAutoplaySong(songId: string): boolean {
+    const before = this.autoplayQueue.length;
+    this.autoplayQueue = this.autoplayQueue.filter(item => item.played || item.song.id !== songId);
+    return this.autoplayQueue.length !== before;
+  }
+
+  private trimOldAutoplayHistory() {
+    const activeIdx = this.activeAutoplayIndex;
+    const limitBeforeActive = activeIdx >= 0 ? activeIdx : this.autoplayQueue.length;
+    if (limitBeforeActive <= 50) return;
+    const dropCount = limitBeforeActive - 50;
+    this.autoplayQueue = this.autoplayQueue.slice(dropCount);
+  }
+
+  private markSongPlayed(songId: string) {
+    if (!this.playedSongIds.includes(songId)) {
+      this.playedSongIds = [...this.playedSongIds, songId];
+    }
   }
 
   get enginePlaybackSpeed() {
@@ -1518,7 +1890,21 @@ class PlaybackStore {
         const song = this.activeSong ? await api.songs.getSongById(this.activeSong.id) : null;
         if (revision !== this.contextRevision) return;
         const songsById = new Map(libraryStore.songs.map(song => [song.id, song]));
-        this.historyStack = this.historyStack.flatMap(song => songsById.has(song.id) ? [songsById.get(song.id)!] : []);
+        const nextHistory: MidiFile[] = [];
+        const nextLocations: Array<{ source: 'queue' | 'autoplay'; autoplayUid: string | null }> = [];
+        for (let i = 0; i < this.historyStack.length; i++) {
+          const histSong = this.historyStack[i];
+          const refreshed = songsById.get(histSong.id);
+          if (refreshed) {
+            nextHistory.push(refreshed);
+            if (this.historyLocations[i]) nextLocations.push(this.historyLocations[i]);
+          }
+        }
+        this.historyStack = nextHistory;
+        this.historyLocations = nextLocations;
+        this.autoplayQueue = this.autoplayQueue.flatMap(item =>
+          songsById.has(item.song.id) ? [{ ...item, song: songsById.get(item.song.id)! }] : []
+        );
         if (song) await this.applyEditedSong(song, true);
         this.loadedSongContext = gameStore.songSettingsContext;
       } finally {
@@ -1569,6 +1955,7 @@ class PlaybackStore {
     Object.values(libraryStore.songsByPlaylist).forEach(songs => songs.forEach(update));
     this.queue.forEach(update);
     this.shuffledQueue.forEach(update);
+    this.autoplayQueue.forEach(item => update(item.song));
     this.historyStack.forEach(update);
   }
 
@@ -1592,54 +1979,103 @@ class PlaybackStore {
       return;
     }
 
-    const currentList = this.playbackQueue;
-    if (currentList.length === 0) {
-      await this.stop();
-      return;
-    }
-
-    if (this.loopMode === 'all') {
-      await this.nextTrack(false);
-      return;
-    }
-
-    // loopMode === 'off'
-    if (this.activeQueueIndex >= currentList.length - 1) {
-      await this.stop();
-    } else {
-      await this.nextTrack(false);
-    }
+    await this.nextTrack(false);
   }
 
   async nextTrack(userInitiated = true) {
-    const currentList = this.playbackQueue;
-    if (currentList.length === 0) return;
-
     if (!userInitiated && this.loopMode === 'single') {
       await this.seek(0);
       await this.play();
       return;
     }
 
-    let nextIndex = this.activeQueueIndex + 1;
-    if (nextIndex >= currentList.length) {
-      if (this.loopMode === 'all') {
-        nextIndex = 0;
-      } else {
-        await this.stop();
-        return;
-      }
+    const currentList = this.playbackQueue;
+    if (currentList.length === 0 && this.autoplayQueue.length === 0) {
+      if (!userInitiated) await this.stop();
+      return;
     }
 
-    const nextSong = currentList[nextIndex];
-    if (nextSong) {
+    const advanceTo = async (
+      nextSong: MidiFile,
+      options: { source: 'queue' | 'autoplay'; autoplayUid?: string | null },
+    ) => {
       const previous = this.activeSong;
-      const started = await this.play(nextSong);
-      if (started && previous && previous.id !== nextSong.id) {
+      const prevSource = this.activeTrackSource ?? 'queue';
+      const prevUid = this.activeAutoplayUid;
+      const started = await this.play(nextSong, options);
+      if (started && previous && (previous.id !== nextSong.id
+        || (prevSource === 'autoplay' && prevUid !== (options.autoplayUid ?? null)))) {
         this.historyStack.push(previous);
-        if (this.historyStack.length > 50) this.historyStack.shift();
+        this.historyLocations.push({ source: prevSource, autoplayUid: prevUid });
+        if (this.historyStack.length > 50) {
+          this.historyStack.shift();
+          this.historyLocations.shift();
+        }
       }
+    };
+
+    if (this.activeTrackSource === 'autoplay') {
+      if (this.queueResumeIndex !== null && this.queueResumeIndex < currentList.length) {
+        const queuedNext = currentList[this.queueResumeIndex];
+        if (queuedNext) {
+          await advanceTo(queuedNext, { source: 'queue' });
+          return;
+        }
+      }
+
+      const apIdx = this.activeAutoplayIndex;
+      if (apIdx !== -1 && apIdx + 1 < this.autoplayQueue.length) {
+        const nextAp = this.autoplayQueue[apIdx + 1];
+        await advanceTo(nextAp.song, { source: 'autoplay', autoplayUid: nextAp.uid });
+        return;
+      }
+
+      if (this.isAutoplay) this.ensureAutoplayLookahead();
+      const nextAp = this.autoplayQueue.find(item => !item.played);
+      if (nextAp) {
+        await advanceTo(nextAp.song, { source: 'autoplay', autoplayUid: nextAp.uid });
+        return;
+      }
+
+      if (this.loopMode === 'all') {
+        if (currentList.length > 0) {
+          await advanceTo(currentList[0], { source: 'queue' });
+          return;
+        }
+        if (this.autoplayQueue.length > 0) {
+          const firstAp = this.autoplayQueue[0];
+          await advanceTo(firstAp.song, { source: 'autoplay', autoplayUid: firstAp.uid });
+          return;
+        }
+      }
+
+      await this.stop();
+      return;
     }
+
+    const nextIndex = this.activeQueueIndex + 1;
+    if (nextIndex < currentList.length) {
+      const nextSong = currentList[nextIndex];
+      if (nextSong) {
+        await advanceTo(nextSong, { source: 'queue' });
+      }
+      return;
+    }
+
+    if (this.isAutoplay) this.ensureAutoplayLookahead();
+    const nextAp = this.autoplayQueue.find(item => !item.played);
+    if (nextAp) {
+      this.queueResumeIndex = currentList.length;
+      await advanceTo(nextAp.song, { source: 'autoplay', autoplayUid: nextAp.uid });
+      return;
+    }
+
+    if (this.loopMode === 'all' && currentList.length > 0) {
+      await advanceTo(currentList[0], { source: 'queue' });
+      return;
+    }
+
+    await this.stop();
   }
 
   async prevTrack() {
@@ -1650,11 +2086,37 @@ class PlaybackStore {
 
     if (this.historyStack.length > 0) {
       const prevSong = this.historyStack[this.historyStack.length - 1];
-      if (await this.play(prevSong)) this.historyStack.pop();
+      const prevLoc = this.historyLocations[this.historyLocations.length - 1];
+      const playOpts = prevLoc?.source === 'autoplay' && prevLoc.autoplayUid
+        && this.autoplayQueue.some(item => item.uid === prevLoc.autoplayUid)
+        ? { source: 'autoplay' as const, autoplayUid: prevLoc.autoplayUid }
+        : { source: 'queue' as const };
+      if (await this.play(prevSong, playOpts)) {
+        this.historyStack.pop();
+        this.historyLocations.pop();
+      }
       return;
     }
 
     const currentList = this.playbackQueue;
+    if (this.activeTrackSource === 'autoplay') {
+      const apIdx = this.activeAutoplayIndex;
+      if (apIdx > 0) {
+        const prevAp = this.autoplayQueue[apIdx - 1];
+        await this.play(prevAp.song, { source: 'autoplay', autoplayUid: prevAp.uid });
+        return;
+      }
+      if (currentList.length > 0) {
+        await this.play(currentList[currentList.length - 1], { source: 'queue' });
+        return;
+      }
+      if (this.autoplayQueue.length > 0) {
+        const firstAp = this.autoplayQueue[0];
+        await this.play(firstAp.song, { source: 'autoplay', autoplayUid: firstAp.uid });
+      }
+      return;
+    }
+
     if (currentList.length === 0) return;
 
     let prevIndex = this.activeQueueIndex - 1;
@@ -1664,7 +2126,7 @@ class PlaybackStore {
 
     const prevSong = currentList[prevIndex];
     if (prevSong) {
-      await this.play(prevSong);
+      await this.play(prevSong, { source: 'queue' });
     }
   }
 

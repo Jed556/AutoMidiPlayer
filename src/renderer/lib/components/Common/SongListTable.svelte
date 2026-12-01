@@ -1,7 +1,7 @@
 <script lang="ts">
   import { loadUiPreferences, saveUiPreferences } from '../../backend/preferences.js';
   import { onDestroy, onMount, tick } from 'svelte';
-  import { playbackStore } from '../../state/playbackStore.svelte';
+  import { playbackStore, type AutoplayQueueItem } from '../../state/playbackStore.svelte';
   import { libraryStore, LIKED_SONGS_PLAYLIST_ID, type PlaylistInfo } from '../../state/libraryStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import { notificationCenter } from '../../ui/notificationCenter.svelte';
@@ -19,8 +19,13 @@
 
   interface Props {
     songs: MidiFile[];
+    autoplayItems?: AutoplayQueueItem[];
+    autoplayDividerLabel?: string;
+    activeSection?: 'queue' | 'autoplay' | null;
+    activeAutoplayUid?: string | null;
     selectedId?: string | null;
     selectedIds?: string[];
+    selectedAutoplayUids?: string[];
     isQueue?: boolean;
     canReorder?: boolean;
     embedInScroll?: boolean;
@@ -28,8 +33,10 @@
     onselect?: (song: MidiFile, selectedSongs?: MidiFile[]) => void;
     onselectionchange?: (selectedIds: string[], selectedSongs: MidiFile[]) => void;
     onplay?: (song: MidiFile, index: number) => void;
+    onplayautoplay?: (item: AutoplayQueueItem) => void;
     onremove?: (index: number) => void;
     onremoveselected?: (selectedIds: string[], selectedIndices: number[]) => void;
+    onremoveautoplay?: (uids: string[]) => void;
     onremovefromplaylist?: (ids: string[]) => void;
     ondelete?: (ids: string[]) => void;
     onviewinstudio?: (song: MidiFile) => void;
@@ -39,8 +46,13 @@
 
   let {
     songs = [],
+    autoplayItems = [],
+    autoplayDividerLabel = '',
+    activeSection = null,
+    activeAutoplayUid = null,
     selectedId = $bindable(null),
     selectedIds = $bindable([]),
+    selectedAutoplayUids = $bindable([]),
     isQueue = false,
     canReorder = true,
     embedInScroll = false,
@@ -48,8 +60,10 @@
     onselect,
     onselectionchange,
     onplay,
+    onplayautoplay,
     onremove,
     onremoveselected,
+    onremoveautoplay,
     onremovefromplaylist,
     ondelete,
     onviewinstudio,
@@ -71,6 +85,8 @@
   const ROW_HEIGHT = 56;
   const ROW_GAP = 2;
   const ROW_STEP = ROW_HEIGHT + ROW_GAP; // 58px per row
+  const DIVIDER_HEIGHT = 36;
+  const DIVIDER_STEP = DIVIDER_HEIGHT + ROW_GAP; // 38px for Autoplay divider
   const PADDING_TOP = 4;
   const PADDING_BOTTOM = 16;
   const OVERSCAN = 6; // 6 rows above and below viewport
@@ -104,20 +120,66 @@
     });
   }
 
-  // Calculate visible window
+  // Calculate visible window across queued rows, optional Autoplay divider, and Autoplay rows
+  let viewTop = $derived(Math.max(0, effectiveScrollTop - OVERSCAN * ROW_STEP));
+  let viewBottom = $derived(effectiveScrollTop + viewportHeight + OVERSCAN * ROW_STEP);
+
   let startIndex = $derived(
-    songs.length === 0 ? 0 : Math.max(0, Math.floor(effectiveScrollTop / ROW_STEP) - OVERSCAN)
+    songs.length === 0 ? 0 : Math.min(songs.length, Math.max(0, Math.floor(viewTop / ROW_STEP)))
   );
 
   let endIndex = $derived(
     songs.length === 0
       ? 0
-      : Math.min(songs.length, Math.ceil((effectiveScrollTop + viewportHeight) / ROW_STEP) + OVERSCAN)
+      : Math.min(songs.length, Math.max(startIndex, Math.ceil(viewBottom / ROW_STEP)))
   );
 
-  let topSpacerHeight = $derived(startIndex * ROW_STEP);
-  let bottomSpacerHeight = $derived(Math.max(0, (songs.length - endIndex) * ROW_STEP));
+  let dividerTop = $derived(songs.length * ROW_STEP);
+  let apBaseTop = $derived(dividerTop + (autoplayItems.length > 0 ? DIVIDER_STEP : 0));
+  let showAutoplayDivider = $derived(
+    autoplayItems.length > 0 && viewBottom >= dividerTop && viewTop <= dividerTop + DIVIDER_STEP
+  );
+
+  let apStartIndex = $derived(
+    autoplayItems.length === 0
+      ? 0
+      : Math.min(autoplayItems.length, Math.max(0, Math.floor((viewTop - apBaseTop) / ROW_STEP)))
+  );
+
+  let apEndIndex = $derived(
+    autoplayItems.length === 0
+      ? 0
+      : Math.min(autoplayItems.length, Math.max(apStartIndex, Math.ceil((viewBottom - apBaseTop) / ROW_STEP)))
+  );
+
+  let topSpacerHeight = $derived.by(() => {
+    let firstOffset = 0;
+    if (endIndex > startIndex) {
+      firstOffset = startIndex * ROW_STEP;
+    } else if (showAutoplayDivider) {
+      firstOffset = dividerTop;
+    } else if (apEndIndex > apStartIndex) {
+      firstOffset = apBaseTop + apStartIndex * ROW_STEP;
+    }
+    return firstOffset > 0 ? Math.max(0, firstOffset - ROW_GAP) : 0;
+  });
+
+  let bottomSpacerHeight = $derived.by(() => {
+    const totalHeight = songs.length * ROW_STEP
+      + (autoplayItems.length > 0 ? DIVIDER_STEP + autoplayItems.length * ROW_STEP : 0);
+    let lastEnd = 0;
+    if (apEndIndex > apStartIndex) {
+      lastEnd = apBaseTop + apEndIndex * ROW_STEP;
+    } else if (showAutoplayDivider) {
+      lastEnd = dividerTop + DIVIDER_STEP;
+    } else if (endIndex > startIndex) {
+      lastEnd = endIndex * ROW_STEP;
+    }
+    return lastEnd > 0 ? Math.max(0, totalHeight - lastEnd - ROW_GAP) : 0;
+  });
+
   let visibleSongs = $derived(songs.slice(startIndex, endIndex));
+  let visibleAutoplayItems = $derived(autoplayItems.slice(apStartIndex, apEndIndex));
 
   // Connect scroll listener to activeScrollEl
   $effect(() => {
@@ -140,7 +202,7 @@
 
   // Keep scroll metrics updated when songs list or size changes
   $effect(() => {
-    if (songs.length >= 0) {
+    if (songs.length >= 0 || autoplayItems.length >= 0) {
       tick().then(updateVirtualMetrics);
     }
   });
@@ -149,6 +211,7 @@
   // Selection State
   // ==========================================
   let activeMenuId = $state<string | null>(null);
+  let activeMenuSection = $state<'queue' | 'autoplay'>('queue');
   let contextMenuPos = $state<{ x: number; y: number } | null>(null);
   let contextMenuKey = $state(0);
   let playlistSubmenuState = $state<{
@@ -160,14 +223,35 @@
   let playlistSubmenuKey = $state(0);
   let playlistSubmenuCloseTimer: ReturnType<typeof setTimeout> | null = null;
   let anchorId = $state<string | null>(null);
+  let anchorSection = $state<'queue' | 'autoplay'>('queue');
 
   let selectedIdSet = $derived(new Set(selectedIds));
-  let isMultiSelect = $derived(selectedIds.length > 1);
+  let selectedAutoplayUidSet = $derived(new Set(selectedAutoplayUids));
+  let isMultiSelect = $derived(selectedIds.length + selectedAutoplayUids.length > 1);
   let floatingMenu = $derived.by(() => {
     if (!activeMenuId || !contextMenuPos) return null;
+    if (activeMenuSection === 'autoplay') {
+      const index = autoplayItems.findIndex(item => item.uid === activeMenuId);
+      if (index === -1) return null;
+      return {
+        key: contextMenuKey,
+        section: 'autoplay' as const,
+        autoplayItem: autoplayItems[index],
+        song: autoplayItems[index].song,
+        index,
+        pos: contextMenuPos,
+      };
+    }
     const index = songs.findIndex(s => s.id === activeMenuId);
     if (index === -1) return null;
-    return { key: contextMenuKey, song: songs[index], index, pos: contextMenuPos };
+    return {
+      key: contextMenuKey,
+      section: 'queue' as const,
+      autoplayItem: null as AutoplayQueueItem | null,
+      song: songs[index],
+      index,
+      pos: contextMenuPos,
+    };
   });
 
   // Sync selectedId with selectedIds
@@ -181,16 +265,54 @@
     }
   });
 
-  function updateSelection(newIds: string[], primarySong: MidiFile | null = null) {
+  function updateSelection(
+    newIds: string[],
+    primarySong: MidiFile | null = null,
+    newAutoplayUids: string[] = selectedAutoplayUids,
+  ) {
     selectedIds = newIds;
+    selectedAutoplayUids = newAutoplayUids;
     selectedId = newIds.length > 0
-      ? (primarySong ? primarySong.id : newIds[newIds.length - 1])
+      ? (primarySong && newIds.includes(primarySong.id) ? primarySong.id : newIds[newIds.length - 1])
       : null;
     const currentSelected = songs.filter(s => newIds.includes(s.id));
     if (primarySong) {
       onselect?.(primarySong, currentSelected);
     }
     onselectionchange?.(selectedIds, currentSelected);
+  }
+
+  function getCombinedAnchorIndex(): number {
+    if (!anchorId) return -1;
+    if (anchorSection === 'autoplay') {
+      const idx = autoplayItems.findIndex(item => item.uid === anchorId);
+      return idx === -1 ? -1 : songs.length + idx;
+    }
+    return songs.findIndex(s => s.id === anchorId);
+  }
+
+  function selectCombinedRange(fromIdx: number, toIdx: number, isCtrl: boolean, primarySong: MidiFile) {
+    const min = Math.min(fromIdx, toIdx);
+    const max = Math.max(fromIdx, toIdx);
+    const rangeQueueIds: string[] = [];
+    const rangeAutoplayUids: string[] = [];
+    for (let i = min; i <= max; i++) {
+      if (i < songs.length) {
+        rangeQueueIds.push(songs[i].id);
+      } else {
+        const ap = autoplayItems[i - songs.length];
+        if (ap) rangeAutoplayUids.push(ap.uid);
+      }
+    }
+    if (isCtrl) {
+      updateSelection(
+        Array.from(new Set([...selectedIds, ...rangeQueueIds])),
+        primarySong,
+        Array.from(new Set([...selectedAutoplayUids, ...rangeAutoplayUids])),
+      );
+    } else {
+      updateSelection(rangeQueueIds, primarySong, rangeAutoplayUids);
+    }
   }
 
   function handleRowClick(e: MouseEvent, song: MidiFile, idx: number) {
@@ -204,22 +326,18 @@
     if (isShift) {
       e.preventDefault();
 
-      let anchorIdx = anchorId ? songs.findIndex(s => s.id === anchorId) : -1;
+      let anchorIdx = getCombinedAnchorIndex();
       if (anchorIdx === -1) {
         anchorIdx = 0;
-        anchorId = songs[0]?.id ?? song.id;
+        if (songs[0]) {
+          anchorSection = 'queue';
+          anchorId = songs[0].id;
+        } else if (autoplayItems[0]) {
+          anchorSection = 'autoplay';
+          anchorId = autoplayItems[0].uid;
+        }
       }
-
-      const min = Math.min(anchorIdx, idx);
-      const max = Math.max(anchorIdx, idx);
-      const rangeIds = songs.slice(min, max + 1).map(s => s.id);
-
-      if (isCtrl) {
-        const unionSet = new Set([...selectedIds, ...rangeIds]);
-        updateSelection(Array.from(unionSet), song);
-      } else {
-        updateSelection(rangeIds, song);
-      }
+      selectCombinedRange(anchorIdx, idx, isCtrl, song);
     } else if (isCtrl) {
       if (selectedIds.includes(song.id)) {
         const remaining = selectedIds.filter(id => id !== song.id);
@@ -230,10 +348,45 @@
       } else {
         updateSelection([...selectedIds, song.id], song);
       }
+      anchorSection = 'queue';
       anchorId = song.id;
     } else {
-      updateSelection([song.id], song);
+      updateSelection([song.id], song, []);
+      anchorSection = 'queue';
       anchorId = song.id;
+    }
+  }
+
+  function handleAutoplayRowClick(e: MouseEvent, item: AutoplayQueueItem, apIdx: number) {
+    const isCtrl = e.ctrlKey || e.metaKey;
+    const isShift = e.shiftKey;
+    const combinedIdx = songs.length + apIdx;
+
+    if (isShift) {
+      e.preventDefault();
+      let anchorIdx = getCombinedAnchorIndex();
+      if (anchorIdx === -1) {
+        anchorIdx = songs.length;
+        anchorSection = 'autoplay';
+        anchorId = autoplayItems[0]?.uid ?? item.uid;
+      }
+      selectCombinedRange(anchorIdx, combinedIdx, isCtrl, item.song);
+    } else if (isCtrl) {
+      if (selectedAutoplayUids.includes(item.uid)) {
+        updateSelection(
+          selectedIds,
+          null,
+          selectedAutoplayUids.filter(uid => uid !== item.uid),
+        );
+      } else {
+        updateSelection(selectedIds, item.song, [...selectedAutoplayUids, item.uid]);
+      }
+      anchorSection = 'autoplay';
+      anchorId = item.uid;
+    } else {
+      updateSelection([], null, [item.uid]);
+      anchorSection = 'autoplay';
+      anchorId = item.uid;
     }
   }
 
@@ -241,10 +394,26 @@
     e.preventDefault();
     closePlaylistSubmenu();
     if (!selectedIds.includes(song.id)) {
-      updateSelection([song.id], song);
+      updateSelection([song.id], song, []);
+      anchorSection = 'queue';
       anchorId = song.id;
     }
+    activeMenuSection = 'queue';
     activeMenuId = song.id;
+    contextMenuKey += 1;
+    contextMenuPos = { x: e.clientX, y: e.clientY };
+  }
+
+  function handleAutoplayRowContextMenu(e: MouseEvent, item: AutoplayQueueItem) {
+    e.preventDefault();
+    closePlaylistSubmenu();
+    if (!selectedAutoplayUids.includes(item.uid)) {
+      updateSelection([], null, [item.uid]);
+      anchorSection = 'autoplay';
+      anchorId = item.uid;
+    }
+    activeMenuSection = 'autoplay';
+    activeMenuId = item.uid;
     contextMenuKey += 1;
     contextMenuPos = { x: e.clientX, y: e.clientY };
   }
@@ -423,7 +592,8 @@
 
   function handlePlayButtonClick(e: MouseEvent, song: MidiFile, index: number) {
     e.stopPropagation();
-    updateSelection([song.id], song);
+    updateSelection([song.id], song, []);
+    anchorSection = 'queue';
     anchorId = song.id;
     if (onplay) {
       onplay(song, index);
@@ -439,10 +609,35 @@
     closePlaylistSubmenu();
     contextMenuPos = null;
     if (!selectedIds.includes(song.id)) {
-      updateSelection([song.id], song);
+      updateSelection([song.id], song, []);
+      anchorSection = 'queue';
       anchorId = song.id;
     }
-    activeMenuId = activeMenuId === song.id ? null : song.id;
+    const isSame = activeMenuSection === 'queue' && activeMenuId === song.id;
+    activeMenuSection = 'queue';
+    activeMenuId = isSame ? null : song.id;
+  }
+
+  function handleAutoplayPlayClick(e: MouseEvent, item: AutoplayQueueItem) {
+    e.stopPropagation();
+    updateSelection([], null, [item.uid]);
+    anchorSection = 'autoplay';
+    anchorId = item.uid;
+    onplayautoplay?.(item);
+  }
+
+  function handleAutoplayMenuButtonClick(e: MouseEvent, item: AutoplayQueueItem) {
+    e.stopPropagation();
+    closePlaylistSubmenu();
+    contextMenuPos = null;
+    if (!selectedAutoplayUids.includes(item.uid)) {
+      updateSelection([], null, [item.uid]);
+      anchorSection = 'autoplay';
+      anchorId = item.uid;
+    }
+    const isSame = activeMenuSection === 'autoplay' && activeMenuId === item.uid;
+    activeMenuSection = 'autoplay';
+    activeMenuId = isSame ? null : item.uid;
   }
 
   function closeMenu() {
@@ -451,10 +646,27 @@
     contextMenuPos = null;
   }
 
-  function getActionSongs(fallbackSong: MidiFile): MidiFile[] {
-    return isMultiSelect && selectedIds.includes(fallbackSong.id)
-      ? songs.filter(s => selectedIds.includes(s.id))
-      : [fallbackSong];
+  function getActionSongs(
+    fallbackSong: MidiFile,
+    section: 'queue' | 'autoplay' = activeMenuSection,
+    fallbackUid: string | undefined = activeMenuSection === 'autoplay' ? (activeMenuId ?? undefined) : undefined,
+  ): MidiFile[] {
+    const inSelection = section === 'autoplay'
+      ? Boolean(fallbackUid && selectedAutoplayUids.includes(fallbackUid))
+      : selectedIds.includes(fallbackSong.id);
+    if (isMultiSelect && inSelection) {
+      const combined = [
+        ...songs.filter(s => selectedIds.includes(s.id)),
+        ...autoplayItems.filter(item => selectedAutoplayUids.includes(item.uid)).map(item => item.song),
+      ];
+      const seen = new Set<string>();
+      return combined.filter(song => {
+        if (seen.has(song.id)) return false;
+        seen.add(song.id);
+        return true;
+      });
+    }
+    return [fallbackSong];
   }
 
   function areAllTargetSongsLiked(fallbackSong: MidiFile): boolean {
@@ -567,16 +779,16 @@
     }
   }
 
-  function handlePlayNextAction(fallbackSong: MidiFile) {
-    const targetSongs = getActionSongs(fallbackSong);
+  function handlePlayNextAction(fallbackSong: MidiFile, section: 'queue' | 'autoplay' = activeMenuSection, fallbackUid?: string) {
+    const targetSongs = getActionSongs(fallbackSong, section, fallbackUid);
 
     void playbackStore.playNext(targetSongs);
     notificationCenter.info(t('songs.playNext'), `${targetSongs.length} track(s) will play next.`);
     closeMenu();
   }
 
-  function handleAddToQueueAction(fallbackSong: MidiFile) {
-    const targetSongs = getActionSongs(fallbackSong);
+  function handleAddToQueueAction(fallbackSong: MidiFile, section: 'queue' | 'autoplay' = activeMenuSection, fallbackUid?: string) {
+    const targetSongs = getActionSongs(fallbackSong, section, fallbackUid);
 
     void playbackStore.addToQueue(targetSongs);
     notificationCenter.info(
@@ -593,22 +805,40 @@
     closeMenu();
   }
 
-  function handleRemoveAction(fallbackSong: MidiFile, idx: number) {
-    if (isMultiSelect && selectedIds.includes(fallbackSong.id)) {
-      if (onremoveselected) {
-        const selIndices = songs
-          .map((s, i) => selectedIds.includes(s.id) ? i : -1)
-          .filter(i => i !== -1);
-        onremoveselected(selectedIds, selIndices);
-      } else {
-        playbackStore.removeMultipleFromQueue(selectedIds);
-        notificationCenter.info(
-          t('queue.removedFromQueueTitle'),
-          `${selectedIds.length} tracks removed from queue.`
-        );
-        selectedIds = [];
-        selectedId = null;
+  function handleRemoveAction(
+    fallbackSong: MidiFile,
+    idx: number,
+    section: 'queue' | 'autoplay' = activeMenuSection,
+    fallbackAutoplayItem: AutoplayQueueItem | null = null,
+  ) {
+    const inSelection = section === 'autoplay'
+      ? Boolean(fallbackAutoplayItem && selectedAutoplayUids.includes(fallbackAutoplayItem.uid))
+      : selectedIds.includes(fallbackSong.id);
+
+    if (isMultiSelect && inSelection) {
+      if (selectedIds.length > 0) {
+        if (onremoveselected) {
+          const selIndices = songs
+            .map((s, i) => selectedIds.includes(s.id) ? i : -1)
+            .filter(i => i !== -1);
+          onremoveselected(selectedIds, selIndices);
+        } else {
+          playbackStore.removeMultipleFromQueue(selectedIds);
+          notificationCenter.info(
+            t('queue.removedFromQueueTitle'),
+            `${selectedIds.length} tracks removed from queue.`
+          );
+        }
       }
+      if (selectedAutoplayUids.length > 0) {
+        onremoveautoplay?.([...selectedAutoplayUids]);
+      }
+      selectedIds = [];
+      selectedId = null;
+      selectedAutoplayUids = [];
+    } else if (section === 'autoplay' && fallbackAutoplayItem) {
+      onremoveautoplay?.([fallbackAutoplayItem.uid]);
+      selectedAutoplayUids = selectedAutoplayUids.filter(uid => uid !== fallbackAutoplayItem.uid);
     } else {
       if (onremove) {
         onremove(idx);
@@ -747,7 +977,7 @@
   function updateTargetSlot(clientY: number) {
     if (draggedIndex === null || songs.length === 0) return;
     const visibleRows = Array.from(
-      document.querySelectorAll('.table-body .table-row:not(.is-drag-origin)')
+      document.querySelectorAll('.table-body .table-row:not(.is-drag-origin):not(.is-autoplay-row)')
     ) as HTMLElement[];
 
     if (visibleRows.length === 0) {
@@ -824,7 +1054,7 @@
     const toSlot = targetSlot;
 
     const visibleRows = Array.from(
-      document.querySelectorAll('.table-body .table-row:not(.is-drag-origin)')
+      document.querySelectorAll('.table-body .table-row:not(.is-drag-origin):not(.is-autoplay-row)')
     ) as HTMLElement[];
 
     let targetX = dragPos.x - dragOffset.x;
@@ -899,7 +1129,9 @@
     const el = activeScrollEl;
     if (!el) return;
 
-    const itemTop = PADDING_TOP + idx * ROW_STEP;
+    const itemTop = idx < songs.length
+      ? PADDING_TOP + idx * ROW_STEP
+      : PADDING_TOP + songs.length * ROW_STEP + DIVIDER_STEP + (idx - songs.length) * ROW_STEP;
     const itemBottom = itemTop + ROW_STEP;
     const viewTop = effectiveScrollTop;
     const viewBottom = effectiveScrollTop + viewportHeight;
@@ -924,11 +1156,14 @@
       return;
     }
 
+    const totalCount = songs.length + autoplayItems.length;
+
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
-      if (songs.length > 0) {
+      if (totalCount > 0) {
         e.preventDefault();
         const allIds = songs.map(s => s.id);
-        updateSelection(allIds, songs[0]);
+        const allApUids = autoplayItems.map(i => i.uid);
+        updateSelection(allIds, songs[0] ?? autoplayItems[0]?.song ?? null, allApUids);
       }
       return;
     }
@@ -940,59 +1175,83 @@
       }
       if (activeMenuId) {
         closeMenu();
-      } else if (selectedIds.length > 0) {
-        updateSelection([]);
+      } else if (selectedIds.length > 0 || selectedAutoplayUids.length > 0) {
+        updateSelection([], null, []);
       }
       return;
     }
 
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      if (songs.length === 0) return;
+      if (totalCount === 0) return;
       const dir = e.key === 'ArrowDown' ? 1 : -1;
       let currentIdx = -1;
       if (selectedId) {
         currentIdx = songs.findIndex(s => s.id === selectedId);
+      } else if (selectedAutoplayUids.length > 0) {
+        const apIdx = autoplayItems.findIndex(i => i.uid === selectedAutoplayUids[selectedAutoplayUids.length - 1]);
+        if (apIdx !== -1) currentIdx = songs.length + apIdx;
       }
       let nextIdx = currentIdx === -1
-        ? (dir === 1 ? 0 : songs.length - 1)
+        ? (dir === 1 ? 0 : totalCount - 1)
         : currentIdx + dir;
 
-      if (nextIdx >= 0 && nextIdx < songs.length) {
+      if (nextIdx >= 0 && nextIdx < totalCount) {
         e.preventDefault();
-        const nextSong = songs[nextIdx];
         ensureIndexVisible(nextIdx);
+        const isNextAutoplay = nextIdx >= songs.length;
+        const nextSong = isNextAutoplay ? autoplayItems[nextIdx - songs.length].song : songs[nextIdx];
+        const nextApItem = isNextAutoplay ? autoplayItems[nextIdx - songs.length] : null;
 
         if (e.shiftKey) {
-          let anchorIdx = anchorId ? songs.findIndex(s => s.id === anchorId) : -1;
+          let anchorIdx = getCombinedAnchorIndex();
           if (anchorIdx === -1) {
             anchorIdx = currentIdx !== -1 ? currentIdx : 0;
-            anchorId = songs[anchorIdx]?.id ?? nextSong.id;
+            if (anchorIdx < songs.length && songs[anchorIdx]) {
+              anchorSection = 'queue';
+              anchorId = songs[anchorIdx].id;
+            } else if (autoplayItems[anchorIdx - songs.length]) {
+              anchorSection = 'autoplay';
+              anchorId = autoplayItems[anchorIdx - songs.length].uid;
+            }
           }
-          const min = Math.min(anchorIdx, nextIdx);
-          const max = Math.max(anchorIdx, nextIdx);
-          const rangeIds = songs.slice(min, max + 1).map(s => s.id);
-          updateSelection(rangeIds, nextSong);
+          selectCombinedRange(anchorIdx, nextIdx, false, nextSong);
+        } else if (nextApItem) {
+          updateSelection([], null, [nextApItem.uid]);
+          anchorSection = 'autoplay';
+          anchorId = nextApItem.uid;
         } else {
-          updateSelection([nextSong.id], nextSong);
+          updateSelection([nextSong.id], nextSong, []);
+          anchorSection = 'queue';
           anchorId = nextSong.id;
         }
       }
       return;
     }
 
-    if ((e.key === 'Delete' || e.key === 'Backspace') && (isQueue || ondelete || onremovefromplaylist) && selectedIds.length > 0) {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && (isQueue || ondelete || onremovefromplaylist) && (selectedIds.length > 0 || selectedAutoplayUids.length > 0)) {
       e.preventDefault();
-      const firstSelected = songs.find(s => selectedIds.includes(s.id)) ?? songs[0];
-      if (isQueue) handleRemoveAction(firstSelected, 0);
-      else if (onremovefromplaylist) handleRemoveFromPlaylistAction(firstSelected);
-      else handleDeleteAction(firstSelected);
+      if (isQueue) {
+        if (selectedIds.length > 0) {
+          const firstSelected = songs.find(s => selectedIds.includes(s.id)) ?? songs[0];
+          handleRemoveAction(firstSelected, 0, 'queue', null);
+        } else if (selectedAutoplayUids.length > 0) {
+          const firstAp = autoplayItems.find(i => selectedAutoplayUids.includes(i.uid)) ?? autoplayItems[0];
+          if (firstAp) handleRemoveAction(firstAp.song, 0, 'autoplay', firstAp);
+        }
+      } else if (onremovefromplaylist && selectedIds.length > 0) {
+        const firstSelected = songs.find(s => selectedIds.includes(s.id)) ?? songs[0];
+        handleRemoveFromPlaylistAction(firstSelected);
+      } else if (selectedIds.length > 0) {
+        const firstSelected = songs.find(s => selectedIds.includes(s.id)) ?? songs[0];
+        handleDeleteAction(firstSelected);
+      }
     }
   }
 
   function handleTableBodyClick(e: MouseEvent) {
     const target = e.target as HTMLElement | null;
     if (target && !target.closest('.table-row') && !target.closest('.row-context-menu')) {
-      updateSelection([]);
+      updateSelection([], null, []);
       closeMenu();
     }
   }
@@ -1298,7 +1557,7 @@
 
   <!-- Virtualized Rows List Snippet -->
   {#snippet virtualizedRows()}
-    {#if songs.length === 0}
+    {#if songs.length === 0 && autoplayItems.length === 0}
       <div class="empty-state">
         <FluentIcon name="MusicNote2" size={32} class="empty-icon" />
         <span class="empty-msg">{t('songs.noTracks')}</span>
@@ -1309,17 +1568,17 @@
         <div class="virtual-spacer" style="height: {topSpacerHeight}px;" aria-hidden="true"></div>
       {/if}
 
-      <!-- Render only the ~25 visible rows -->
+      <!-- Render visible queued rows -->
       {#each visibleSongs as song, relIdx (song.id)}
         {@const absoluteIdx = startIndex + relIdx}
-        {@const isCurrentSong = playbackStore.activeSong?.id === song.id}
+        {@const isCurrentSong = activeSection === 'autoplay' ? false : playbackStore.activeSong?.id === song.id}
         {@const isActivelyPlaying = isCurrentSong && playbackStore.isPlaying}
         {@const isSelected = selectedIdSet.has(song.id) || selectedId === song.id}
         {@const isOrigin = isDragging && draggedIndex === absoluteIdx}
         {@const visIdx = isDragging && draggedIndex !== null ? (absoluteIdx < draggedIndex ? absoluteIdx : absoluteIdx - 1) : absoluteIdx}
         {@const showDropBefore = isDragging && !isOrigin && targetSlot === visIdx && targetSlot < songs.length - 1}
         {@const showDropAfter = isDragging && !isOrigin && visIdx === songs.length - 2 && targetSlot === songs.length - 1}
-        {@const isInlineMenuOpen = activeMenuId === song.id && !contextMenuPos}
+        {@const isInlineMenuOpen = activeMenuSection === 'queue' && activeMenuId === song.id && !contextMenuPos}
         {@const isRowLiked = isInlineMenuOpen ? areAllTargetSongsLiked(song) : libraryStore.isSongLiked(song.id)}
         {@const isRowPlaylistSubmenuOpen = isInlineMenuOpen && playlistSubmenuState?.song.id === song.id}
 
@@ -1350,17 +1609,81 @@
           ondblclick={() => handleRowDoubleClick(song, absoluteIdx)}
           onplayclick={(e) => handlePlayButtonClick(e, song, absoluteIdx)}
           onmenuclick={(e) => handleMenuButtonClick(e, song)}
-          onplaynext={() => handlePlayNextAction(song)}
-          onaddtoqueue={() => handleAddToQueueAction(song)}
+          onplaynext={() => handlePlayNextAction(song, 'queue')}
+          onaddtoqueue={() => handleAddToQueueAction(song, 'queue')}
           ontoggleliked={() => handleToggleLikedSongsAction(song)}
           onplaylistmouseenter={(anchor) => openPlaylistSubmenu(anchor, song)}
           onplaylistmouseleave={schedulePlaylistSubmenuClose}
           onplaylistclick={(anchor) => togglePlaylistSubmenu(anchor, song)}
           onviewinstudio={() => { onviewinstudio?.(song); closeMenu(); }}
           onedit={() => { onedit?.(song); closeMenu(); }}
-          onremove={() => handleRemoveAction(song, absoluteIdx)}
+          onremove={() => handleRemoveAction(song, absoluteIdx, 'queue')}
           onremovefromplaylist={onremovefromplaylist ? () => handleRemoveFromPlaylistAction(song) : undefined}
           ondelete={ondelete ? () => handleDeleteAction(song) : undefined}
+          onclosemenu={closeMenu}
+        />
+      {/each}
+
+      <!-- Divider separating queued songs from Autoplay rows -->
+      {#if showAutoplayDivider}
+        <div
+          class="autoplay-divider"
+          role="separator"
+          aria-label={autoplayDividerLabel || t('queue.autoplayDivider')}
+        >
+          <span class="autoplay-divider-badge">
+            <FluentIcon name="Autoplay" size={13} active={true} class="autoplay-divider-icon" />
+            <span class="autoplay-divider-label">{autoplayDividerLabel || t('queue.autoplayDivider')}</span>
+          </span>
+          <span class="autoplay-divider-line" aria-hidden="true"></span>
+        </div>
+      {/if}
+
+      <!-- Render visible Autoplay rows -->
+      {#each visibleAutoplayItems as item, relIdx (item.uid)}
+        {@const apAbsoluteIdx = apStartIndex + relIdx}
+        {@const isCurrentSong = activeSection === 'autoplay' && activeAutoplayUid === item.uid}
+        {@const isSelected = selectedAutoplayUidSet.has(item.uid)}
+        {@const isInlineMenuOpen = activeMenuSection === 'autoplay' && activeMenuId === item.uid && !contextMenuPos}
+        {@const isRowLiked = isInlineMenuOpen ? areAllTargetSongsLiked(item.song) : libraryStore.isSongLiked(item.song.id)}
+        {@const isRowPlaylistSubmenuOpen = isInlineMenuOpen && playlistSubmenuState?.song.id === item.song.id}
+
+        <SongListRow
+          song={item.song}
+          index={songs.length + apAbsoluteIdx}
+          visIndex={songs.length + apAbsoluteIdx}
+          displayIndex={songs.length + apAbsoluteIdx + 1}
+          {isSelected}
+          {isCurrentSong}
+          isPlaying={playbackStore.isPlaying}
+          isDragging={false}
+          isOrigin={false}
+          showDropBefore={false}
+          showDropAfter={false}
+          isMenuOpen={isInlineMenuOpen}
+          {isQueue}
+          isAutoplay={true}
+          isLiked={isRowLiked}
+          likedActionLabel={isInlineMenuOpen ? getLikedSongsLabel(item.song, isRowLiked) : undefined}
+          hasPlaylistSubmenu={true}
+          isPlaylistSubmenuOpen={isRowPlaylistSubmenuOpen}
+          hasStudioOption={!!onviewinstudio && !isMultiSelect}
+          hasEditOption={!!onedit && !isMultiSelect}
+          onclick={(e) => handleAutoplayRowClick(e, item, apAbsoluteIdx)}
+          onpointerdown={() => {}}
+          oncontextmenu={(e) => handleAutoplayRowContextMenu(e, item)}
+          ondblclick={() => onplayautoplay?.(item)}
+          onplayclick={(e) => handleAutoplayPlayClick(e, item)}
+          onmenuclick={(e) => handleAutoplayMenuButtonClick(e, item)}
+          onplaynext={() => handlePlayNextAction(item.song, 'autoplay', item.uid)}
+          onaddtoqueue={() => handleAddToQueueAction(item.song, 'autoplay', item.uid)}
+          ontoggleliked={() => handleToggleLikedSongsAction(item.song)}
+          onplaylistmouseenter={(anchor) => openPlaylistSubmenu(anchor, item.song)}
+          onplaylistmouseleave={schedulePlaylistSubmenuClose}
+          onplaylistclick={(anchor) => togglePlaylistSubmenu(anchor, item.song)}
+          onviewinstudio={() => { onviewinstudio?.(item.song); closeMenu(); }}
+          onedit={() => { onedit?.(item.song); closeMenu(); }}
+          onremove={() => handleRemoveAction(item.song, apAbsoluteIdx, 'autoplay', item)}
           onclosemenu={closeMenu}
         />
       {/each}
@@ -1468,8 +1791,12 @@
   {#each floatingMenu ? [floatingMenu] : [] as menu (menu.key)}
     {@const activeSong = menu.song}
     {@const activeSongIdx = menu.index}
-    {@const isTargetPlaying = playbackStore.activeSong?.id === activeSong.id && playbackStore.isPlaying}
+    {@const isMenuAutoplay = menu.section === 'autoplay'}
+    {@const isTargetPlaying = isMenuAutoplay
+      ? (activeSection === 'autoplay' && activeAutoplayUid === menu.autoplayItem?.uid && playbackStore.isPlaying)
+      : (activeSection !== 'autoplay' && playbackStore.activeSong?.id === activeSong.id && playbackStore.isPlaying)}
     {@const isTargetLiked = areAllTargetSongsLiked(activeSong)}
+    {@const totalMenuSelected = selectedIds.length + selectedAutoplayUids.length}
     <div
       class="row-context-menu floating"
       style={getInitialContextMenuStyle(menu.pos)}
@@ -1483,19 +1810,23 @@
     >
       <button
         class="context-item"
-        onclick={() => { handleRowDoubleClick(activeSong, activeSongIdx); closeMenu(); }}
+        onclick={() => {
+          if (isMenuAutoplay && menu.autoplayItem) onplayautoplay?.(menu.autoplayItem);
+          else handleRowDoubleClick(activeSong, activeSongIdx);
+          closeMenu();
+        }}
       >
         <FluentIcon name="Play" size={14} />
         <span>{isTargetPlaying ? t('player.pause') : t('player.play')}</span>
       </button>
 
-      <button class="context-item" onclick={() => handlePlayNextAction(activeSong)}>
+      <button class="context-item" onclick={() => handlePlayNextAction(activeSong, menu.section, menu.autoplayItem?.uid)}>
         <FluentIcon name="Next" size={14} />
         <span>{t('songs.playNext')}</span>
       </button>
-      <button class="context-item" onclick={() => handleAddToQueueAction(activeSong)}>
+      <button class="context-item" onclick={() => handleAddToQueueAction(activeSong, menu.section, menu.autoplayItem?.uid)}>
         <FluentIcon name="TextBulletListSquare" size={14} />
-        <span>{isMultiSelect ? `Add ${selectedIds.length} tracks to Queue` : t('songs.addToQueue')}</span>
+        <span>{isMultiSelect ? `Add ${totalMenuSelected} tracks to Queue` : t('songs.addToQueue')}</span>
       </button>
       <button class="context-item" onclick={() => handleToggleLikedSongsAction(activeSong)}>
         <FluentIcon name="Heart" size={14} filled={isTargetLiked} class={isTargetLiked ? 'liked-heart-icon' : ''} />
@@ -1560,9 +1891,9 @@
         </button>
       {/if}
       {#if isQueue}
-        <button class="context-item danger" onclick={() => handleRemoveAction(activeSong, activeSongIdx)}>
+        <button class="context-item danger" onclick={() => handleRemoveAction(activeSong, activeSongIdx, menu.section, menu.autoplayItem)}>
           <FluentIcon name="Delete" size={14} />
-          <span>{isMultiSelect ? `Remove ${selectedIds.length} tracks from Queue` : t('songs.removeFromQueue')}</span>
+          <span>{isMultiSelect ? `Remove ${totalMenuSelected} tracks from Queue` : t('songs.removeFromQueue')}</span>
         </button>
       {/if}
     </div>
@@ -1803,6 +2134,36 @@
     width: 100%;
     flex-shrink: 0;
     pointer-events: none;
+  }
+
+  .autoplay-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 12px;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    user-select: none;
+  }
+
+  .autoplay-divider-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .autoplay-divider-line {
+    flex: 1;
+    height: 1px;
+    background: var(--border-subtle, rgba(255, 255, 255, 0.1));
   }
 
   .song-list-container.embedded .table-body {

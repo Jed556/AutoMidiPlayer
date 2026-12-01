@@ -470,6 +470,15 @@
             -->
 
             <div class="setting-group grid-col-full">
+              <ToggleSwitch
+                label={t('settings.doNotRepeatPlayedSongs')}
+                checked={settingsStore.settings.doNotRepeatPlayedSongs}
+                onchange={(v) => settingsStore.update('doNotRepeatPlayedSongs', v)}
+              />
+              <p class="setting-description">{t('settings.doNotRepeatPlayedSongsDesc')}</p>
+            </div>
+
+            <div class="setting-group grid-col-full">
               <OverlapBehaviorPicker value={settingsStore.settings.overlapBehavior}
                 onchange={(value) => settingsStore.update('overlapBehavior', value)}
                 repressGapMs={settingsStore.settings.repressGapMs}

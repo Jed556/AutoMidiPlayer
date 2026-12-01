@@ -2,7 +2,7 @@
   import { onMount, onDestroy, untrack } from 'svelte';
   import { cubicInOut } from 'svelte/easing';
   import { playbackStore } from '../state/playbackStore.svelte';
-  import { isBuiltInPlaylist, libraryStore } from '../state/libraryStore.svelte';
+  import { ALL_SONGS_PLAYLIST_ID, isBuiltInPlaylist, libraryStore } from '../state/libraryStore.svelte';
   import { uiStore } from '../state/uiStore.svelte';
   import { animationStore } from '../state/animationStore.svelte';
   import { notificationCenter } from '../ui/notificationCenter.svelte';
@@ -264,15 +264,12 @@
     }
   }
 
-  function handlePlay(song: MidiFile, index: number) {
-    if (currentPlaylist) {
-      void playbackStore.playPlaylist(filteredSongs, currentPlaylist.id, index);
-      return;
-    }
+  function handlePlay(song: MidiFile) {
+    playbackStore.setAutoplaySource(currentPlaylist?.id ?? ALL_SONGS_PLAYLIST_ID);
     if (playbackStore.activeSong?.id === song.id) {
       playbackStore.togglePlay();
     } else {
-      playbackStore.play(song);
+      void playbackStore.play(song);
     }
   }
 

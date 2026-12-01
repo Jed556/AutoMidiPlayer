@@ -1,20 +1,16 @@
 <script lang="ts">
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { t } from '../../i18n';
-  import { tooltip } from '../../actions/tooltip';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import PlayPauseIcon from '../Icons/PlayPauseIcon.svelte';
-  import PedalIcon from '../Icons/PedalIcon.svelte';
   import LoopIcon from '../Icons/LoopIcon.svelte';
   import Seekbar from './Seekbar.svelte';
-
-  const pedalsActive = $derived(playbackStore.supportsPedals && playbackStore.pedals.enabled);
 
   let previewValue = $state(0);
   let isPreviewActive = $state(false);
 
-  function handlePedalClick() {
-    playbackStore.togglePedals();
+  function toggleAutoplay() {
+    playbackStore.toggleAutoplay();
   }
 
   function togglePlay() {
@@ -53,49 +49,27 @@
 <div class="main-playback-control">
   <!-- Control Buttons matching WPF MainPlaybackControl -->
   <div class="controls-row">
-    <!-- Left transport side: Pedal, Shuffle, Previous (spacing: 12px) -->
+    <!-- Left transport side: Autoplay, Shuffle, Previous (spacing: 12px) -->
     <div class="transport-group">
-      <!-- Pedal Status Button -->
-      <div
-        class="pedal-anchor"
-        use:tooltip={playbackStore.supportsPedals
-          ? {
-              contentType: 'pedals',
-              position: 'top',
-              text: t('player.pedals') || 'Pedals',
-              arrow: false
-            }
-          : {
-              position: 'top',
-              text: t('instrument.noPedalSupport') || 'Selected instrument does not support pedals.'
-            }}
+      <!-- Autoplay -->
+      <button
+        type="button"
+        class="ctrl-btn icon-only autoplay-btn"
+        class:active={playbackStore.isAutoplay}
+        onclick={toggleAutoplay}
+        aria-label={playbackStore.isAutoplay ? t('player.autoplayOn') : t('player.autoplayOff')}
+        aria-pressed={playbackStore.isAutoplay}
+        title={playbackStore.isAutoplay ? t('player.autoplayOn') : t('player.autoplayOff')}
       >
-        <button
-          type="button"
-          class="ctrl-btn icon-only pedal-btn"
-          class:pedals-on={pedalsActive}
-          class:pedals-off={!pedalsActive}
-          onclick={handlePedalClick}
-          aria-label={playbackStore.supportsPedals ? t('player.pedalsTooltip') : (t('instrument.noPedalSupport') || 'Selected instrument does not support pedals.')}
-          aria-pressed={pedalsActive}
-          disabled={!playbackStore.supportsPedals}
-        >
-          <PedalIcon
-            isSoftActive={playbackStore.pedals.unaCorda}
-            isSostenutoActive={playbackStore.pedals.sostenuto}
-            isSustainActive={playbackStore.pedals.sustain}
-            isActive={pedalsActive}
-            size={15}
-          />
-        </button>
-      </div>
+        <FluentIcon name="Autoplay" size={16} active={playbackStore.isAutoplay} />
+      </button>
 
       <!-- Shuffle -->
       <button
         class="ctrl-btn icon-only"
         class:active={playbackStore.isShuffled}
         onclick={toggleShuffle}
-        disabled={playbackStore.queue.length <= 1}
+        disabled={playbackStore.queue.length <= 1 && !playbackStore.isAutoplay}
         title={playbackStore.isShuffled ? t('player.shuffleOn') : t('player.shuffleOff')}
       >
         <FluentIcon name="Shuffle" size={14} active={playbackStore.isShuffled} />
@@ -105,7 +79,7 @@
       <button
         class="ctrl-btn icon-only"
         onclick={handlePrev}
-        disabled={!playbackStore.activeSong && playbackStore.queue.length === 0}
+        disabled={!playbackStore.activeSong && playbackStore.queue.length === 0 && playbackStore.autoplayQueue.length === 0}
         title={t('player.previous')}
       >
         <FluentIcon name="Previous" size={14} />
@@ -117,7 +91,7 @@
       class="play-main-btn"
       class:playing={playbackStore.isPlaying}
       onclick={togglePlay}
-      disabled={!playbackStore.activeSong && playbackStore.queue.length === 0}
+      disabled={!playbackStore.hasPlayableSong}
       title={playbackStore.isPlaying ? t('player.pause') : t('player.play')}
     >
       <PlayPauseIcon playing={playbackStore.isPlaying} size={16} />
@@ -129,7 +103,7 @@
       <button
         class="ctrl-btn icon-only"
         onclick={handleNext}
-        disabled={playbackStore.queue.length === 0 || (playbackStore.queue.length === 1 && playbackStore.loopMode === 'off')}
+        disabled={!playbackStore.canGoNext}
         title={t('player.next')}
       >
         <FluentIcon name="Next" size={14} />
@@ -205,12 +179,6 @@
     gap: 12px;
   }
 
-  .pedal-anchor {
-    position: relative;
-    display: flex;
-    align-items: center;
-  }
-
   .ctrl-btn {
     width: 32px;
     height: 32px;
@@ -245,39 +213,6 @@
 
   .ctrl-btn:disabled,
   .ctrl-btn:disabled:hover {
-    opacity: 0.22;
-    cursor: not-allowed;
-  }
-
-  .pedal-btn {
-    color: var(--text-primary);
-    opacity: 0.35;
-  }
-
-  .pedal-btn:is(:hover, :focus-visible):not(:disabled) {
-    background: transparent;
-    opacity: 1;
-    color: var(--text-primary);
-  }
-
-  .pedal-btn.pedals-on:not(:disabled) {
-    opacity: 0.4;
-  }
-
-  .pedal-btn.pedals-on:is(:hover, :focus-visible):not(:disabled) {
-    opacity: 1;
-  }
-
-  .pedal-btn.pedals-off:not(:disabled) {
-    opacity: 0.38;
-  }
-
-  .pedal-btn.pedals-off:is(:hover, :focus-visible):not(:disabled) {
-    opacity: 0.85;
-  }
-
-  .pedal-btn:disabled,
-  .pedal-btn:disabled:hover {
     opacity: 0.22;
     cursor: not-allowed;
   }

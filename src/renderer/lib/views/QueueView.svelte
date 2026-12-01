@@ -11,6 +11,7 @@
   let filterText = $state('');
   let selectedSongId = $state<string | null>(null);
   let selectedSongIds = $state<string[]>([]);
+  let selectedAutoplayUids = $state<string[]>([]);
   let isFiltered = $derived(filterText.trim().length > 0);
 
   let filteredQueue = $derived(
@@ -21,12 +22,35 @@
     )
   );
 
-  function playQueueItem(song: MidiFile, index: number) {
-    if (playbackStore.activeSong?.id === song.id) {
+  let filteredAutoplay = $derived(
+    playbackStore.autoplayQueue.filter(item =>
+      (item.song.title || '').toLowerCase().includes(filterText.toLowerCase()) ||
+      (item.song.artist || '').toLowerCase().includes(filterText.toLowerCase()) ||
+      ((item.song as any).album && (item.song as any).album.toLowerCase().includes(filterText.toLowerCase()))
+    )
+  );
+
+  let autoplayDividerLabel = $derived(
+    playbackStore.autoplaySourcePlaylistTitle
+      ? t('queue.autoplayDividerFrom', { source: playbackStore.autoplaySourcePlaylistTitle })
+      : t('queue.autoplayDivider')
+  );
+
+  let queueCountLabel = $derived(
+    playbackStore.autoplayQueue.length > 0
+      ? t('queue.inQueueWithAutoplay', {
+          count: playbackStore.queue.length,
+          autoplayCount: playbackStore.autoplayQueue.length,
+        })
+      : t('queue.inQueue', { count: playbackStore.queue.length })
+  );
+
+  function playQueueItem(song: MidiFile) {
+    if (playbackStore.activeTrackSource !== 'autoplay' && playbackStore.activeSong?.id === song.id) {
       playbackStore.togglePlay();
       return;
     }
-    playbackStore.play(song);
+    playbackStore.play(song, { source: 'queue' });
   }
 
   function removeMultipleFromQueue(ids: string[]) {
@@ -41,12 +65,40 @@
     );
   }
 
+  function removeAutoplayItems(uids: string[]) {
+    if (uids.length === 0) return;
+    playbackStore.removeAutoplayItems(uids);
+    selectedAutoplayUids = selectedAutoplayUids.filter(uid => !uids.includes(uid));
+    notificationCenter.info(
+      t('queue.removedFromQueueTitle'),
+      uids.length === 1
+        ? t('queue.removedFromQueueMsg')
+        : `${uids.length} tracks removed from queue.`
+    );
+  }
+
   function removeSelected() {
     const ids = selectedSongIds.length > 0
       ? [...selectedSongIds]
       : (selectedSongId ? [selectedSongId] : []);
-    if (ids.length === 0) return;
-    removeMultipleFromQueue(ids);
+    const apUids = [...selectedAutoplayUids];
+    if (ids.length === 0 && apUids.length === 0) return;
+    const totalRemoved = ids.length + apUids.length;
+    if (ids.length > 0) {
+      playbackStore.removeMultipleFromQueue(ids);
+      selectedSongId = null;
+      selectedSongIds = [];
+    }
+    if (apUids.length > 0) {
+      playbackStore.removeAutoplayItems(apUids);
+      selectedAutoplayUids = [];
+    }
+    notificationCenter.info(
+      t('queue.removedFromQueueTitle'),
+      totalRemoved === 1
+        ? t('queue.removedFromQueueMsg')
+        : `${totalRemoved} tracks removed from queue.`
+    );
   }
 
   function removeFromQueue(index: number) {
@@ -59,6 +111,7 @@
     playbackStore.clearQueue();
     selectedSongId = null;
     selectedSongIds = [];
+    selectedAutoplayUids = [];
     notificationCenter.info(t('queue.queueClearedTitle'), t('queue.queueClearedMsg'));
   }
 
@@ -83,7 +136,7 @@
       />
 
       <span class="queue-count-label">
-        {t('queue.inQueue', { count: playbackStore.queue.length })}
+        {queueCountLabel}
       </span>
     </div>
 
@@ -92,7 +145,7 @@
       <button
         class="action-btn theme-ghost-button"
         onclick={removeSelected}
-        disabled={!selectedSongId && selectedSongIds.length === 0}
+        disabled={!selectedSongId && selectedSongIds.length === 0 && selectedAutoplayUids.length === 0}
         title={t('queue.removeSelectedTooltip')}
       >
         <FluentIcon name="DismissCircle" size={16} />
@@ -102,7 +155,7 @@
       <button
         class="action-btn theme-ghost-button color-danger"
         onclick={clearQueue}
-        disabled={playbackStore.queue.length === 0}
+        disabled={playbackStore.queue.length === 0 && playbackStore.autoplayQueue.length === 0}
         title={t('queue.clearQueueTooltip')}
       >
         <FluentIcon name="Delete" size={16} />
@@ -113,13 +166,20 @@
   <!-- Shared SongListTable in Queue mode -->
   <SongListTable
     songs={filteredQueue}
+    autoplayItems={filteredAutoplay}
+    {autoplayDividerLabel}
+    activeSection={playbackStore.activeTrackSource}
+    activeAutoplayUid={playbackStore.activeAutoplayUid}
     isQueue={true}
     canReorder={!isFiltered}
     bind:selectedId={selectedSongId}
     bind:selectedIds={selectedSongIds}
-    onplay={playQueueItem}
+    bind:selectedAutoplayUids
+    onplay={(song) => playQueueItem(song)}
+    onplayautoplay={(item) => void playbackStore.playAutoplayItem(item.uid)}
     onremove={removeFromQueue}
     onremoveselected={removeMultipleFromQueue}
+    onremoveautoplay={removeAutoplayItems}
     onviewinstudio={handleViewInStudio}
     onedit={handleEdit}
     onreorder={(newOrder) => {

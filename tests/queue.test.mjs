@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { compileModule } from 'svelte/compiler';
 import { PlaybackPositionGate } from '../src/renderer/lib/utils/playbackPosition.ts';
+import * as libraryOrdering from '../src/renderer/lib/utils/libraryOrdering.ts';
 import * as music from '../src/renderer/lib/utils/musicConstants.ts';
 import * as sessionPreferences from '../src/renderer/lib/utils/sessionPreferences.ts';
 
@@ -24,12 +25,17 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
     transposeMode: 'Smart', speed: 1, holdNotes: false, mergeNotes: false, mergeToleranceMs: 100,
     tracks: [], notes: [], keyMarkers: [], dateAdded: '2026-01-01T00:00:00Z',
   }));
-  const libraryStore = { songs, playlists: [{ id: 'songs' }, { id: 'favorites' }], songsByPlaylist: { favorites: songs.slice(1, 3) }, init: async () => {} };
+  const libraryStore = { songs, playlists: [{ id: 'songs', title: 'All Songs' }, { id: 'favorites', title: 'Favorites' }], songsByPlaylist: { favorites: songs.slice(1, 3) }, init: async () => {} };
   libraryStore.reload = async () => {};
   const gameStore = { activeGame: null, songSettingsContext: { gameId: 'game-a', instrumentId: 'lyre' },
     hasPlaybackMapping: async () => true,
     init: async () => {}, onSettingsContextChange() {}, onGameStatusChange() {} };
-  const settingsStore = { settings: { autoCorrectThreshold: 21 } };
+  const settingsStore = {
+    settings: {
+      autoCorrectThreshold: 21,
+      doNotRepeatPlayedSongs: sharedDefaults.DEFAULT_APP_SETTINGS.doNotRepeatPlayedSongs,
+    },
+  };
   const api = {
     songs: { getSongById: async id => readSong ? readSong(id) : songs.find(song => song.id === id),
     readMidiFile: async path => readMidi(path),
@@ -63,6 +69,7 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
     '../utils/sessionPreferences.js': sessionPreferences,
     '../backend/index.js': { api, isTauri: native, loadedMidiToMidiFile: song => ({ ...song }) },
     '../utils/musicConstants.js': music,
+    '../utils/libraryOrdering.js': libraryOrdering,
     '../ui/notificationCenter.svelte': { notificationCenter: new Proxy({}, { get: (_, method) => (...args) => notifications.push([method, ...args]) }) },
     '../utils/playbackPosition.js': { PlaybackPositionGate },
     './uiStore.svelte.js': { uiStore: { init: async () => {} } },
@@ -1378,43 +1385,259 @@ test('custom SoundFont paths display only their file name and survive session re
   assert.deepEqual(playbackCalls.filter(call => call[0] === 'configureSoundFontStack').at(-1)[1], [path]);
 });
 
-test('playing a song inside a playlist queues from that song onwards and restarts if played singly beforehand', async () => {
+test('playing a single song queues only that song while Play All queues the full playlist and tracks autoplay source', async () => {
   const { player, songs, writes } = await createPlayer();
 
-  // Start playing song at index 2 (not the first song) in playlist 'favorites'
-  await player.playPlaylist(songs, 'favorites', 2);
-  assert.deepEqual(ids(player.queue), ['c', 'd', 'e']);
-  assert.deepEqual(writes.at(-1), ['c', 'd', 'e']);
+  // Clicking a song in a playlist queues only that song, while remembering the source playlist for Autoplay
+  player.setAutoplaySource('favorites');
+  await player.play(songs[2]);
+  assert.deepEqual(ids(player.queue), ['c']);
+  assert.deepEqual(writes.at(-1), ['c']);
   assert.equal(player.activeSong.id, 'c');
-  assert.equal(player.queuePlaylistId, 'favorites');
-  assert.equal(player.status, 'Playing');
-
-  // Playing the exact same active song in the same playlist toggles pause/play without rebuilding queue
-  await player.playPlaylist(songs, 'favorites', 2);
-  assert.equal(player.status, 'Paused');
-  assert.deepEqual(ids(player.queue), ['c', 'd', 'e']);
-
-  // Clicking a different song in the same playlist replaces queue from that song onwards
-  await player.playPlaylist(songs, 'favorites', 1);
-  assert.deepEqual(ids(player.queue), ['b', 'c', 'd', 'e']);
-  assert.equal(player.activeSong.id, 'b');
-  assert.equal(player.status, 'Playing');
-
-  // Playing a song outside the queued playlist tail clears queuePlaylistId, and playing inside reloads it
-  await player.play(songs[0]);
   assert.equal(player.queuePlaylistId, null);
-  await player.playPlaylist(songs, 'favorites', 3);
-  assert.deepEqual(ids(player.queue), ['d', 'e']);
-  assert.equal(player.activeSong.id, 'd');
-  assert.equal(player.queuePlaylistId, 'favorites');
+  assert.equal(player.autoplaySourcePlaylistId, 'favorites');
+  assert.equal(player.status, 'Playing');
 
-  // If the same song was already playing singly outside a playlist, playing it in the playlist loads the tail
-  const single = await createPlayer();
-  await single.player.play(single.songs[2]);
-  assert.deepEqual(ids(single.player.queue), ['c']);
-  assert.equal(single.player.queuePlaylistId, null);
-  await single.player.playPlaylist(single.songs, 'favorites', 2);
-  assert.deepEqual(ids(single.player.queue), ['c', 'd', 'e']);
-  assert.equal(single.player.activeSong.id, 'c');
-  assert.equal(single.player.queuePlaylistId, 'favorites');
+  // Play All queues the entire playlist and toggles play/pause on repeat clicks
+  await player.playPlaylist(songs, 'favorites');
+  assert.deepEqual(ids(player.queue), ['a', 'b', 'c', 'd', 'e']);
+  assert.deepEqual(writes.at(-1), ['a', 'b', 'c', 'd', 'e']);
+  assert.equal(player.activeSong.id, 'a');
+  assert.equal(player.queuePlaylistId, 'favorites');
+  assert.equal(player.status, 'Playing');
+
+  await player.playPlaylist(songs, 'favorites');
+  assert.equal(player.status, 'Paused');
+  assert.deepEqual(ids(player.queue), ['a', 'b', 'c', 'd', 'e']);
+});
+
+test('autoplay off leaves autoplayQueue empty and stops after queued songs finish', async () => {
+  const { player, songs } = await createPlayer();
+  assert.equal(player.isAutoplay, false);
+  await player.play(songs[0]);
+  assert.equal(player.autoplayQueue.length, 0);
+  await player.handleSongFinished();
+  assert.equal(player.status, 'Stopped');
+  assert.equal(player.autoplayQueue.length, 0);
+});
+
+test('autoplay with shuffle off and doNotRepeatPlayedSongs on advances cyclically without repeating and stops when exhausted', async () => {
+  const { player, songs, notifications } = await createPlayer();
+  player.setAutoplaySource('songs');
+  player.toggleAutoplay();
+  assert.equal(notifications.length, 0);
+  await player.play(songs[2]); // Play 'c' -> stages 'd'
+
+  assert.deepEqual(ids(player.queue), ['c']);
+  assert.deepEqual(player.autoplayQueue.map(i => i.song.id), ['d']);
+  assert.equal(player.autoplayQueue[0].played, false);
+  assert.equal(player.activeTrackSource, 'queue');
+
+  const visited = [player.activeSong.id];
+  for (let step = 0; step < 4; step++) {
+    await player.handleSongFinished();
+    visited.push(player.activeSong.id);
+    assert.equal(player.status, 'Playing');
+    assert.equal(player.activeTrackSource, 'autoplay');
+  }
+  assert.deepEqual(visited, ['c', 'd', 'e', 'a', 'b']);
+  assert.deepEqual(ids(player.queue), ['c']);
+  assert.equal(player.autoplayQueue.every(i => i.played), true);
+
+  // All 5 songs played; with doNotRepeatPlayedSongs=true and loopMode=off, playback stops
+  await player.handleSongFinished();
+  assert.equal(player.status, 'Stopped');
+
+  // With loopMode='all', finishing wraps back around when no new autoplay song exists
+  player.loopMode = 'all';
+  await player.handleSongFinished();
+  assert.equal(player.status, 'Playing');
+  assert.equal(player.activeSong.id, 'c');
+});
+
+test('autoplay with shuffle on and doNotRepeatPlayedSongs on visits every unplayed song once', async () => {
+  const { player, songs } = await createPlayer();
+  player.isShuffled = true;
+  player.toggleAutoplay();
+  await player.play(songs[0]);
+
+  const visited = [player.activeSong.id];
+  for (let step = 0; step < 4; step++) {
+    await player.handleSongFinished();
+    visited.push(player.activeSong.id);
+  }
+  assert.equal(visited.length, 5);
+  assert.equal(new Set(visited).size, 5);
+  await player.handleSongFinished();
+  assert.equal(player.status, 'Stopped');
+});
+
+test('autoplay with doNotRepeatPlayedSongs off repeats songs without immediate back-to-back repeats using unique uids', async () => {
+  const { player, songs, settingsStore } = await createPlayer();
+  settingsStore.settings.doNotRepeatPlayedSongs = false;
+  player.toggleAutoplay();
+  await player.play(songs[0]);
+
+  const visited = [player.activeSong.id];
+  for (let step = 0; step < 7; step++) {
+    await player.handleSongFinished();
+    visited.push(player.activeSong.id);
+    assert.equal(player.status, 'Playing');
+  }
+  assert.deepEqual(visited, ['a', 'b', 'c', 'd', 'e', 'a', 'b', 'c']);
+  const uids = player.autoplayQueue.map(i => i.uid);
+  assert.equal(new Set(uids).size, uids.length);
+});
+
+test('toggling doNotRepeatPlayedSongs and Autoplay updates unplayed lookahead without disrupting active autoplay playback', async () => {
+  const { player, songs, settingsStore, notifications } = await createPlayer({ preferences: { playback: { isListenMode: true } } });
+  await player.initialize();
+  player.toggleAutoplay();
+  await player.play(songs[0]);
+  for (let i = 0; i < 4; i++) {
+    await player.handleSongFinished();
+  }
+  // All 5 songs played; no unplayed lookahead staged while doNotRepeatPlayedSongs=true
+  assert.equal(player.autoplayQueue.some(i => !i.played), false);
+
+  // Enabling repeats refreshes lookahead immediately
+  settingsStore.settings.doNotRepeatPlayedSongs = false;
+  settingsStore.onDoNotRepeatPlayedSongsChanged?.(false);
+  assert.equal(player.autoplayQueue.some(i => !i.played), true);
+
+  // Disabling Autoplay removes unplayed lookahead while keeping played/active autoplay rows
+  const notificationsBefore = notifications.length;
+  player.toggleAutoplay();
+  assert.equal(player.isAutoplay, false);
+  assert.equal(player.autoplayQueue.some(i => !i.played), false);
+  assert.equal(player.autoplayQueue.length, 4);
+  player.toggleAutoplay();
+  assert.equal(player.isAutoplay, true);
+  assert.equal(notifications.length, notificationsBefore);
+});
+
+test('manual queue additions while in autoplay play before resuming autoplay', async () => {
+  const { player, songs } = await createPlayer();
+  player.toggleAutoplay();
+  await player.play(songs[0]); // queue: ['a'], autoplay lookahead: ['b']
+  await player.handleSongFinished(); // now playing autoplay 'b', staged 'c'
+  assert.equal(player.activeSong.id, 'b');
+  assert.equal(player.activeTrackSource, 'autoplay');
+
+  // Queue 'e' via playNext while playing autoplay 'b'
+  await player.playNext(songs[4]);
+  assert.deepEqual(ids(player.queue), ['a', 'e']);
+  await player.handleSongFinished();
+  assert.equal(player.activeSong.id, 'e');
+  assert.equal(player.activeTrackSource, 'queue');
+
+  // After manual queued track finishes, playback resumes into staged autoplay 'c'
+  await player.handleSongFinished();
+  assert.equal(player.activeSong.id, 'c');
+  assert.equal(player.activeTrackSource, 'autoplay');
+});
+
+test('removing an upcoming autoplay row stages a replacement and clearQueue resets both queue and autoplay', async () => {
+  const { player, songs } = await createPlayer();
+  player.toggleAutoplay();
+  await player.play(songs[0]);
+  assert.deepEqual(player.autoplayQueue.map(i => i.song.id), ['b']);
+
+  const dismissedUid = player.autoplayQueue[0].uid;
+  player.removeAutoplayItems([dismissedUid]);
+  assert.deepEqual(player.autoplayQueue.map(i => i.song.id), ['c']);
+
+  await player.clearQueue();
+  assert.deepEqual(ids(player.queue), []);
+  assert.deepEqual(player.autoplayQueue, []);
+  assert.deepEqual(player.playedSongIds, []);
+  assert.equal(player.activeTrackSource, null);
+});
+
+test('autoplay state and source playlist survive session persistence and restoration', async () => {
+  const first = await createPlayer();
+  first.player.toggleAutoplay();
+  first.player.setAutoplaySource('favorites');
+  await first.player.play(first.songs[1]);
+  await first.player.flushPersistence();
+
+  const saved = first.preferenceWrites.at(-1);
+  assert.equal(saved.playback.isAutoplay, true);
+  assert.equal(saved.playback.autoplaySourcePlaylistId, 'favorites');
+
+  const second = await createPlayer({ preferences: saved });
+  await second.player.setQueueList([second.songs[1]]);
+  await second.player.initialize();
+  assert.equal(second.player.isAutoplay, true);
+  assert.equal(second.player.autoplaySourcePlaylistId, 'favorites');
+  assert.equal(second.player.autoplayQueue.length, 1);
+  assert.equal(second.player.autoplayQueue[0].song.id, 'c');
+});
+
+test('playPlaylist with Autoplay ON stages unplayed library songs so playback continues past playlist end', async () => {
+  const { player, libraryStore } = await createPlayer();
+  player.toggleAutoplay();
+  await player.playPlaylist(libraryStore.songsByPlaylist.favorites, 'favorites'); // queues ['b', 'c']
+
+  assert.equal(player.activeSong.id, 'b');
+  assert.deepEqual(ids(player.queue), ['b', 'c']);
+  // 'favorites' is fully queued, so Autoplay stages 'd' from All Songs immediately
+  assert.deepEqual(player.autoplayQueue.map(i => i.song.id), ['d']);
+  assert.equal(player.autoplaySourcePlaylistTitle, null);
+
+  await player.handleSongFinished(); // finishes 'b' -> plays 'c'
+  assert.equal(player.activeSong.id, 'c');
+  assert.equal(player.activeTrackSource, 'queue');
+
+  const autoplayVisited = [];
+  for (let i = 0; i < 3; i++) {
+    await player.handleSongFinished();
+    autoplayVisited.push(player.activeSong.id);
+    assert.equal(player.activeTrackSource, 'autoplay');
+  }
+  assert.deepEqual(autoplayVisited, ['d', 'e', 'a']);
+  assert.equal(player.autoplayQueue.every(i => i.played), true);
+  assert.equal(player.autoplayQueue.some(i => i.song.id === 'b' || i.song.id === 'c'), false);
+
+  await player.handleSongFinished();
+  assert.equal(player.status, 'Stopped');
+});
+
+test('single-song playlist play finishes playlist unplayed songs first then falls back continuously to library', async () => {
+  const { player, songs } = await createPlayer();
+  player.setAutoplaySource('favorites');
+  player.toggleAutoplay();
+  await player.play(songs[1]); // play 'b' from 'favorites' (['b', 'c'])
+
+  assert.deepEqual(player.autoplayQueue.map(i => i.song.id), ['c']);
+  assert.equal(player.autoplaySourcePlaylistTitle, 'Favorites');
+
+  await player.handleSongFinished(); // finishes 'b' -> plays 'c' from Favorites, stages 'd' from All Songs
+  assert.equal(player.activeSong.id, 'c');
+  assert.equal(player.activeTrackSource, 'autoplay');
+  assert.deepEqual(player.autoplayQueue.map(i => i.song.id), ['c', 'd']);
+  assert.equal(player.autoplaySourcePlaylistTitle, null);
+
+  await player.handleSongFinished(); // plays 'd', stages 'e'
+  assert.equal(player.activeSong.id, 'd');
+  await player.handleSongFinished(); // plays 'e', stages 'a'
+  assert.equal(player.activeSong.id, 'e');
+  await player.handleSongFinished(); // plays 'a', no unplayed left
+  assert.equal(player.activeSong.id, 'a');
+  await player.handleSongFinished();
+  assert.equal(player.status, 'Stopped');
+});
+
+test('single-song playlist with doNotRepeatPlayedSongs off falls back to another library song instead of back-to-back repeat', async () => {
+  const { player, songs, libraryStore, settingsStore } = await createPlayer();
+  libraryStore.songsByPlaylist.favorites = [songs[1]]; // 1-song playlist ['b']
+  settingsStore.settings.doNotRepeatPlayedSongs = false;
+  player.setAutoplaySource('favorites');
+  player.toggleAutoplay();
+
+  await player.play(songs[1]); // play 'b'
+  assert.equal(player.autoplayQueue.length, 1);
+  assert.notEqual(player.autoplayQueue[0].song.id, 'b');
+  assert.equal(player.autoplayQueue[0].song.id, 'c');
+  assert.equal(player.autoplaySourcePlaylistTitle, null);
 });
