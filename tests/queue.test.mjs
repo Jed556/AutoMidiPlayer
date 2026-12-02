@@ -1885,3 +1885,118 @@ test('switching songs suppresses intermediate Stopped state flicker but reverts 
   assert.equal(failed, false);
   assert.equal(player.status, 'Stopped');
 });
+
+test('pre-load seek to 0 does not poison PlaybackPositionGate and block subsequent time updates on Play', async () => {
+  let emitTime;
+  const { player, songs, playbackCalls } = await createPlayer({
+    native: true,
+    preferences: { playback: { isListenMode: true } },
+    playback: {
+      onTimeUpdate: (cb) => { emitTime = cb; return () => {}; },
+      loadMidiFile: async (path) => parsedMidi(songs.find(s => s.filePath === path)),
+      play: async () => true,
+    },
+  });
+  await player.initialize();
+  player.loadSong(parsedMidi(songs[0]));
+
+  // Seeking before the native engine has loaded this song must not mint a native seekId.
+  await player.seek(0);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(playbackCalls.some(([method]) => method === 'seek'), false);
+
+  assert.equal(await player.play(), true);
+  emitTime({ timeMs: 1250, seekId: 0 });
+  assert.equal(player.currentTimeSeconds, 1.25);
+});
+
+test('LoadSong zero-time event during play transition does not clobber pre-load seek position', async () => {
+  let emitTime;
+  let latestEngineSeekId = 0;
+  const { player, songs, playbackCalls } = await createPlayer({
+    native: true,
+    preferences: { playback: { isListenMode: true } },
+    playback: {
+      onTimeUpdate: (cb) => { emitTime = cb; return () => {}; },
+      loadMidiFile: async (path) => parsedMidi(songs.find(s => s.filePath === path)),
+      setKeyMarkers: async () => {
+        // Simulate Command::LoadSong's playback:time { timeMs: 0, seekId: 0 } arriving after
+        // _currentLoadedPath is set but before play() finishes syncing position.
+        emitTime?.({ timeMs: 0, seekId: 0 });
+        return true;
+      },
+      seek: async (_ms, seekId) => {
+        latestEngineSeekId = seekId;
+        return true;
+      },
+      play: async () => true,
+    },
+  });
+  await player.initialize();
+  player.loadSong(parsedMidi(songs[0]));
+  await player.seek(12);
+  assert.equal(player.currentTimeSeconds, 12);
+
+  assert.equal(await player.play(), true);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.ok(latestEngineSeekId > 0);
+  assert.deepEqual(
+    playbackCalls.findLast(([method]) => method === 'seek'),
+    ['seek', 12000, latestEngineSeekId],
+  );
+
+  emitTime({ timeMs: 12500, seekId: latestEngineSeekId });
+  assert.equal(player.currentTimeSeconds, 12.5);
+});
+
+test('interrupted play after _currentLoadedPath is set still syncs pre-load position on retry', async () => {
+  let emitTime;
+  let finishLoad;
+  let holdNextLoad = true;
+  let latestEngineSeekId = 0;
+  const { player, songs, playbackCalls } = await createPlayer({
+    native: true,
+    preferences: { playback: { isListenMode: true } },
+    playback: {
+      onTimeUpdate: (cb) => { emitTime = cb; return () => {}; },
+      loadMidiFile: (path) => {
+        if (!holdNextLoad) return Promise.resolve(parsedMidi(songs.find(s => s.filePath === path)));
+        holdNextLoad = false;
+        return new Promise(resolve => {
+          finishLoad = () => resolve(parsedMidi(songs.find(s => s.filePath === path)));
+        });
+      },
+      seek: async (_ms, seekId) => {
+        latestEngineSeekId = seekId;
+        return true;
+      },
+      play: async () => true,
+    },
+  });
+  await player.initialize();
+  player.loadSong(parsedMidi(songs[0]));
+  await player.seek(8);
+
+  const firstAttempt = player.play();
+  while (!finishLoad) await new Promise(resolve => setImmediate(resolve));
+  // Simulate playback:song_loaded setting _currentLoadedPath before loadMidiFile resolves,
+  // followed by an interruption before position sync runs.
+  player._currentLoadedPath = songs[0].filePath;
+  player._engineSettingsSynced = false;
+  player._enginePositionSynced = false;
+  await player.pause();
+  finishLoad();
+  assert.equal(await firstAttempt, false);
+
+  playbackCalls.length = 0;
+  assert.equal(await player.play(), true);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.ok(latestEngineSeekId > 0);
+  assert.deepEqual(
+    playbackCalls.findLast(([method]) => method === 'seek'),
+    ['seek', 8000, latestEngineSeekId],
+  );
+
+  emitTime({ timeMs: 8500, seekId: latestEngineSeekId });
+  assert.equal(player.currentTimeSeconds, 8.5);
+});

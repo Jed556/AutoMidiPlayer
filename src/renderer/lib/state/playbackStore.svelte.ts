@@ -94,6 +94,7 @@ class PlaybackStore {
   private _songFinishTimer: any = null;
   private _currentLoadedPath: string | null = null;
   private _engineSettingsSynced = false;
+  private _enginePositionSynced = false;
   private _transitioningPlayRequest: number | null = null;
   private queueWrites: Promise<void> = Promise.resolve();
   private queueWriteError: unknown = null;
@@ -366,6 +367,7 @@ class PlaybackStore {
         this.instrumentVisualListeners.forEach(listener => listener());
       });
       api.playback.onTimeUpdate((position) => {
+        if (this._transitioningPlayRequest === this.playRequestRevision) return;
         if (!this.positionGate.accepts(position) || this.isScrubbing) return;
         // Ignore stale engine updates if the active song does not match what the engine has loaded
         if (isTauri && this._currentLoadedPath !== this.activeSong?.filePath) return;
@@ -414,6 +416,7 @@ class PlaybackStore {
                 if (this._currentLoadedPath !== loadedSong.filePath) {
                   this._currentLoadedPath = loadedSong.filePath;
                   this._engineSettingsSynced = false;
+                  this._enginePositionSynced = false;
                 }
                 this.applySongNotes(loadedSong);
                 void this.syncTrackSettings().catch(console.error);
@@ -592,7 +595,9 @@ class PlaybackStore {
     this.activeSong = null;
     this._currentLoadedPath = null;
     this._engineSettingsSynced = false;
+    this._enginePositionSynced = false;
     this._transitioningPlayRequest = null;
+    this.cancelSeekAnim();
     this.selectedMarkerId = null;
     this.trackVolumes = {};
     this.arrangement = null;
@@ -1375,33 +1380,43 @@ class PlaybackStore {
     let loadedFreshFile = false;
     if (targetSong.filePath && isTauri) {
       const needsLoad = isNewSong || !isPathLoaded;
-      const needsSync = needsLoad || !this._engineSettingsSynced;
+      const needsSync = needsLoad || !this._engineSettingsSynced || !this._enginePositionSynced;
       if (needsLoad || needsSync) {
-        if (needsLoad) this._transitioningPlayRequest = playRequest;
+        if (needsLoad || !this._enginePositionSynced) this._transitioningPlayRequest = playRequest;
         try {
           if (needsLoad) {
             await api.playback.loadMidiFile(targetSong.filePath);
             if (playRequest !== this.playRequestRevision) return false;
             this._currentLoadedPath = targetSong.filePath;
             this._engineSettingsSynced = false;
+            this._enginePositionSynced = false;
             loadedFreshFile = true;
           }
-          // Loading clears the engine's markers and mutes; apply this song's settings afterwards.
-          await api.playback.setKeyMarkers(this.activeSong?.keyMarkers ?? []);
-          await api.playback.setKeyMarkersEnabled(this.enableKeyChangeMarkers);
-          await this.syncNoteTiming();
-          await this.syncNoteProcessing();
-          await api.playback.setSpeed(this.enginePlaybackSpeed);
-          await this.syncKeyOffset();
-          await api.playback.setTransposeMode(this.transposeMode);
-          await this.syncTrackSettings();
-          if (playRequest !== this.playRequestRevision) return false;
-          this._engineSettingsSynced = true;
-          // Studio can seek before the engine loads this song. Keep that position on Play.
-          if (isNewSong) {
-            this.currentTimeSeconds = 0;
-          } else if (loadedFreshFile && this.currentTimeSeconds > 0) {
-            await this.seek(this.currentTimeSeconds);
+          if (needsLoad || !this._engineSettingsSynced) {
+            // Loading clears the engine's markers and mutes; apply this song's settings afterwards.
+            await api.playback.setKeyMarkers(this.activeSong?.keyMarkers ?? []);
+            await api.playback.setKeyMarkersEnabled(this.enableKeyChangeMarkers);
+            await this.syncNoteTiming();
+            await this.syncNoteProcessing();
+            await api.playback.setSpeed(this.enginePlaybackSpeed);
+            await this.syncKeyOffset();
+            await api.playback.setTransposeMode(this.transposeMode);
+            await this.syncTrackSettings();
+            if (playRequest !== this.playRequestRevision) return false;
+            this._engineSettingsSynced = true;
+          }
+          if (needsLoad || !this._enginePositionSynced) {
+            // Studio can seek before the engine loads this song. Keep that position on Play.
+            if (isNewSong) {
+              this.cancelSeekAnim();
+              this.currentTimeSeconds = 0;
+            } else if (this.currentTimeSeconds > 0) {
+              await this.seek(this.currentTimeSeconds);
+              if (playRequest !== this.playRequestRevision) return false;
+            } else {
+              this.cancelSeekAnim();
+            }
+            this._enginePositionSynced = true;
           }
         } catch (e) {
           if (loadedFreshFile && playRequest === this.playRequestRevision) this.status = 'Stopped';
