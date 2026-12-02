@@ -165,7 +165,7 @@ class PlaybackStore {
   durationSeconds = $derived(
     this.activeSong
       ? (this.activeSong.durationSeconds ?? (this.activeSong.durationMs ? this.activeSong.durationMs / 1000 : 120))
-      : 120
+      : 0
   );
 
   // Dynamic Playability Metrics (matching WPF TrackViewModel)
@@ -407,12 +407,10 @@ class PlaybackStore {
           listen<RawLoadedMidiFile>('playback:song_loaded', (event) => {
             if (event.payload) {
               const loadedSong = loadedMidiToMidiFile(event.payload);
-              this._currentLoadedPath = loadedSong.filePath;
               if (this.activeSong && (this.activeSong.id === loadedSong.id || this.activeSong.filePath === loadedSong.filePath)) {
+                this._currentLoadedPath = loadedSong.filePath;
                 this.applySongNotes(loadedSong);
                 void this.syncTrackSettings().catch(console.error);
-              } else {
-                this.loadSong(loadedSong);
               }
             }
           });
@@ -580,8 +578,18 @@ class PlaybackStore {
     if (this.queueWriteError) throw this.queueWriteError;
     if (this.activeSong && ids.includes(this.activeSong.id)) {
       await this.stop();
-      this.activeSong = null;
+      this.clearActiveSongState();
     }
+  }
+
+  private clearActiveSongState() {
+    this.activeSong = null;
+    this._currentLoadedPath = null;
+    this.selectedMarkerId = null;
+    this.trackVolumes = {};
+    this.arrangement = null;
+    this.isScrubbing = false;
+    this.instrumentVisualListeners.forEach(listener => listener());
   }
 
   async prepareForUpdate() {
@@ -1335,6 +1343,7 @@ class PlaybackStore {
       if (!this.queue.some(s => s.id === targetSong.id)) {
         this.queuePlaylistId = null;
         await this.addToQueue(targetSong);
+        if (playRequest !== this.playRequestRevision) return false;
       }
       this.activeTrackSource = 'queue';
       this.activeAutoplayUid = null;
@@ -1353,6 +1362,7 @@ class PlaybackStore {
       if (isNewSong || !isPathLoaded) {
         try {
           await api.playback.loadMidiFile(targetSong.filePath);
+          if (playRequest !== this.playRequestRevision) return false;
           this._currentLoadedPath = targetSong.filePath;
           // Loading clears the engine's markers; apply this song's settings afterwards.
           await api.playback.setKeyMarkers(this.activeSong?.keyMarkers ?? []);
@@ -1464,6 +1474,7 @@ class PlaybackStore {
     this.status = 'Stopped';
     this.currentTimeSeconds = 0;
     this.activeNotes = [];
+    this.instrumentVisualListeners.forEach(listener => listener());
     await api.playback.stop();
   }
 
@@ -1612,7 +1623,10 @@ class PlaybackStore {
     this.ensureAutoplayLookahead();
   }
 
-  clearQueue() {
+  async clearQueue() {
+    void this.flushSongSettings().catch(error =>
+      notificationCenter.error('Unable to save song settings', String(error)),
+    );
     this.queue = [];
     this.shuffledQueue = [];
     this.autoplayQueue = [];
@@ -1627,7 +1641,10 @@ class PlaybackStore {
     this.activeTrackSource = null;
     this.activeAutoplayUid = null;
     this.queueResumeIndex = null;
-    return this.persistQueue();
+    const stopped = this.stop();
+    this.clearActiveSongState();
+    const persisted = this.persistQueue();
+    await Promise.all([stopped, persisted]);
   }
 
   reorderQueue(newQueue: MidiFile[]) {

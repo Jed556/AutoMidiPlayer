@@ -108,7 +108,7 @@
   }
 
   function clearQueue() {
-    playbackStore.clearQueue();
+    void playbackStore.clearQueue().catch(console.error);
     selectedSongId = null;
     selectedSongIds = [];
     selectedAutoplayUids = [];

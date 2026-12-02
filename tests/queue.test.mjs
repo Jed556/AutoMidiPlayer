@@ -1538,7 +1538,7 @@ test('manual queue additions while in autoplay play before resuming autoplay', a
 });
 
 test('removing an upcoming autoplay row stages a replacement and clearQueue resets both queue and autoplay', async () => {
-  const { player, songs } = await createPlayer();
+  const { player, songs, playbackCalls } = await createPlayer();
   player.toggleAutoplay();
   await player.play(songs[0]);
   assert.deepEqual(player.autoplayQueue.map(i => i.song.id), ['b']);
@@ -1552,6 +1552,11 @@ test('removing an upcoming autoplay row stages a replacement and clearQueue rese
   assert.deepEqual(player.autoplayQueue, []);
   assert.deepEqual(player.playedSongIds, []);
   assert.equal(player.activeTrackSource, null);
+  assert.equal(player.status, 'Stopped');
+  assert.equal(player.activeSong, null);
+  assert.equal(player.currentTimeSeconds, 0);
+  assert.equal(player.durationSeconds, 0);
+  assert.ok(playbackCalls.some(([method]) => method === 'stop'));
 });
 
 test('autoplay state and source playlist survive session persistence and restoration', async () => {
@@ -1640,4 +1645,120 @@ test('single-song playlist with doNotRepeatPlayedSongs off falls back to another
   assert.notEqual(player.autoplayQueue[0].song.id, 'b');
   assert.equal(player.autoplayQueue[0].song.id, 'c');
   assert.equal(player.autoplaySourcePlaylistTitle, null);
+});
+
+test('clearQueue stops playback, clears active song and visual state, flushes song settings, keeps autoplay idle, and allows clean replay', async () => {
+  const { player, songs, playbackCalls, songSettingsWrites } = await createPlayer({ native: true });
+  player.toggleAutoplay();
+  player.loopMode = 'single';
+  await player.play(parsedMidi(songs[0]));
+  player.currentTimeSeconds = 18;
+  player.activeNotes = [{ pitch: 60, trackId: 2 }];
+  player.selectedMarkerId = 'marker-1';
+  player.trackVolumes[2] = 0.5;
+  player.arrangement = { slot: 1 };
+  await player.setPlaybackSpeed(1.5);
+
+  await player.clearQueue();
+
+  assert.equal(playbackCalls.at(-1)[0], 'stop');
+  assert.equal(player.status, 'Stopped');
+  assert.equal(player.activeSong, null);
+  assert.equal(player.currentTimeSeconds, 0);
+  assert.equal(player.durationSeconds, 0);
+  assert.deepEqual(player.activeNotes, []);
+  assert.equal(player.selectedMarkerId, null);
+  assert.deepEqual(player.trackVolumes, {});
+  assert.equal(player.arrangement, null);
+  assert.equal(player._currentLoadedPath, null);
+  assert.equal(player.hasPlayableSong, false);
+  assert.equal(player.canGoNext, false);
+  assert.equal(player.windowTitle, 'Auto MIDI Player');
+  assert.equal(songSettingsWrites.length, 1);
+  assert.equal(songSettingsWrites[0][0], 'a');
+  assert.equal(songSettingsWrites[0][1].speed, 1.5);
+
+  // Subsequent idle calls must not start playback or repopulate autoplay when queue is cleared
+  await player.togglePlay();
+  await player.handleMediaControl({ action: 'play' });
+  await player.handleMediaControl({ action: 'next' });
+  await player.handleMediaControl({ action: 'previous' });
+  await player.handleSongFinished();
+  player.refreshAutoplayLookahead();
+  player.toggleShuffle();
+  assert.equal(player.status, 'Stopped');
+  assert.equal(player.activeSong, null);
+  assert.deepEqual(player.autoplayQueue, []);
+
+  // Clearing while actively playing an autoplay track also stops and clears activeSong
+  player.loopMode = 'off';
+  await player.play(parsedMidi(songs[0]));
+  await player.nextTrack(true);
+  assert.equal(player.activeTrackSource, 'autoplay');
+  assert.equal(player.status, 'Playing');
+  await player.clearQueue();
+  assert.equal(player.status, 'Stopped');
+  assert.equal(player.activeSong, null);
+  assert.deepEqual(player.autoplayQueue, []);
+
+  // Replaying the previously cleared song in native mode reloads and starts cleanly
+  playbackCalls.length = 0;
+  const replayed = await player.play(parsedMidi(songs[0]));
+  assert.equal(replayed, true);
+  assert.equal(player.status, 'Playing');
+  assert.equal(player.activeSong.id, 'a');
+  assert.ok(playbackCalls.some(([method, path]) => method === 'loadMidiFile' && path === 'a.mid'));
+  assert.ok(playbackCalls.some(([method, id]) => method === 'play' && id === 'a'));
+
+  // Clearing again, then loading into Studio, scrubbing, and playing reloads at the scrubbed position
+  await player.clearQueue();
+  playbackCalls.length = 0;
+  player.loadSong(parsedMidi(songs[0]));
+  await player.seek(15);
+  assert.equal(playbackCalls.some(([method]) => method === 'seek'), false);
+  const studioPlayed = await player.play();
+  assert.equal(studioPlayed, true);
+  assert.equal(player.status, 'Playing');
+  assert.equal(player.currentTimeSeconds, 15);
+  assert.ok(playbackCalls.some(([method, path]) => method === 'loadMidiFile' && path === 'a.mid'));
+  assert.ok(playbackCalls.some(([method, ms]) => method === 'seek' && ms === 15000));
+});
+
+test('clearQueue cancels in-flight play requests during loadMidiFile and addToQueue', async () => {
+  // 1. Cancelled during native loadMidiFile
+  let finishLoad;
+  const nativeHarness = await createPlayer({
+    native: true,
+    playback: { loadMidiFile: () => new Promise(resolve => { finishLoad = resolve; }) },
+  });
+  const pendingNativePlay = nativeHarness.player.play(parsedMidi(nativeHarness.songs[0]));
+  while (!finishLoad) await new Promise(resolve => setImmediate(resolve));
+  await nativeHarness.player.clearQueue();
+  finishLoad(true);
+  assert.equal(await pendingNativePlay, false);
+  assert.equal(nativeHarness.player.activeSong, null);
+  assert.equal(nativeHarness.player._currentLoadedPath, null);
+  assert.equal(nativeHarness.player.status, 'Stopped');
+  assert.equal(nativeHarness.playbackCalls.some(([method]) => method === 'play'), false);
+
+  // 2. Cancelled during addToQueue persistence
+  const writeResolvers = [];
+  const queueHarness = await createPlayer({
+    writeQueue: () => new Promise(resolve => writeResolvers.push(resolve)),
+  });
+  const pendingQueuePlay = queueHarness.player.play(queueHarness.songs[0]);
+  while (writeResolvers.length === 0) await new Promise(resolve => setImmediate(resolve));
+  let cleared = false;
+  const clearing = queueHarness.player.clearQueue().then(() => { cleared = true; });
+  while (!cleared) {
+    if (writeResolvers.length > 0) writeResolvers.shift()();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  await clearing;
+  assert.equal(await pendingQueuePlay, false);
+  assert.deepEqual(ids(queueHarness.player.queue), []);
+  assert.equal(queueHarness.player.activeSong, null);
+  assert.equal(queueHarness.player.activeTrackSource, null);
+  assert.equal(queueHarness.player.status, 'Stopped');
+  assert.equal(queueHarness.playbackCalls.some(([method]) => method === 'play'), false);
 });
