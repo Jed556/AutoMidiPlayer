@@ -37,7 +37,7 @@
     class: customClass = '',
     style = '',
     title,
-    duration = 0.72,
+    duration = 0.5,
     trigger
   }: Props = $props();
 
@@ -68,6 +68,7 @@
 
   let stopDistRem = 0;
   let stopTargetTail = 0;
+  let stopBrakeDist = 0;
   let inTailBrake = false;
   let tailBrakeStartTime = 0;
   let tailBrakeStartPos = 0;
@@ -110,18 +111,18 @@
     const dt = Math.min((now - lastTime) / 1000, 0.1);
     lastTime = now;
 
-    const baseDuration = duration > 0 ? duration : 0.72;
+    const baseDuration = duration > 0 ? duration : 0.5;
     const v = lapLen / baseDuration;
     const idleSpan = getIdleSpan();
 
     if (animState === 'CONTRACTING') {
       const elapsed = now - stateStartTime;
-      const contractMs = 220;
+      const contractMs = 150 * (baseDuration / 0.5);
       const p = Math.min(1, elapsed / contractMs);
 
       head += v * dt;
 
-      const minSpan = lapLen * 0.28;
+      const minSpan = lapLen * 0.34;
       const ease = p * p * (3 - 2 * p);
       const span = startInitialSpan - (startInitialSpan - minSpan) * ease;
       tail = head - span;
@@ -130,15 +131,16 @@
         const curTailMod = ((tail % lapLen) + lapLen) % lapLen;
         let rem = GAP_HALF - curTailMod;
         if (rem <= 0) rem += lapLen;
-        if (rem < 0.38 * lapLen) rem += lapLen;
+        if (rem < 0.08 * lapLen) rem += lapLen;
         stopDistRem = rem;
         stopTargetTail = tail + rem;
+        stopBrakeDist = Math.min(0.18 * lapLen, rem);
         inTailBrake = false;
         animState = 'STOPPING';
       }
     } else if (animState === 'STOPPING') {
-      const sTail = 0.22 * lapLen;
-      const tTailMs = (2000 * sTail) / v;
+      const sTail = stopBrakeDist;
+      const tTailMs = Math.max(1, (2000 * sTail) / v);
 
       if (!inTailBrake) {
         const distToBrake = Math.max(0, stopDistRem - sTail);
@@ -174,7 +176,7 @@
           }
 
           const p0 = 0.3;
-          extDuration = Math.max(240, (2000 * extDist) / (v * (1 + p0)));
+          extDuration = Math.max(160, (2000 * extDist) / (v * (1 + p0)));
           animState = 'EXTENDING';
           stateStartTime = now;
         }
