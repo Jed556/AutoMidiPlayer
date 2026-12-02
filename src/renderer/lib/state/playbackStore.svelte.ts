@@ -93,6 +93,8 @@ class PlaybackStore {
   private autoplaySeq = 0;
   private _songFinishTimer: any = null;
   private _currentLoadedPath: string | null = null;
+  private _engineSettingsSynced = false;
+  private _transitioningPlayRequest: number | null = null;
   private queueWrites: Promise<void> = Promise.resolve();
   private queueWriteError: unknown = null;
   private queueRevision = 0;
@@ -399,6 +401,7 @@ class PlaybackStore {
       });
 
       api.playback.onStateChanged((status) => {
+        if (status === 'Stopped' && this._transitioningPlayRequest === this.playRequestRevision) return;
         this.status = status;
       });
 
@@ -408,7 +411,10 @@ class PlaybackStore {
             if (event.payload) {
               const loadedSong = loadedMidiToMidiFile(event.payload);
               if (this.activeSong && (this.activeSong.id === loadedSong.id || this.activeSong.filePath === loadedSong.filePath)) {
-                this._currentLoadedPath = loadedSong.filePath;
+                if (this._currentLoadedPath !== loadedSong.filePath) {
+                  this._currentLoadedPath = loadedSong.filePath;
+                  this._engineSettingsSynced = false;
+                }
                 this.applySongNotes(loadedSong);
                 void this.syncTrackSettings().catch(console.error);
               }
@@ -585,6 +591,8 @@ class PlaybackStore {
   private clearActiveSongState() {
     this.activeSong = null;
     this._currentLoadedPath = null;
+    this._engineSettingsSynced = false;
+    this._transitioningPlayRequest = null;
     this.selectedMarkerId = null;
     this.trackVolumes = {};
     this.arrangement = null;
@@ -1288,7 +1296,7 @@ class PlaybackStore {
       targetSource = 'queue';
     }
 
-    const targetSong = song || this.activeSong || this.playbackQueue[0]
+    let targetSong = song || this.activeSong || this.playbackQueue[0]
       || (targetSource === 'autoplay'
         ? (this.autoplayQueue.find(item => item.uid === targetAutoplayUid)?.song ?? this.autoplayQueue[0]?.song)
         : undefined);
@@ -1319,6 +1327,12 @@ class PlaybackStore {
     }
 
     if (playRequest !== this.playRequestRevision) return false;
+    if (this.isChangingSongContext) {
+      if (!await this.canStartPlayback(playRequest)) return false;
+    }
+    if (originalContext !== this.contextRevision) {
+      targetSong = libraryStore.songs.find(entry => entry.id === targetSong.id) ?? targetSong;
+    }
     const prevSource = this.activeTrackSource;
     const prevAutoplayUid = this.activeAutoplayUid;
     const prevQueueResumeIndex = this.queueResumeIndex;
@@ -1358,13 +1372,21 @@ class PlaybackStore {
     }
     this.syncQueueIndex();
 
+    let loadedFreshFile = false;
     if (targetSong.filePath && isTauri) {
-      if (isNewSong || !isPathLoaded) {
+      const needsLoad = isNewSong || !isPathLoaded;
+      const needsSync = needsLoad || !this._engineSettingsSynced;
+      if (needsLoad || needsSync) {
+        if (needsLoad) this._transitioningPlayRequest = playRequest;
         try {
-          await api.playback.loadMidiFile(targetSong.filePath);
-          if (playRequest !== this.playRequestRevision) return false;
-          this._currentLoadedPath = targetSong.filePath;
-          // Loading clears the engine's markers; apply this song's settings afterwards.
+          if (needsLoad) {
+            await api.playback.loadMidiFile(targetSong.filePath);
+            if (playRequest !== this.playRequestRevision) return false;
+            this._currentLoadedPath = targetSong.filePath;
+            this._engineSettingsSynced = false;
+            loadedFreshFile = true;
+          }
+          // Loading clears the engine's markers and mutes; apply this song's settings afterwards.
           await api.playback.setKeyMarkers(this.activeSong?.keyMarkers ?? []);
           await api.playback.setKeyMarkersEnabled(this.enableKeyChangeMarkers);
           await this.syncNoteTiming();
@@ -1373,16 +1395,21 @@ class PlaybackStore {
           await this.syncKeyOffset();
           await api.playback.setTransposeMode(this.transposeMode);
           await this.syncTrackSettings();
+          if (playRequest !== this.playRequestRevision) return false;
+          this._engineSettingsSynced = true;
           // Studio can seek before the engine loads this song. Keep that position on Play.
           if (isNewSong) {
             this.currentTimeSeconds = 0;
-          } else if (this.currentTimeSeconds > 0) {
+          } else if (loadedFreshFile && this.currentTimeSeconds > 0) {
             await this.seek(this.currentTimeSeconds);
           }
         } catch (e) {
+          if (loadedFreshFile && playRequest === this.playRequestRevision) this.status = 'Stopped';
           restoreSourceState();
           notificationCenter.error('Unable to load song', String(e));
           return false;
+        } finally {
+          if (this._transitioningPlayRequest === playRequest) this._transitioningPlayRequest = null;
         }
       }
     }
@@ -1391,13 +1418,14 @@ class PlaybackStore {
 
     // The selection or transport request can change while a MIDI file is loading.
     if (!await this.canStartPlayback(playRequest)) {
+      if (loadedFreshFile && playRequest === this.playRequestRevision) this.status = 'Stopped';
       restoreSourceState();
       return false;
     }
     if (!this.isListenMode && gameStore.activeGame?.requiresManualFocus) {
       notificationCenter.info('Switch to your game', 'Allow keyboard access if prompted, then switch to the game within 30 seconds. Playback starts after AMP loses focus.');
     }
-    const previousStatus = this.status;
+    const previousStatus = loadedFreshFile ? 'Stopped' : this.status;
     this.status = 'Playing';
     try {
       if (!await api.playback.play(targetSong.id)) throw new Error(t('player.chooseValidLayout'));
@@ -1433,6 +1461,7 @@ class PlaybackStore {
 
   async pause() {
     this.playRequestRevision++;
+    this._transitioningPlayRequest = null;
     this.cancelSongFinish();
     this.status = 'Paused';
     await api.playback.pause();
@@ -1469,6 +1498,7 @@ class PlaybackStore {
 
   async stop() {
     this.playRequestRevision++;
+    this._transitioningPlayRequest = null;
     this.cancelSongFinish();
     this.cancelSeekAnim();
     this.status = 'Stopped';

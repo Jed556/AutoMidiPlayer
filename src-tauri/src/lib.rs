@@ -393,6 +393,7 @@ fn read_midi_payload(
     if load_for_playback {
         cancel_pending_playback(state);
         state.engine.load_song(parsed.clone());
+        let _ = state.engine.flush();
         *state.current_song.lock().unwrap() = Some(parsed.clone());
     }
 

@@ -1144,6 +1144,7 @@ fn run_playback_loop(
                     live_notes.clear();
                     key_releases.clear();
                     key_markers.clear();
+                    muted_tracks.clear();
                     callback(PlayerEvent::ActiveNotes(Vec::new()));
                     callback(PlayerEvent::ActiveTrackNotes(Vec::new()));
                     pedals = PedalTracker::default();
@@ -1153,8 +1154,9 @@ fn run_playback_loop(
                         synth.all_notes_off();
                         synth.reset();
                     }
-                    if status == PlaybackStatus::Playing {
-                        last_instant = Instant::now();
+                    if status != PlaybackStatus::Stopped {
+                        status = PlaybackStatus::Stopped;
+                        update_status(status, &status_arc);
                     }
                     callback(PlayerEvent::TimeUpdate { time_us: 0, seek_id });
                 }
@@ -1829,6 +1831,7 @@ fn run_playback_loop(
             key_sim.release_all(&all_keys);
             if let Some(ref synth) = audio_synth {
                 synth.all_notes_off();
+                synth.reset();
             }
             active_notes.clear();
             active_track_notes.clear();

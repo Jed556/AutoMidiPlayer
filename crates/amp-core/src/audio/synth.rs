@@ -57,6 +57,109 @@ pub enum AudioCommand {
     ClearSoundFonts,
     AllNotesOff,
     Reset,
+    ResetChannelState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ParameterDataType {
+    None,
+    Rpn,
+    Nrpn,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ChannelRpnState {
+    rpn: i16,
+    last_data_type: ParameterDataType,
+    pitch_bend_range: i16,
+    coarse_tune: i16,
+    fine_tune: i16,
+}
+
+impl Default for ChannelRpnState {
+    fn default() -> Self {
+        Self {
+            rpn: -1,
+            last_data_type: ParameterDataType::None,
+            pitch_bend_range: 2 << 7,
+            coarse_tune: 0,
+            fine_tune: 8192,
+        }
+    }
+}
+
+impl ChannelRpnState {
+    fn apply(&mut self, controller: u8, value: u8) {
+        match controller {
+            101 => {
+                self.rpn = (self.rpn & 0x7F) | ((value as i16) << 7);
+                self.last_data_type = ParameterDataType::Rpn;
+            }
+            100 => {
+                self.rpn = (((self.rpn as i32) & 0xFF80) | (value as i32)) as i16;
+                self.last_data_type = ParameterDataType::Rpn;
+            }
+            98 | 99 => {
+                self.last_data_type = ParameterDataType::Nrpn;
+            }
+            6 if self.last_data_type == ParameterDataType::Rpn => match self.rpn {
+                0 => self.pitch_bend_range = (self.pitch_bend_range & 0x7F) | ((value as i16) << 7),
+                1 => self.fine_tune = (self.fine_tune & 0x7F) | ((value as i16) << 7),
+                2 => self.coarse_tune = (value as i16) - 64,
+                _ => {}
+            },
+            38 if self.last_data_type == ParameterDataType::Rpn => match self.rpn {
+                0 => self.pitch_bend_range = (((self.pitch_bend_range as i32) & 0xFF80) | (value as i32)) as i16,
+                1 => self.fine_tune = (((self.fine_tune as i32) & 0xFF80) | (value as i32)) as i16,
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    fn reset_selection(&mut self) {
+        self.rpn = -1;
+        self.last_data_type = ParameterDataType::None;
+    }
+
+    fn restore(&self, channel: i32, synth: &mut FontStack) {
+        let mut sent_param = false;
+        if self.pitch_bend_range != (2 << 7) {
+            synth.process_midi_message(channel, 0xB0, 101, 0);
+            synth.process_midi_message(channel, 0xB0, 100, 0);
+            synth.process_midi_message(channel, 0xB0, 6, ((self.pitch_bend_range >> 7) & 0x7F) as i32);
+            synth.process_midi_message(channel, 0xB0, 38, (self.pitch_bend_range & 0x7F) as i32);
+            sent_param = true;
+        }
+        if self.fine_tune != 8192 {
+            synth.process_midi_message(channel, 0xB0, 101, 0);
+            synth.process_midi_message(channel, 0xB0, 100, 1);
+            synth.process_midi_message(channel, 0xB0, 6, ((self.fine_tune >> 7) & 0x7F) as i32);
+            synth.process_midi_message(channel, 0xB0, 38, (self.fine_tune & 0x7F) as i32);
+            sent_param = true;
+        }
+        if self.coarse_tune != 0 {
+            synth.process_midi_message(channel, 0xB0, 101, 0);
+            synth.process_midi_message(channel, 0xB0, 100, 2);
+            synth.process_midi_message(channel, 0xB0, 6, (self.coarse_tune + 64).clamp(0, 127) as i32);
+            sent_param = true;
+        }
+        match self.last_data_type {
+            ParameterDataType::Rpn if self.rpn >= 0 => {
+                synth.process_midi_message(channel, 0xB0, 101, ((self.rpn >> 7) & 0x7F) as i32);
+                synth.process_midi_message(channel, 0xB0, 100, (self.rpn & 0x7F) as i32);
+            }
+            ParameterDataType::Nrpn => {
+                synth.process_midi_message(channel, 0xB0, 99, 127);
+                synth.process_midi_message(channel, 0xB0, 98, 127);
+            }
+            _ if sent_param => {
+                synth.process_midi_message(channel, 0xB0, 101, 127);
+                synth.process_midi_message(channel, 0xB0, 100, 127);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Synthesizer state shared across output streams.
@@ -81,6 +184,7 @@ struct SynthEngine {
     muted_tracks: HashSet<usize>,
     channel_programs: [u8; 16],
     channel_controllers: [HashMap<u8, u8>; 16],
+    channel_rpn: [ChannelRpnState; 16],
     enforce_note_durations: bool,
     left_buf: Vec<f32>,
     right_buf: Vec<f32>,
@@ -109,6 +213,7 @@ impl SynthEngine {
             muted_tracks: HashSet::new(),
             channel_programs: [0; 16],
             channel_controllers: std::array::from_fn(|_| HashMap::new()),
+            channel_rpn: [ChannelRpnState::default(); 16],
             enforce_note_durations: false,
             left_buf: vec![0.0f32; BLOCK_SIZE],
             right_buf: vec![0.0f32; BLOCK_SIZE],
@@ -183,7 +288,10 @@ impl SynthEngine {
                     if ch < 16 {
                         if controller == 121 {
                             // Preserve bank, volume and pan; clear only controllers reset by CC121.
-                            self.channel_controllers[ch].retain(|cc, _| ![1, 33, 11, 43, 64, 98, 99, 100, 101].contains(cc));
+                            self.channel_controllers[ch].retain(|cc, _| ![1, 33, 11, 43, 64, 66, 67].contains(cc));
+                            self.channel_rpn[ch].reset_selection();
+                        } else if matches!(controller, 6 | 38 | 96 | 97 | 98 | 99 | 100 | 101) {
+                            self.channel_rpn[ch].apply(controller, value);
                         } else if controller < 120 {
                             self.channel_controllers[ch].insert(controller, value);
                         }
@@ -245,9 +353,13 @@ impl SynthEngine {
                 AudioCommand::Reset => {
                     self.channel_programs = [0; 16];
                     for map in &mut self.channel_controllers { map.clear(); }
+                    self.channel_rpn = [ChannelRpnState::default(); 16];
                     if let Some(ref mut s) = self.synth { s.reset(); }
                     self.clear_retiring();
                     self.normalizer.reset();
+                }
+                AudioCommand::ResetChannelState => {
+                    self.reset_channel_state();
                 }
             }
         }
@@ -293,10 +405,58 @@ impl SynthEngine {
             new_synth.process_midi_message(ch as i32, 0xC0, prog as i32, 0);
 
             // 3. Continuous Controllers (volume CC 7, pan CC 10, expression CC 11, sustain CC 64, etc.)
-            for (&cc, &val) in &self.channel_controllers[ch] {
-                if cc != 0 && cc != 32 {
-                    new_synth.process_midi_message(ch as i32, 0xB0, cc as i32,
-                        self.effective_controller_value(cc, val) as i32);
+            let mut controllers: Vec<_> = self.channel_controllers[ch]
+                .iter()
+                .filter(|&(&cc, _)| cc != 0 && cc != 32)
+                .map(|(&cc, &val)| (cc, val))
+                .collect();
+            controllers.sort_unstable_by_key(|&(cc, _)| cc);
+            for (cc, val) in controllers {
+                new_synth.process_midi_message(ch as i32, 0xB0, cc as i32,
+                    self.effective_controller_value(cc, val) as i32);
+            }
+
+            // 4. Structured RPN/NRPN tuning and parameter state
+            self.channel_rpn[ch].restore(ch as i32, new_synth);
+        }
+    }
+
+    fn reset_channel_state(&mut self) {
+        self.channel_programs = [0; 16];
+        self.channel_rpn = [ChannelRpnState::default(); 16];
+        for ch in 0..16 {
+            self.channel_controllers[ch].retain(|cc, _| matches!(cc, 64 | 66 | 67));
+            if let Some(ref mut s) = self.synth {
+                let channel = ch as i32;
+                s.process_midi_message(channel, 0xB0, 0, 0);
+                s.process_midi_message(channel, 0xB0, 32, 0);
+                s.process_midi_message(channel, 0xC0, 0, 0);
+                for &(cc, val) in &[
+                    (1, 0),
+                    (33, 0),
+                    (7, 100),
+                    (39, 0),
+                    (10, 64),
+                    (42, 0),
+                    (11, 127),
+                    (43, 0),
+                    (91, 40),
+                    (93, 0),
+                    (101, 0),
+                    (100, 0),
+                    (6, 2),
+                    (38, 0),
+                    (101, 0),
+                    (100, 1),
+                    (6, 64),
+                    (38, 0),
+                    (101, 0),
+                    (100, 2),
+                    (6, 64),
+                    (101, 127),
+                    (100, 127),
+                ] {
+                    s.process_midi_message(channel, 0xB0, cc, val);
                 }
             }
         }
@@ -767,7 +927,11 @@ impl AudioSynth {
     pub fn reset(&self) {
         self.all_notes_off();
         let ownership = self.ownership.lock().unwrap_or_else(|e| e.into_inner());
-        if !ownership.has_other(self.source) { let _ = self.cmd_tx.send(AudioCommand::Reset); }
+        if !ownership.has_other(self.source) {
+            let _ = self.cmd_tx.send(AudioCommand::Reset);
+        } else if self.source == 0 {
+            let _ = self.cmd_tx.send(AudioCommand::ResetChannelState);
+        }
     }
 }
 

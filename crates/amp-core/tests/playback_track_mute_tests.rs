@@ -91,3 +91,40 @@ fn zero_volume_does_not_drop_the_release_of_an_already_sounding_note() {
     engine.set_track_volume(0, 0.0);
     until(&rx, |e| matches!(e, PlayerEvent::NoteHit { note: 60, is_on: false }));
 }
+
+#[test]
+fn load_song_stops_active_playback_and_clears_previous_track_mutes() {
+    use amp_core::PlaybackStatus;
+
+    let (engine, rx) = player(vec![
+        event(0, 0, 60, true), event(50_000, 0, 60, false),
+        event(0, 1, 64, true), event(5_000_000, 1, 64, false),
+    ], true);
+    engine.set_track_muted(0, true);
+    engine.play();
+    until(&rx, |e| matches!(e, PlayerEvent::NoteHit { note: 64, is_on: true }));
+
+    let song_b = ParsedMidi {
+        title: "Song B".into(),
+        duration_us: 200_000,
+        bpm: 120.0,
+        ppqn: 480,
+        tracks: vec![],
+        events: vec![event(0, 0, 67, true), event(100_000, 0, 67, false)],
+        control_events: vec![],
+        tempo_map: TempoMap::new(480, &[]),
+        key_signatures: vec![],
+        guitar_pro: None,
+    };
+    engine.load_song(song_b);
+    engine.flush().unwrap();
+    assert_eq!(engine.get_status(), PlaybackStatus::Stopped);
+
+    // Drain queued events emitted before/during LoadSong and verify Song B does not
+    // auto-start playing before play() is called.
+    while rx.try_recv().is_ok() {}
+    assert!(rx.recv_timeout(Duration::from_millis(60)).is_err(), "LoadSong must not leave playback running");
+
+    engine.play();
+    until(&rx, |e| matches!(e, PlayerEvent::NoteHit { note: 67, is_on: true }));
+}

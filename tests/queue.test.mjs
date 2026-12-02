@@ -1762,3 +1762,126 @@ test('clearQueue cancels in-flight play requests during loadMidiFile and addToQu
   assert.equal(queueHarness.player.status, 'Stopped');
   assert.equal(queueHarness.playbackCalls.some(([method]) => method === 'play'), false);
 });
+
+test('interrupted native play after _currentLoadedPath is set still syncs markers, key offset, transpose, and speed on retry', async () => {
+  let finishLoad;
+  let holdNextLoad = false;
+  const { player, songs, playbackCalls } = await createPlayer({
+    native: true,
+    playback: {
+      loadMidiFile: (path) => {
+        if (!holdNextLoad) return Promise.resolve(parsedMidi(songs.find(s => s.filePath === path)));
+        holdNextLoad = false;
+        return new Promise(resolve => {
+          finishLoad = () => resolve(parsedMidi(songs.find(s => s.filePath === path)));
+        });
+      },
+    },
+  });
+  await player.play(parsedMidi(songs[0]));
+
+  const marker = { id: 'm1', timeMs: 500, keyOffset: 4, noteDisplay: 'E' };
+  const songB = { ...parsedMidi(songs[1]), keyOffset: 3, baseKey: 2, baseKeyOffset: 2,
+    transposeMode: 'Down', speed: 1.25, keyMarkers: [marker] };
+
+  holdNextLoad = true;
+  const firstAttempt = player.play(songB);
+  while (!finishLoad) await new Promise(resolve => setImmediate(resolve));
+  // Simulate playback:song_loaded arriving and setting _currentLoadedPath before loadMidiFile resolves,
+  // followed by an interruption (pause) before settings sync runs.
+  player._currentLoadedPath = songB.filePath;
+  player._engineSettingsSynced = false;
+  await player.pause();
+  finishLoad();
+  assert.equal(await firstAttempt, false);
+
+  playbackCalls.length = 0;
+  const retried = await player.play(songB);
+  assert.equal(retried, true);
+  assert.deepEqual(playbackCalls.findLast(([m]) => m === 'setKeyMarkers'), ['setKeyMarkers', [marker]]);
+  assert.deepEqual(playbackCalls.findLast(([m]) => m === 'setKeyOffset'), ['setKeyOffset', 3]);
+  assert.deepEqual(playbackCalls.findLast(([m]) => m === 'setTransposeMode'), ['setTransposeMode', 'Down']);
+  assert.deepEqual(playbackCalls.findLast(([m]) => m === 'setSpeed'), ['setSpeed', 1.25]);
+  assert.deepEqual(playbackCalls.findLast(([m]) => m === 'play'), ['play', 'b']);
+});
+
+test('refreshSongSettingsContext starting during focusActiveGame waits and loads the target song settings', async () => {
+  let releaseFocus;
+  const songA = { id: 'a', title: 'a', artist: '', album: '', filePath: 'a.mid', durationMs: 60000,
+    bpm: 120, nativeBpm: 120, bpmOverride: null, baseKey: 5, baseKeyOffset: 5, keyOffset: 2,
+    transposeMode: 'Smart', speed: 1, holdNotes: false, mergeNotes: false, mergeToleranceMs: 100,
+    tracks: [], notes: [], keyMarkers: [], dateAdded: '2026-01-01T00:00:00Z' };
+  const songB = { ...songA, id: 'b', title: 'b', filePath: 'b.mid', baseKey: 0, baseKeyOffset: 0, keyOffset: -4 };
+
+  const { player, gameStore, libraryStore, playbackCalls } = await createPlayer({
+    native: true,
+    readSong: id => id === 'a' ? { ...songA } : { ...songB },
+  });
+  libraryStore.songs.splice(0, 2, songA, songB);
+  gameStore.activeGame = { id: 'game-a', displayName: 'Game A', isRunning: true, requiresManualFocus: false };
+  gameStore.focusActiveGame = () => new Promise(resolve => { releaseFocus = resolve; });
+
+  await player.play(songA);
+  player.isListenMode = false;
+  playbackCalls.length = 0;
+
+  const playB = player.play(songB);
+  while (!releaseFocus) await new Promise(resolve => setImmediate(resolve));
+
+  // Trigger a context refresh while focusActiveGame() is still pending.
+  gameStore.songSettingsContext = { gameId: 'game-b', instrumentId: 'piano' };
+  const refreshing = player.refreshSongSettingsContext();
+  releaseFocus(true);
+  await new Promise(resolve => setImmediate(resolve));
+  await Promise.all([refreshing, playB]);
+
+  assert.equal(player.activeSong.id, 'b');
+  assert.equal(player.activeSong.keyOffset, -4);
+  assert.equal(player.baseKeyOffset, 0);
+  assert.deepEqual(playbackCalls.findLast(([m]) => m === 'setKeyOffset'), ['setKeyOffset', -4]);
+});
+
+test('switching songs suppresses intermediate Stopped state flicker but reverts to Stopped if native play fails', async () => {
+  let stateCallback;
+  let shouldFailPlay = false;
+  let failOnLoad = false;
+  const statusHistory = [];
+  const { player, songs } = await createPlayer({
+    native: true,
+    preferences: { playback: { isListenMode: true } },
+    playback: {
+      onStateChanged: (cb) => {
+        stateCallback = (status) => {
+          cb(status);
+          statusHistory.push(player.status);
+        };
+        return () => {};
+      },
+      loadMidiFile: async (path) => {
+        stateCallback?.('Stopped');
+        if (failOnLoad) throw new Error('load failed');
+        return parsedMidi(songs.find(s => s.filePath === path));
+      },
+      play: async () => {
+        if (shouldFailPlay) throw new Error('play failed');
+        stateCallback?.('Playing');
+        return true;
+      },
+    },
+  });
+  await player.initialize();
+  await player.play(parsedMidi(songs[0]));
+  assert.equal(player.status, 'Playing');
+  statusHistory.length = 0;
+
+  // Normal song switch while playing must not flicker to Stopped.
+  await player.play(parsedMidi(songs[1]));
+  assert.equal(player.status, 'Playing');
+  assert.equal(statusHistory.includes('Stopped'), false, 'status must not flicker to Stopped mid-switch');
+
+  // If api.playback.play() fails after loadMidiFile stopped the engine, status must revert to Stopped.
+  shouldFailPlay = true;
+  const failed = await player.play(parsedMidi(songs[2]));
+  assert.equal(failed, false);
+  assert.equal(player.status, 'Stopped');
+});

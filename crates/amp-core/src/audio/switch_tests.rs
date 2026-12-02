@@ -722,3 +722,114 @@ fn windows_output_keeps_the_existing_device_invalidation_recovery_policy() {
         assert!(!stream_error_requires_rebuild(kind));
     }
 }
+
+#[test]
+fn restore_channels_preserves_rpn_tuning_and_ignores_nrpn_data_entry() {
+    let sf = font("Roland GM.sf2");
+    let (mut actual, tx) = engine(sf.clone());
+    let (mut clean_ref, _) = engine(sf.clone());
+    actual.normalizer = VolumeNormalizer::new(SAMPLE_RATE, false);
+    clean_ref.normalizer = VolumeNormalizer::new(SAMPLE_RATE, false);
+
+    // Set RPN 2 (Coarse Tune = 0) and RPN 1 (Fine Tune = 0), then send an NRPN
+    // Data Entry (CC 6 = 76) that would shift pitch by +12 semitones if replayed
+    // in arbitrary HashMap order after RPN 2.
+    for (controller, value) in [
+        (101, 0), (100, 2), (6, 64),
+        (101, 0), (100, 1), (6, 64), (38, 0),
+        (99, 1), (98, 32), (6, 76),
+    ] {
+        tx.send(AudioCommand::ControlChange { channel: 0, controller, value }).unwrap();
+    }
+    tx.send(AudioCommand::AllNotesOff).unwrap();
+    actual.process_pending_commands();
+    actual.replace_fonts(stack(sf.clone()));
+    actual.clear_retiring();
+
+    tx.send(AudioCommand::NoteOn { channel: 0, note: 60, velocity: 100 }).unwrap();
+    actual.process_pending_commands();
+    clean_ref.synth.as_mut().unwrap().note_on(0, 60, 100);
+    for _ in 0..4 {
+        assert_eq!(render(&mut actual), render(&mut clean_ref));
+    }
+
+    // Also verify an explicit RPN 2 coarse tune (+5 semitones) followed by RPN Null
+    // and a stray CC 6 = 50 is preserved accurately across silence_all() and replace_fonts().
+    let (mut tuned, tuned_tx) = engine(sf.clone());
+    let (mut expected_tuned, expected_tx) = engine(sf.clone());
+    tuned.normalizer = VolumeNormalizer::new(SAMPLE_RATE, false);
+    expected_tuned.normalizer = VolumeNormalizer::new(SAMPLE_RATE, false);
+    for (controller, value) in [
+        (101, 0), (100, 2), (6, 69),
+        (101, 127), (100, 127), (6, 50),
+    ] {
+        tuned_tx.send(AudioCommand::ControlChange { channel: 0, controller, value }).unwrap();
+        expected_tx.send(AudioCommand::ControlChange { channel: 0, controller, value }).unwrap();
+    }
+    tuned_tx.send(AudioCommand::AllNotesOff).unwrap();
+    tuned.process_pending_commands();
+    tuned.replace_fonts(stack(sf));
+    tuned.clear_retiring();
+
+    tuned_tx.send(AudioCommand::NoteOn { channel: 0, note: 60, velocity: 100 }).unwrap();
+    expected_tx.send(AudioCommand::NoteOn { channel: 0, note: 60, velocity: 100 }).unwrap();
+    tuned.process_pending_commands();
+    expected_tuned.process_pending_commands();
+    for _ in 0..4 {
+        assert_eq!(render(&mut tuned), render(&mut expected_tuned));
+    }
+}
+
+#[test]
+fn song_reset_with_active_live_voice_resets_channel_tuning_and_program_without_cutting_live_note() {
+    let sf = font("Roland GM.sf2");
+    let (mut audio, tx) = engine(sf.clone());
+    let (mut clean_ref, _) = engine(sf);
+    audio.normalizer = VolumeNormalizer::new(SAMPLE_RATE, false);
+    clean_ref.normalizer = VolumeNormalizer::new(SAMPLE_RATE, false);
+
+    let ownership = Arc::new(Mutex::new(AudioOwnership::default()));
+    let song = AudioSynth {
+        loader: Arc::new(FontLoader::new(tx.clone(), SAMPLE_RATE)),
+        cmd_tx: tx,
+        source: 0,
+        ownership,
+        output_status: Arc::default(),
+    };
+    let live = song.for_source(1);
+
+    // Song sets non-default RPN coarse/fine tune and program on channel 0.
+    song.program_change(0, 78);
+    for (controller, value) in [(101, 0), (100, 2), (6, 71), (101, 0), (100, 1), (6, 80), (38, 0)] {
+        song.control_change(0, controller, value);
+    }
+    // Live input holds a note on channel 1.
+    live.note_on(1, 67, 100);
+    audio.process_pending_commands();
+    render(&mut audio);
+
+    // Resetting the song source while live input is active must reset channel 0's
+    // tuning/program via ResetChannelState without cutting the live note on channel 1.
+    song.reset();
+    audio.process_pending_commands();
+    let after_reset = render(&mut audio);
+    assert!(after_reset.iter().any(|v| v.abs() > 0.0001), "live note on channel 1 must remain audible");
+
+    // Release the live note and wait for its release tail to decay, then check channel 0.
+    live.note_off(1, 67);
+    audio.process_pending_commands();
+    for _ in 0..500 {
+        let block = render(&mut audio);
+        if block.iter().all(|v| v.abs() < 1e-6) {
+            break;
+        }
+    }
+    assert!(render(&mut audio).iter().all(|v| v.abs() < 1e-6));
+
+    song.note_on(0, 60, 100);
+    audio.process_pending_commands();
+    clean_ref.synth.as_mut().unwrap().note_on(0, 60, 100);
+    for _ in 0..4 {
+        assert_eq!(render(&mut audio), render(&mut clean_ref));
+    }
+}
