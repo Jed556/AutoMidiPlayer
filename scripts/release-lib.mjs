@@ -1,7 +1,7 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 
 export const documents = ['RELEASE.md', 'LICENSE', 'README.md', 'THIRD-PARTY-LICENSES.md', 'TRADEMARK.md'];
-export const platforms = ['windows-x86_64', 'linux-x86_64', 'darwin-aarch64', 'darwin-x86_64'];
+export const platforms = ['windows-x86_64', 'windows-x86_64-portable', 'linux-x86_64', 'darwin-aarch64', 'darwin-x86_64'];
 
 export function releaseVersion(input) {
   const version = String(input ?? '').replace(/^v/, '');
@@ -130,7 +130,7 @@ export function renderNotes(release, version, repo, previous) {
     '| Platform | Package | Notes |',
     '| :--- | :--- | :--- |',
     `| **Windows x64** | ${downloadLink(`AutoMidiPlayer_${tag}_windows-x64-setup.exe`)} | Standard silent-updating installer |`,
-    `| **Windows x64** | ${downloadLink(`AutoMidiPlayer_${tag}_windows-x64-portable.zip`)} | Extract and run \`Auto MIDI Player.exe\` (no install required) |`,
+    `| **Windows x64** | ${downloadLink(`AutoMidiPlayer_${tag}_windows-x64-portable.zip`)} | Extract and run \`Auto MIDI Player.exe\` (no install required, supports in-app updates) |`,
     `| **macOS (Apple Silicon)** | ${downloadLink(`AutoMidiPlayer_${tag}_macos-arm64.dmg`)} | Drag to \`/Applications\` (first launch needs **Open Anyway**, see [macOS launch notes](${base}/wiki/Getting-Started#macos-first-launch)) |`,
     `| **macOS (Intel)** | ${downloadLink(`AutoMidiPlayer_${tag}_macos-x64.dmg`)} | Drag to \`/Applications\` (first launch needs **Open Anyway**, see [macOS launch notes](${base}/wiki/Getting-Started#macos-first-launch)) |`,
     `| **Linux (AppImage)** | ${downloadLink(`AutoMidiPlayer_${tag}_linux-x64.AppImage`)} | Standalone AppImage |`,

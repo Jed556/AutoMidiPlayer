@@ -490,7 +490,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "auto-midi-player"
-version = "8.23.1"
+version = "8.24.0"
 dependencies = [
  "amp-core",
  "ashpd",
@@ -522,6 +522,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "x11rb 0.14.0",
  "xkeysym",
+ "zip",
 ]
 
 [[package]]
@@ -7456,6 +7457,7 @@ checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
 dependencies = [
  "constant_time_eq",
  "crc32fast",
+ "flate2",
  "getrandom 0.4.3",
  "indexmap 2.14.2",
  "libc",

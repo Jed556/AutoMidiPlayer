@@ -246,6 +246,21 @@ jobs:
             done
           fi
           node scripts/build-native-packages.mjs "${args[@]}" -- --locked
+      - name: Build Windows portable executable
+        if: runner.os == 'Windows'
+        env:
+          TARGET: ${{ matrix.target }}
+        shell: pwsh
+        run: |
+          pnpm build:portable --target $env:TARGET --config dist/release-config.json -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $signing = (Get-Content dist/signing.json -Raw | ConvertFrom-Json).bundle.windows
+          if ($signing.certificateThumbprint) {
+            $certificate = Get-Item "Cert:\CurrentUser\My\$($signing.certificateThumbprint)"
+            $exe = "target/$env:TARGET/release/Auto MIDI Player Portable.exe"
+            $signature = Set-AuthenticodeSignature -FilePath $exe -Certificate $certificate -HashAlgorithm SHA256 -TimestampServer $signing.timestampUrl
+            if ($signature.Status -ne 'Valid') { throw $signature.StatusMessage }
+          }
       - name: Test native code
         run: cargo test --workspace --lib --locked
       - name: Stage and verify release packages

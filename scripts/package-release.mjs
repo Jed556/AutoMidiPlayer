@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir, mkdtemp, cp, readdir, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, mkdtemp, cp, readdir, stat, rm } from 'node:fs/promises';
 import { resolve, join, basename } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { documents, releaseVersion, mergeManifests, sha256, verifyUpdaterSignature } from './release-lib.mjs';
@@ -77,18 +77,29 @@ if (command === 'stage') {
   }
   if (target.includes('windows')) {
     const portable = resolve('dist/portable');
+    await rm(portable, { recursive: true, force: true });
     await mkdir(portable, { recursive: true });
-    await cp(join(root, 'Auto MIDI Player.exe'), join(portable, 'Auto MIDI Player.exe'));
+    await cp(join(root, 'Auto MIDI Player Portable.exe'), join(portable, 'Auto MIDI Player.exe'));
     await cp('src-tauri/resources', join(portable, 'resources'), { recursive: true });
-    await writeFile(join(portable, 'portable.txt'), 'Use release downloads to update this no-install distribution.\n');
-    const archive = join(destination, `AutoMidiPlayer_v${version}_windows-x64-portable.zip`);
-    execFileSync('7z', ['a', '-tzip', archive, './*', '-mx=9'], { cwd: portable, stdio: 'inherit' });
+    const portableAssetName = `AutoMidiPlayer_v${version}_windows-x64-portable.zip`;
+    const archive = join(destination, portableAssetName);
+    await rm(archive, { force: true });
+    await rm(`${archive}.sig`, { force: true });
+    execFileSync('7z', ['a', '-tzip', '-mm=Deflate', archive, './*', '-mx=9'], { cwd: portable, stdio: 'inherit' });
     const listing = execFileSync('7z', ['l', '-slt', archive], { encoding: 'utf8' });
     const soundfonts = ['GeneralUser GS.sf2', 'GeneralUser GS-LICENSE.txt', 'Roland GM.sf2']
       .map(name => `resources/soundfonts/${name}`);
-    for (const name of [...documents, ...soundfonts, 'portable.txt', 'Auto MIDI Player.exe']) {
+    for (const name of [...documents, ...soundfonts, 'Auto MIDI Player.exe']) {
       if (!listing.replaceAll('\\', '/').includes(name)) throw new Error(`Portable ZIP missing ${name}`);
     }
+    if (!process.env.TAURI_SIGNING_PRIVATE_KEY) throw new Error('Missing TAURI_SIGNING_PRIVATE_KEY');
+    const tauriCli = resolve('node_modules/@tauri-apps/cli/tauri.js');
+    execFileSync(process.execPath, [tauriCli, 'signer', 'sign', '--app-version', version, archive], { stdio: 'inherit' });
+    const portableSignature = (await readFile(`${archive}.sig`, 'utf8')).trim();
+    if (!portableSignature) throw new Error(`Missing updater signature for ${archive}`);
+    await writeFile(join(destination, 'manifest-windows-x86_64-portable.json'), `${JSON.stringify({ version, platforms: {
+      'windows-x86_64-portable': { signature: portableSignature, url: `https://github.com/${repo}/releases/download/v${version}/${encodeURIComponent(portableAssetName)}` },
+    } }, null, 2)}\n`);
   }
 } else if (command === 'collect') {
   const all = await files(resolve('dist/downloaded'));
@@ -102,6 +113,7 @@ if (command === 'stage') {
     await cp(path, join(destination, name));
   }
   if (![...names].some(name => name.endsWith('-portable.zip'))) throw new Error('Missing portable package');
+  if (![...names].some(name => name.endsWith('-portable.zip.sig'))) throw new Error('Missing portable updater signature');
   if ([...names].filter(name => name.endsWith('.dmg')).length !== 2
     || ![...names].some(name => name.endsWith('.deb'))) throw new Error('Missing platform packages');
   const manifests = await Promise.all(manifestPaths.map(async path => JSON.parse(await readFile(path, 'utf8'))));

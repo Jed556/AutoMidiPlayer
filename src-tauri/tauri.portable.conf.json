@@ -1,0 +1,6 @@
+{
+  "mainBinaryName": "Auto MIDI Player Portable",
+  "build": {
+    "features": ["portable"]
+  }
+}

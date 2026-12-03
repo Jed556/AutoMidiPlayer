@@ -16,6 +16,7 @@ mod tray;
 mod system_info;
 mod process_monitor;
 mod updates;
+const PORTABLE_BUILD: bool = cfg!(all(windows, feature = "portable"));
 mod storage;
 #[cfg(windows)]
 mod webview_data;
@@ -2406,6 +2407,9 @@ fn set_startup_stage(app: &AppHandle, stage: &str) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    updates::prepare_portable_startup();
+
     let context = tauri::generate_context!();
     #[cfg(windows)]
     let context = {

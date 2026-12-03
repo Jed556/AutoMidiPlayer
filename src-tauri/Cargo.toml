@@ -1,6 +1,6 @@
 [package]
 name = "auto-midi-player"
-version = "8.23.1"
+version = "8.24.0"
 description = "MIDI auto player for games"
 authors = ["Jed556 <jguiriba11@gmail.com>"]
 license = "GPL-3.0-or-later"
@@ -14,6 +14,9 @@ rust-version = "1.90"
 [lib]
 name = "app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+portable = []
 
 [build-dependencies]
 tauri-build = { version = "2.7.3", features = [] }
@@ -43,6 +46,7 @@ midir = "0.11"
 windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 webview2-com = "0.39.1"
 windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_Security", "Win32_System_Memory"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = "0.14"

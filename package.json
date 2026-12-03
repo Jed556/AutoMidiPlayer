@@ -1,6 +1,6 @@
 {
   "name": "auto-midi-player",
-  "version": "8.23.1",
+  "version": "8.24.0",
   "description": "MIDI auto player for games.",
   "author": {
     "name": "Jed556",
@@ -19,6 +19,7 @@
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",
+    "build:portable": "tauri build --no-bundle --config src-tauri/tauri.portable.conf.json",
     "dev:frontend": "vite",
     "build:frontend": "vite build",
     "tauri": "tauri",

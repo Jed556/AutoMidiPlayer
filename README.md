@@ -165,6 +165,9 @@ pnpm dev
 
 # Build native packages for the current platform
 pnpm build
+
+# Build the Windows portable executable in target/release
+pnpm build:portable
 ```
 
 `pnpm dev` starts both the frontend and native backend. `pnpm dev:frontend` starts Vite alone for frontend work; the app's library, settings, and playback require Tauri and do not work as a standalone browser app.

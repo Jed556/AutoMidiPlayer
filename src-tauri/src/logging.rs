@@ -96,17 +96,14 @@ pub fn get_errors_log_path() -> PathBuf {
 
 /// Returns the application distribution type ("development", "install", or "portable")
 pub fn get_distribution_type() -> &'static str {
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf));
-    distribution_type_for(cfg!(debug_assertions), exe_dir.as_deref())
+    distribution_type_for(cfg!(debug_assertions), crate::PORTABLE_BUILD)
 }
 
-fn distribution_type_for(is_debug: bool, exe_dir: Option<&Path>) -> &'static str {
+fn distribution_type_for(is_debug: bool, is_portable: bool) -> &'static str {
     if is_debug {
         return "development";
     }
-    if exe_dir.is_some_and(|dir| dir.join("portable.txt").is_file()) {
+    if is_portable {
         return "portable";
     }
     "install"
@@ -588,21 +585,10 @@ mod tests {
 
     #[test]
     fn test_distribution_type_detection() {
-        let base_dir = std::env::temp_dir().join(format!("amp-dist-test-{}", std::process::id()));
-        let portable_dir = base_dir.join("portable");
-        let install_dir = base_dir.join("install");
-        fs::create_dir_all(portable_dir.join("resources")).unwrap();
-        fs::create_dir_all(install_dir.join("resources")).unwrap();
-        fs::write(portable_dir.join("portable.txt"), "portable\n").unwrap();
-        fs::write(install_dir.join("uninstall.exe"), "").unwrap();
-
-        assert_eq!(distribution_type_for(true, Some(&portable_dir)), "development");
-        assert_eq!(distribution_type_for(true, Some(&install_dir)), "development");
-        assert_eq!(distribution_type_for(false, Some(&portable_dir)), "portable");
-        assert_eq!(distribution_type_for(false, Some(&install_dir)), "install");
-        assert_eq!(distribution_type_for(false, None), "install");
-
-        let _ = fs::remove_dir_all(base_dir);
+        assert_eq!(distribution_type_for(true, true), "development");
+        assert_eq!(distribution_type_for(true, false), "development");
+        assert_eq!(distribution_type_for(false, true), "portable");
+        assert_eq!(distribution_type_for(false, false), "install");
     }
 
     #[test]

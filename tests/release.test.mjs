@@ -546,6 +546,7 @@ function fixtures() {
 }
 
 test('merged updater manifest requires every target, correct versions, unique platforms and existing assets', () => {
+  assert.ok(platforms.includes('windows-x86_64-portable'));
   const { assets, manifests } = fixtures();
   const merge = values => mergeManifests(values, '8.1.0', 'Jed556/AutoMidiPlayer', assets);
   assert.deepEqual(Object.keys(merge(manifests).platforms), platforms);
@@ -556,6 +557,30 @@ test('merged updater manifest requires every target, correct versions, unique pl
   entry.url = entry.url.replace('github.com', 'evil.example');
   assert.throws(() => merge(manifests), /Invalid updater/);
   assert.equal(sha256('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+});
+
+const tauriCliPath = resolve('node_modules/@tauri-apps/cli/tauri.js');
+test('tauri signer signs the portable ZIP with an app version accepted by updater verification', { skip: !existsSync(tauriCliPath) }, () => {
+  const directory = mkdtempSync(join(tmpdir(), 'amp-portable-sign-test-'));
+  try {
+    const keyPath = join(directory, 'test.key');
+    execFileSync(process.execPath, [tauriCliPath, 'signer', 'generate', '--ci', '--force', '-w', keyPath], { stdio: 'pipe' });
+    const privateKey = readFileSync(keyPath, 'utf8');
+    const publicKey = readFileSync(`${keyPath}.pub`, 'utf8').trim();
+    const archivePath = join(directory, 'AutoMidiPlayer_v8.24.0_windows-x64-portable.zip');
+    const archiveBytes = Buffer.from('PK\x03\x04portable-zip-fixture');
+    writeFileSync(archivePath, archiveBytes);
+    execFileSync(process.execPath, [tauriCliPath, 'signer', 'sign', '--app-version', '8.24.0', archivePath], {
+      env: { ...process.env, TAURI_SIGNING_PRIVATE_KEY: privateKey, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: '' },
+      stdio: 'pipe',
+    });
+    const encodedSignature = readFileSync(`${archivePath}.sig`, 'utf8').trim();
+    verifyUpdaterSignature(archiveBytes, encodedSignature, publicKey);
+    const decodedSignature = Buffer.from(encodedSignature, 'base64').toString('utf8');
+    assert.match(decodedSignature, /^trusted comment: [^\r\n]*\tversion:8\.24\.0$/m);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('updater verification rejects corrupted packages, wrong keys and altered trusted comments', () => {
