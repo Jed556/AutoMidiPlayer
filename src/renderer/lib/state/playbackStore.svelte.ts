@@ -966,10 +966,6 @@ class PlaybackStore {
     }
 
     await this.setListenMode(target);
-    notificationCenter.info(
-      this.isListenMode ? 'Listen Mode Enabled' : 'Game Mode Enabled',
-      this.isListenMode ? 'Synthesizer audio active (keystrokes muted)' : 'Keystroke simulation active (synth muted)'
-    );
 
     if (!settingsStore.isWindows && !target && wasPlaying) {
       await this.play();
@@ -1735,10 +1731,6 @@ class PlaybackStore {
     this.updateShuffledQueue();
     this.syncQueueIndex();
     if (this.isAutoplayActive) this.refreshAutoplayLookahead();
-    notificationCenter.info(
-      this.isShuffled ? 'Shuffle On' : 'Shuffle Off',
-      this.isShuffled ? 'Playing tracks in randomized order' : 'Restored original queue sequence'
-    );
   }
 
   toggleAutoplay() {
@@ -2034,14 +2026,11 @@ class PlaybackStore {
     if (this.loopMode === 'off') {
       this.loopMode = 'all';
       this.autoplayQueue = this.autoplayQueue.filter(item => item.played);
-      notificationCenter.info('Loop Mode: All', 'Repeat entire queue');
     } else if (this.loopMode === 'all') {
       this.loopMode = 'single';
       if (this.isAutoplayActive) this.ensureAutoplayLookahead();
-      notificationCenter.info('Loop Mode: Single', 'Repeat current track');
     } else {
       this.loopMode = 'off';
-      notificationCenter.info('Loop Mode: Off', 'Playback stops at end of queue');
     }
   }
 

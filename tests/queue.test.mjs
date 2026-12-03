@@ -2047,3 +2047,23 @@ test('loop mode all takes precedence over autoplay, disables toggling autoplay, 
   assert.equal(player.activeSong.id, 'd');
   assert.equal(player.activeTrackSource, 'autoplay');
 });
+
+test('bottom control panel toggles (shuffle, loop, listen mode) do not emit routine toast notifications', async () => {
+  const { player, songs, notifications } = await createPlayer();
+  await player.setQueueList(songs.slice(0, 3));
+
+  player.toggleShuffle();
+  player.toggleShuffle();
+  assert.equal(player.isShuffled, false);
+
+  player.cycleLoopMode(); // off -> all
+  player.cycleLoopMode(); // all -> single
+  player.cycleLoopMode(); // single -> off
+  assert.equal(player.loopMode, 'off');
+
+  await player.toggleListenMode(); // true -> false (not playing)
+  await player.toggleListenMode(); // false -> true
+  assert.equal(player.isListenMode, true);
+
+  assert.equal(notifications.length, 0);
+});
