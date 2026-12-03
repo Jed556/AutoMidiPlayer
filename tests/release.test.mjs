@@ -627,6 +627,7 @@ for (const mode of ['new', 'draft', 'published', 'upload-fails', 'new-prerelease
       }
       const creation = calls.find(call => call.method === 'POST' && call.path.endsWith('/releases'));
       if (['new', 'new-prerelease'].includes(mode)) {
+        assert.equal(creation.body.name, `v${version}`);
         assert.equal(creation.body.body, 'Prepared release notes');
         assert.equal(creation.body.prerelease, mode.includes('prerelease'));
       }
