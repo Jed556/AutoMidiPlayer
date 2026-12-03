@@ -258,6 +258,7 @@ export const enUS = {
     autoplay: 'Autoplay',
     autoplayOn: 'Autoplay: On',
     autoplayOff: 'Autoplay: Off',
+    autoplayDisabledByLoop: 'Autoplay is unavailable while Loop All is active',
     autoplayOnMsg: 'Automatically plays the next unplayed song after the queue finishes',
     autoplayOffMsg: 'Playback stops after the queued songs finish',
     loopMode: 'Loop Mode: {mode}',

@@ -1163,6 +1163,14 @@ class PlaybackStore {
     return this.autoplayQueue.some(item => !item.played);
   }
 
+  get isAutoplayDisabledByLoop(): boolean {
+    return this.loopMode === 'all';
+  }
+
+  get isAutoplayActive(): boolean {
+    return this.isAutoplay && !this.isAutoplayDisabledByLoop;
+  }
+
   get canGoNext(): boolean {
     if (this.hasUpcomingAutoplay) return true;
     if (this.activeTrackSource === 'autoplay') {
@@ -1696,7 +1704,7 @@ class PlaybackStore {
     this.queue = [...newQueue];
     if (this.isShuffled) this.shuffledQueue = [...newQueue];
     this.syncQueueIndex();
-    if (this.isAutoplay) this.refreshAutoplayLookahead();
+    if (this.isAutoplayActive) this.refreshAutoplayLookahead();
     return this.persistQueue();
   }
 
@@ -1726,7 +1734,7 @@ class PlaybackStore {
     this.isShuffled = !this.isShuffled;
     this.updateShuffledQueue();
     this.syncQueueIndex();
-    if (this.isAutoplay) this.refreshAutoplayLookahead();
+    if (this.isAutoplayActive) this.refreshAutoplayLookahead();
     notificationCenter.info(
       this.isShuffled ? 'Shuffle On' : 'Shuffle Off',
       this.isShuffled ? 'Playing tracks in randomized order' : 'Restored original queue sequence'
@@ -1734,6 +1742,7 @@ class PlaybackStore {
   }
 
   toggleAutoplay() {
+    if (this.isAutoplayDisabledByLoop) return;
     this.isAutoplay = !this.isAutoplay;
     if (this.isAutoplay) {
       this.ensureAutoplayLookahead();
@@ -1746,7 +1755,7 @@ class PlaybackStore {
     const normalized = playlistId === 'all-songs' ? 'songs' : playlistId;
     if (this.autoplaySourcePlaylistId === normalized) return;
     this.autoplaySourcePlaylistId = normalized;
-    if (this.isAutoplay) this.refreshAutoplayLookahead();
+    if (this.isAutoplayActive) this.refreshAutoplayLookahead();
   }
 
   private getAutoplayPool(sourceId: string | null = this.autoplaySourcePlaylistId): MidiFile[] {
@@ -1864,7 +1873,7 @@ class PlaybackStore {
   }
 
   private ensureAutoplayLookahead() {
-    if (!this.isAutoplay || (!this.activeSong && this.queue.length === 0 && this.autoplayQueue.length === 0)) {
+    if (!this.isAutoplayActive || (!this.activeSong && this.queue.length === 0 && this.autoplayQueue.length === 0)) {
       return;
     }
     if (this.autoplayQueue.some(item => !item.played)) return;
@@ -1884,7 +1893,7 @@ class PlaybackStore {
 
   refreshAutoplayLookahead() {
     this.autoplayQueue = this.autoplayQueue.filter(item => item.played);
-    if (this.isAutoplay) {
+    if (this.isAutoplayActive) {
       this.ensureAutoplayLookahead();
     }
   }
@@ -2024,9 +2033,11 @@ class PlaybackStore {
   cycleLoopMode() {
     if (this.loopMode === 'off') {
       this.loopMode = 'all';
+      this.autoplayQueue = this.autoplayQueue.filter(item => item.played);
       notificationCenter.info('Loop Mode: All', 'Repeat entire queue');
     } else if (this.loopMode === 'all') {
       this.loopMode = 'single';
+      if (this.isAutoplayActive) this.ensureAutoplayLookahead();
       notificationCenter.info('Loop Mode: Single', 'Repeat current track');
     } else {
       this.loopMode = 'off';
@@ -2086,19 +2097,6 @@ class PlaybackStore {
       }
 
       const apIdx = this.activeAutoplayIndex;
-      if (apIdx !== -1 && apIdx + 1 < this.autoplayQueue.length) {
-        const nextAp = this.autoplayQueue[apIdx + 1];
-        await advanceTo(nextAp.song, { source: 'autoplay', autoplayUid: nextAp.uid });
-        return;
-      }
-
-      if (this.isAutoplay) this.ensureAutoplayLookahead();
-      const nextAp = this.autoplayQueue.find(item => !item.played);
-      if (nextAp) {
-        await advanceTo(nextAp.song, { source: 'autoplay', autoplayUid: nextAp.uid });
-        return;
-      }
-
       if (this.loopMode === 'all') {
         if (currentList.length > 0) {
           await advanceTo(currentList[0], { source: 'queue' });
@@ -2109,6 +2107,19 @@ class PlaybackStore {
           await advanceTo(firstAp.song, { source: 'autoplay', autoplayUid: firstAp.uid });
           return;
         }
+      }
+
+      if (apIdx !== -1 && apIdx + 1 < this.autoplayQueue.length) {
+        const nextAp = this.autoplayQueue[apIdx + 1];
+        await advanceTo(nextAp.song, { source: 'autoplay', autoplayUid: nextAp.uid });
+        return;
+      }
+
+      if (this.isAutoplayActive) this.ensureAutoplayLookahead();
+      const nextAp = this.autoplayQueue.find(item => !item.played);
+      if (nextAp) {
+        await advanceTo(nextAp.song, { source: 'autoplay', autoplayUid: nextAp.uid });
+        return;
       }
 
       await this.stop();
@@ -2124,16 +2135,16 @@ class PlaybackStore {
       return;
     }
 
-    if (this.isAutoplay) this.ensureAutoplayLookahead();
+    if (this.loopMode === 'all' && currentList.length > 0) {
+      await advanceTo(currentList[0], { source: 'queue' });
+      return;
+    }
+
+    if (this.isAutoplayActive) this.ensureAutoplayLookahead();
     const nextAp = this.autoplayQueue.find(item => !item.played);
     if (nextAp) {
       this.queueResumeIndex = currentList.length;
       await advanceTo(nextAp.song, { source: 'autoplay', autoplayUid: nextAp.uid });
-      return;
-    }
-
-    if (this.loopMode === 'all' && currentList.length > 0) {
-      await advanceTo(currentList[0], { source: 'queue' });
       return;
     }
 

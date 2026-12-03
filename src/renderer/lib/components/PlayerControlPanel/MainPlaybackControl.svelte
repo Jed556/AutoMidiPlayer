@@ -55,13 +55,14 @@
       <button
         type="button"
         class="ctrl-btn icon-only autoplay-btn"
-        class:active={playbackStore.isAutoplay}
+        class:active={playbackStore.isAutoplayActive}
         onclick={toggleAutoplay}
-        aria-label={playbackStore.isAutoplay ? t('player.autoplayOn') : t('player.autoplayOff')}
-        aria-pressed={playbackStore.isAutoplay}
-        title={playbackStore.isAutoplay ? t('player.autoplayOn') : t('player.autoplayOff')}
+        disabled={playbackStore.isAutoplayDisabledByLoop}
+        aria-label={playbackStore.isAutoplayDisabledByLoop ? t('player.autoplayDisabledByLoop') : (playbackStore.isAutoplay ? t('player.autoplayOn') : t('player.autoplayOff'))}
+        aria-pressed={playbackStore.isAutoplayActive}
+        title={playbackStore.isAutoplayDisabledByLoop ? t('player.autoplayDisabledByLoop') : (playbackStore.isAutoplay ? t('player.autoplayOn') : t('player.autoplayOff'))}
       >
-        <FluentIcon name="Autoplay" size={16} active={playbackStore.isAutoplay} />
+        <FluentIcon name="Autoplay" size={16} active={playbackStore.isAutoplayActive} />
       </button>
 
       <!-- Shuffle -->
@@ -69,7 +70,7 @@
         class="ctrl-btn icon-only"
         class:active={playbackStore.isShuffled}
         onclick={toggleShuffle}
-        disabled={playbackStore.queue.length <= 1 && !playbackStore.isAutoplay}
+        disabled={playbackStore.queue.length <= 1 && !playbackStore.isAutoplayActive}
         title={playbackStore.isShuffled ? t('player.shuffleOn') : t('player.shuffleOff')}
       >
         <FluentIcon name="Shuffle" size={14} active={playbackStore.isShuffled} />

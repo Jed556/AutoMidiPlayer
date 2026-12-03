@@ -2000,3 +2000,50 @@ test('interrupted play after _currentLoadedPath is set still syncs pre-load posi
   emitTime({ timeMs: 8500, seekId: latestEngineSeekId });
   assert.equal(player.currentTimeSeconds, 8.5);
 });
+
+test('loop mode all takes precedence over autoplay, disables toggling autoplay, and re-enables autoplay when exited', async () => {
+  const { player, libraryStore } = await createPlayer();
+  player.toggleAutoplay();
+  assert.equal(player.isAutoplay, true);
+  assert.equal(player.isAutoplayActive, true);
+  assert.equal(player.isAutoplayDisabledByLoop, false);
+
+  await player.playPlaylist(libraryStore.songsByPlaylist.favorites, 'favorites'); // queues ['b', 'c']
+  assert.deepEqual(player.autoplayQueue.map(i => i.song.id), ['d']);
+
+  // Enable Loop All: Autoplay becomes disabled, unplayed lookahead clears, toggleAutoplay is ignored
+  player.cycleLoopMode(); // off -> all
+  assert.equal(player.loopMode, 'all');
+  assert.equal(player.isAutoplayDisabledByLoop, true);
+  assert.equal(player.isAutoplayActive, false);
+  assert.equal(player.autoplayQueue.length, 0);
+
+  player.toggleAutoplay();
+  assert.equal(player.isAutoplay, true);
+  assert.equal(player.isAutoplayActive, false);
+
+  // Finishing 'b' -> 'c' -> 'b' loops the playlist instead of playing Autoplay 'd'
+  await player.handleSongFinished();
+  assert.equal(player.activeSong.id, 'c');
+  assert.equal(player.activeTrackSource, 'queue');
+
+  await player.handleSongFinished();
+  assert.equal(player.activeSong.id, 'b');
+  assert.equal(player.activeTrackSource, 'queue');
+  assert.equal(player.autoplayQueue.length, 0);
+
+  // Cycling out of Loop All (all -> single -> off) restores Autoplay and stages 'd' again
+  player.cycleLoopMode(); // all -> single
+  assert.equal(player.loopMode, 'single');
+  assert.equal(player.isAutoplayDisabledByLoop, false);
+  assert.equal(player.isAutoplayActive, true);
+  assert.deepEqual(player.autoplayQueue.map(i => i.song.id), ['d']);
+
+  player.cycleLoopMode(); // single -> off
+  assert.equal(player.loopMode, 'off');
+  await player.handleSongFinished(); // finishes 'b' -> plays 'c'
+  assert.equal(player.activeSong.id, 'c');
+  await player.handleSongFinished(); // finishes 'c' -> advances into Autoplay 'd'
+  assert.equal(player.activeSong.id, 'd');
+  assert.equal(player.activeTrackSource, 'autoplay');
+});
