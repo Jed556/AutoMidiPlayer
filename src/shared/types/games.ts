@@ -11,6 +11,22 @@ export type GuitarTimbre = 'clean' | 'distortion';
 export type GuitarTimbreMode = 'auto' | 'clean' | 'distortion';
 export type KeyMatrix<T> = Array<Array<T | null>>;
 
+export interface InstrumentPageConfig {
+  id: string;
+  name: string;
+  slot?: number;
+  keys: KeyMatrix<number>;
+}
+
+export interface KeyPagesConfig {
+  mode?: 'direct' | 'relative';
+  directKeys?: string[];
+  pageKeys?: [string, string];
+  wrap?: boolean;
+  pageHoldMs?: number;
+  pageWaitMs?: number;
+}
+
 export interface InstrumentConfig {
   id: string;
   name: string;
@@ -18,6 +34,8 @@ export interface InstrumentConfig {
   type?: string;
   layoutStyle?: InstrumentLayoutStyle;
   keys?: KeyMatrix<number>;
+  pages?: InstrumentPageConfig[];
+  defaultPage?: number;
   notes?: number[];
   keyboardLayouts?: string[];
   chordLayouts?: string[];
@@ -74,6 +92,7 @@ export interface KeyboardLayoutConfig {
     modeKey?: string;
     timbreKey?: string;
   };
+  keyPages?: KeyPagesConfig;
   sustainKey?: string | null;
   sostenutoKey?: string | null;
   unaCordaKey?: string | null;

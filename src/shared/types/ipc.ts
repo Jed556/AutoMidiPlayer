@@ -44,6 +44,12 @@ export interface ChordWheelState {
   timbreMode?: GuitarTimbreMode;
 }
 
+export interface KeyPageState {
+  page: number | null;
+  busy: boolean;
+  error: string | null;
+}
+
 export interface PlaybackApi {
   onMediaControl: (callback: (action: MediaControlAction) => void) => () => void;
   syncMediaControls: (snapshot: MediaControlsSnapshot) => Promise<void>;
@@ -69,6 +75,9 @@ export interface PlaybackApi {
   setGuitarTimbreMode: (mode: GuitarTimbreMode) => Promise<boolean>;
   setChordWheelPage: (page: number, send: boolean) => Promise<boolean>;
   onChordWheelState: (callback: (state: ChordWheelState) => void) => () => void;
+  getKeyPageState: () => Promise<KeyPageState>;
+  setKeyPage: (page: number, send: boolean) => Promise<boolean>;
+  onKeyPageState: (callback: (state: KeyPageState) => void) => () => void;
   setKeyMarkers: (markers: any[]) => Promise<boolean>;
   setKeyMarkersEnabled: (enabled: boolean) => Promise<boolean>;
   detectKeySignatures: (filePath: string) => Promise<any[]>;

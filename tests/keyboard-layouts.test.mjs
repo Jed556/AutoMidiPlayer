@@ -32,8 +32,8 @@ test('shared layouts preserve the original rows, modifiers and pedal defaults', 
     QWERTY_88Keys: [[...['^1', '^2', '^3', '^4', '^5', '^6', '^7', '^8', '^9', '^0', '^q', '^w', '^e', '^r', '^t'],
       ...piano61, ...['^y', '^u', '^i', '^o', '^p', '^a', '^s', '^d', '^f', '^g', '^h', '^j']]],
   };
-  assert.equal(layoutFiles.length, 26);
-  assert.equal(new Set(layouts.map(layout => layout.id)).size, 26);
+  assert.equal(layoutFiles.length, 27);
+  assert.equal(new Set(layouts.map(layout => layout.id)).size, 27);
   for (const [id, keys] of Object.entries(expected)) {
     const piano = id === 'QWERTY_61Keys' || id === 'QWERTY_88Keys';
     assert.deepEqual(read(`KeyboardLayouts/${id}.json`), {
@@ -66,8 +66,27 @@ test('every bundled reference resolves and every instrument retains its configur
       for (const id of instrument.keyboardLayouts) {
         const layout = game.layouts.find(layout => layout.id === id);
         assert.equal(layout?.id, id);
-        const pitches = instrument.keys?.flat().filter(pitch => pitch !== null) ?? instrument.notes;
-        const expected = layout.chordWheel ? [] : pitches.map((pitch, index) => [pitch, layout.keys[index]]);
+        let expected;
+        if (layout.chordWheel) {
+          expected = [];
+        } else if (instrument.pages?.length) {
+          expected = instrument.pages.flatMap(page =>
+            page.keys.flatMap((row, rowIndex) =>
+              row.flatMap((pitch, colIndex) =>
+                pitch === null ? [] : [[pitch, layout.keyRows[rowIndex][colIndex]]],
+              ),
+            ),
+          );
+        } else if (instrument.keys && layout.keyRows) {
+          expected = instrument.keys.flatMap((row, rowIndex) =>
+            row.flatMap((pitch, colIndex) =>
+              pitch === null ? [] : [[pitch, layout.keyRows[rowIndex][colIndex]]],
+            ),
+          );
+        } else {
+          const pitches = instrument.keys?.flat().filter(pitch => pitch !== null) ?? instrument.notes;
+          expected = pitches.map((pitch, index) => [pitch, layout.keys[index]]);
+        }
         assert.deepEqual(instrumentKeyPairs(instrument, layout), expected, `${folder}/${instrument.id}/${id}`);
         if (layout.chordWheel) {
           assert.equal(instrument.chords.length, layout.chordWheel.positions.length * layout.chordWheel.pageCount);

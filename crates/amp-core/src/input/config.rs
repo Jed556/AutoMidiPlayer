@@ -167,6 +167,67 @@ impl ChordWheelConfigJson {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeyPageMode {
+    #[default]
+    Direct,
+    Relative,
+}
+
+fn default_key_page_hold_ms() -> u16 {
+    20
+}
+
+fn default_key_page_wait_ms() -> u16 {
+    25
+}
+
+/// Paged keyboard navigation configuration stored in `KeyboardLayouts/*.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyPagesConfigJson {
+    #[serde(default)]
+    pub mode: KeyPageMode,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub direct_keys: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_keys: Option<[String; 2]>,
+    #[serde(default)]
+    pub wrap: bool,
+    #[serde(default = "default_key_page_hold_ms")]
+    pub page_hold_ms: u16,
+    #[serde(default = "default_key_page_wait_ms")]
+    pub page_wait_ms: u16,
+}
+
+impl KeyPagesConfigJson {
+    pub fn is_valid(&self) -> bool {
+        (!self.direct_keys.is_empty() || self.page_keys.is_some())
+            && self
+                .direct_keys
+                .iter()
+                .all(|key| super::mapping::parse_key_stroke(key).is_some())
+            && self
+                .page_keys
+                .as_ref()
+                .is_none_or(|keys| keys.iter().all(|key| super::mapping::parse_key_stroke(key).is_some()))
+            && self.page_hold_ms <= 1000
+            && self.page_wait_ms <= 1000
+    }
+}
+
+/// One screen/page of a paged keyboard instrument.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstrumentPageJson {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<usize>,
+    pub keys: Vec<Vec<Option<u8>>>,
+}
+
 /// Visual appearance is independent of the playable pitch set and keyboard bindings.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -194,6 +255,10 @@ pub struct InstrumentConfigJson {
     /// Rows of MIDI pitches; null cells reserve an empty position in the visual layout.
     #[serde(default)]
     pub keys: Option<Vec<Vec<Option<u8>>>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<InstrumentPageJson>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_page: Option<usize>,
     #[serde(default)]
     pub notes: Vec<u8>,
     #[serde(default)]
@@ -244,7 +309,13 @@ impl InstrumentConfigJson {
     }
 
     pub fn normalize_keys(&mut self) {
-        if let Some(rows) = &self.keys {
+        if !self.pages.is_empty() {
+            self.notes = self
+                .pages
+                .iter()
+                .flat_map(|page| page.keys.iter().flatten().filter_map(|pitch| *pitch))
+                .collect();
+        } else if let Some(rows) = &self.keys {
             self.notes = rows.iter().flatten().filter_map(|pitch| *pitch).collect();
         }
     }
@@ -263,6 +334,10 @@ struct InstrumentConfigSource {
     layout_style: Option<InstrumentLayoutStyle>,
     #[serde(default)]
     keys: Option<Vec<Vec<Option<u8>>>>,
+    #[serde(default)]
+    pages: Vec<InstrumentPageJson>,
+    #[serde(default)]
+    default_page: Option<usize>,
     #[serde(default)]
     notes: Vec<u8>,
     #[serde(default)]
@@ -305,6 +380,7 @@ impl From<InstrumentConfigSource> for InstrumentConfigJson {
         });
         let mut instrument = Self { id: source.id, name: source.name, category: source.category,
             instrument_type: source.instrument_type, layout_style: source.layout_style, keys: source.keys,
+            pages: source.pages, default_page: source.default_page,
             notes: source.notes, keyboard_layouts: source.keyboard_layouts.unwrap_or(source.supported_layouts),
             chord_layouts, fret_layouts: source.fret_layouts, chords: source.chords, guitar: source.guitar, chord_mode: source.chord_mode,
             pluck_strings: source.pluck_strings, paged_chords: source.paged_chords, paged_frets: source.paged_frets,
@@ -342,6 +418,8 @@ pub struct KeyboardLayoutJson {
     pub chord_wheel: Option<ChordWheelConfigJson>,
     #[serde(default)]
     pub fretboard: Option<FretLayoutJson>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_pages: Option<KeyPagesConfigJson>,
     #[serde(default)]
     pub sustain_key: Option<String>,
     #[serde(default)]
@@ -379,6 +457,8 @@ struct KeyboardLayoutSource {
     #[serde(default)]
     fretboard: Option<FretLayoutJson>,
     #[serde(default)]
+    key_pages: Option<KeyPagesConfigJson>,
+    #[serde(default)]
     sustain_key: Option<String>,
     #[serde(default)]
     sostenuto_key: Option<String>,
@@ -396,7 +476,7 @@ impl From<KeyboardLayoutSource> for KeyboardLayoutJson {
             }
         };
         Self { id: source.id, name: source.name, file_path: source.file_path, keys, key_rows,
-            chord_keys: source.chord_keys, chord_wheel: source.chord_wheel, fretboard: source.fretboard, sustain_key: source.sustain_key,
+            chord_keys: source.chord_keys, chord_wheel: source.chord_wheel, fretboard: source.fretboard, key_pages: source.key_pages, sustain_key: source.sustain_key,
             sostenuto_key: source.sostenuto_key, una_corda_key: source.una_corda_key }
     }
 }

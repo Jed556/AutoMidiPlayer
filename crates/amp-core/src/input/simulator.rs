@@ -1,7 +1,11 @@
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 #[cfg(windows)]
 use enigo::{Mouse, Coordinate, Button};
-use super::{chord_wheel::{ChordWheelOutput, GuitarTimbre, GuitarTimbreMode, StrumDirection, WheelButton}, config::ChordWheelConfigJson};
+use super::{
+    chord_wheel::{ChordWheelOutput, GuitarTimbre, GuitarTimbreMode, StrumDirection, WheelButton},
+    config::ChordWheelConfigJson,
+    key_pages::{KeyPageOutput, KeyPageState, ResolvedKeyPages},
+};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use super::mapping::KeyStroke;
@@ -75,6 +79,9 @@ pub struct KeySimulator {
     timbre_switch: Option<TimbreSwitch>,
     game_identity: Option<String>,
     game_timbres: HashMap<String, Option<GuitarTimbre>>,
+    key_pages: KeyPageOutput,
+    key_page_context: Option<String>,
+    saved_key_pages: HashMap<String, Option<usize>>,
 }
 
 // The game accepts Z as a toggle. Any interruption before it settles makes
@@ -207,6 +214,9 @@ impl KeySimulator {
             timbre_switch: None,
             game_identity: None,
             game_timbres: HashMap::new(),
+            key_pages: KeyPageOutput::default(),
+            key_page_context: None,
+            saved_key_pages: HashMap::new(),
         }
     }
 
@@ -244,6 +254,7 @@ impl KeySimulator {
         self.release_everything();
         self.output = output;
         self.wheel.retire();
+        self.key_pages.retire();
         self.mode_switch = None;
         self.timbre_switch = None;
         // Failed releases belong to the retired backend. A replacement must
@@ -324,6 +335,7 @@ impl KeySimulator {
 
     pub fn release_everything(&mut self) {
         self.cancel_wheel();
+        self.cancel_key_page();
         for source in 0..5 { self.release_source(source); }
         self.pressed_keys.clear();
         self.pedals.clear();
@@ -360,6 +372,7 @@ impl KeySimulator {
     /// Releases all currently held physical keys to ensure keys never get stuck
     pub fn release_all(&mut self, _all_keys: &[Key]) {
         self.cancel_wheel();
+        self.cancel_key_page();
         self.release_source(0);
         self.release_source(1);
         self.pressed_keys.clear();
@@ -588,6 +601,98 @@ impl KeySimulator {
                 }
             }
             if let Err(error) = self.wheel.cancel(output.as_mut()) { self.error = Some(error); }
+        }
+    }
+
+    pub fn set_key_page_context(&mut self, context: Option<String>, default_page: Option<usize>) {
+        if self.key_page_context == context {
+            return;
+        }
+        self.cancel_key_page();
+        if let Some(previous) = self.key_page_context.take() {
+            self.saved_key_pages.insert(previous, self.key_pages.state().page);
+        }
+        if let Some(next) = context {
+            let page = self.saved_key_pages.get(&next).copied().unwrap_or(default_page);
+            if let Some(page) = page {
+                self.key_pages.assume_page(page);
+            } else {
+                self.key_pages.forget_page();
+            }
+            self.key_page_context = Some(next);
+        } else {
+            self.key_pages.forget_page();
+        }
+    }
+
+    pub fn key_page_state(&self) -> KeyPageState {
+        self.key_pages.state()
+    }
+
+    pub fn begin_key_page_switch(&mut self, config: &ResolvedKeyPages, target_page: usize, force_direct: bool) {
+        let result = self.prepare().and_then(|_| {
+            self.key_pages.begin(
+                self.output.as_mut().unwrap().as_mut(),
+                config,
+                target_page,
+                force_direct,
+                Instant::now(),
+            )
+        });
+        if let Err(error) = result {
+            self.cancel_key_page();
+            self.error = Some(error);
+        }
+    }
+
+    pub fn set_key_page(&mut self, config: &ResolvedKeyPages, page: usize, send: bool) -> Result<(), String> {
+        if page >= config.page_count {
+            return Err("Keyboard page is unavailable.".into());
+        }
+        if self.key_page_active() {
+            return Err("A keyboard page switch is already in progress.".into());
+        }
+        if !send {
+            self.key_pages.assume_page(page);
+            return Ok(());
+        }
+        self.prepare()?;
+        let result = self.key_pages.begin(
+            self.output.as_mut().unwrap().as_mut(),
+            config,
+            page,
+            false,
+            Instant::now(),
+        );
+        if let Err(error) = &result {
+            self.cancel_key_page();
+            self.error = Some(error.clone());
+        }
+        result
+    }
+
+    pub fn tick_key_page(&mut self) {
+        if let Some(output) = &mut self.output {
+            if let Err(error) = self.key_pages.tick(output.as_mut(), Instant::now()) {
+                self.cancel_key_page();
+                self.error = Some(error);
+            }
+        }
+    }
+
+    pub fn key_page_active(&self) -> bool {
+        self.key_pages.is_active()
+    }
+
+    pub fn key_page_next_deadline(&self) -> Option<Instant> {
+        self.key_pages.next_deadline()
+    }
+
+    pub fn cancel_key_page(&mut self) {
+        if let Some(output) = &mut self.output {
+            if let Err(error) = self.key_pages.cancel(output.as_mut()) {
+                self.error = Some(error);
+            }
         }
     }
 }

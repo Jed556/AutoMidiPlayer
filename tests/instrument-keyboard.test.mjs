@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createPianoRows, createPianoSlots, hasInGameInstrumentLayout, pianoRange } from '../src/renderer/lib/utils/instrumentKeyboard.ts';
-import { instrumentChordMode, instrumentNotes, instrumentKeyRows, instrumentKeyPairs, instrumentLayoutStyle, normalizeKeyboardLayout } from '../src/shared/utils/instrumentLayout.ts';
+import { instrumentChordMode, instrumentNotes, instrumentKeyRows, instrumentKeyPairs, instrumentLayoutStyle, instrumentPageKeyRows, normalizeKeyboardLayout } from '../src/shared/utils/instrumentLayout.ts';
 
 const instrument = path => {
   const raw = JSON.parse(readFileSync(new URL(`../src-tauri/resources/defaults/Games/${path}`, import.meta.url), 'utf8'));
@@ -12,16 +12,44 @@ const displayedPitches = slots => slots.flatMap(slot => [slot.white?.pitch, slot
   .filter(pitch => pitch !== undefined).sort((a, b) => a - b);
 
 test('88- and 61-key pianos retain every key and use their real range', () => {
-  for (const game of ['Roblox', 'Blue Protocol Star Resonance']) {
-    for (const [count, range, whiteCount] of [[88, 'A0 – C8', 52], [61, 'C2 – C7', 36]]) {
-      const piano = instrument(`${game}/Instruments/Pianos/Piano${count}Key.json`);
-      const slots = createPianoSlots(piano.notes);
-      assert.equal(slots.length, whiteCount);
-      assert.deepEqual(displayedPitches(slots), piano.notes);
-      assert.equal(pianoRange(piano.notes), range);
-      assert.equal(hasInGameInstrumentLayout(piano), false);
-    }
+  for (const [count, range, whiteCount] of [[88, 'A0 – C8', 52], [61, 'C2 – C7', 36]]) {
+    const piano = instrument(`Roblox/Instruments/Pianos/Piano${count}Key.json`);
+    const slots = createPianoSlots(piano.notes);
+    assert.equal(slots.length, whiteCount);
+    assert.deepEqual(displayedPitches(slots), piano.notes);
+    assert.equal(pianoRange(piano.notes), range);
+    assert.equal(hasInGameInstrumentLayout(piano), false);
   }
+});
+
+test('BPSR paged piano levels resolve exact ranges, pages, and per-page key bindings', () => {
+  const layout = normalizeKeyboardLayout(JSON.parse(readFileSync(
+    new URL('../src-tauri/resources/defaults/KeyboardLayouts/BPSR_QWERTY_Piano.json', import.meta.url),
+    'utf8',
+  )));
+  for (const [file, count, range, pageCount] of [
+    ['PianoLv1.json', 24, 'C3 – B4', 0],
+    ['PianoLv2.json', 48, 'C3 – B6', 2],
+    ['PianoLv3.json', 75, 'A0 – B6', 3],
+    ['PianoLv4.json', 88, 'A0 – C8', 3],
+  ]) {
+    const piano = instrument(`Blue Protocol Star Resonance/Instruments/Pianos/${file}`);
+    assert.equal(piano.notes.length, count);
+    assert.equal(pianoRange(piano.notes), range);
+    assert.equal(piano.pages?.length ?? 0, pageCount);
+    assert.equal(hasInGameInstrumentLayout(piano), false);
+    assert.equal(instrumentKeyPairs(piano, layout).length, count);
+  }
+  const lv4 = instrument('Blue Protocol Star Resonance/Instruments/Pianos/PianoLv4.json');
+  const f1Keys = instrumentPageKeyRows(lv4, layout, 0).flat().filter(Boolean);
+  const f2Keys = instrumentPageKeyRows(lv4, layout, 1).flat().filter(Boolean);
+  const f3Keys = instrumentPageKeyRows(lv4, layout, 2).flat().filter(Boolean);
+  assert.equal(f1Keys.find(k => k.pitch === 21)?.label, 'n');
+  assert.equal(f2Keys.find(k => k.pitch === 48)?.label, 'z');
+  assert.equal(f2Keys.find(k => k.pitch === 80)?.label, '[');
+  assert.equal(f2Keys.find(k => k.pitch === 82)?.label, ']');
+  assert.equal(f3Keys.find(k => k.pitch === 84)?.label, 'z');
+  assert.equal(f3Keys.find(k => k.pitch === 108)?.label, 'q');
 });
 
 test('custom chromatic grids keep their in-game view and their exact piano notes', () => {

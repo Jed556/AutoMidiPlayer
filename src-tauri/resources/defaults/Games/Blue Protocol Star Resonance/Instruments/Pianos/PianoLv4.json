@@ -1,0 +1,44 @@
+{
+  "id": "bpsr-piano-lv4",
+  "name": "Piano (Lv4)",
+  "category": "Pianos",
+  "type": "piano88",
+  "layoutStyle": "none",
+  "defaultPage": 1,
+  "pages": [
+    {
+      "id": "f1",
+      "name": "F1",
+      "slot": 0,
+      "keys": [
+        [36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47],
+        [24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35],
+        [null, null, null, null, null, null, null, null, null, 21, 22, 23]
+      ]
+    },
+    {
+      "id": "f2",
+      "name": "F2",
+      "slot": 1,
+      "keys": [
+        [72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83],
+        [60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71],
+        [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59]
+      ]
+    },
+    {
+      "id": "f3",
+      "name": "F3",
+      "slot": 2,
+      "keys": [
+        [108, null, null, null, null, null, null, null, null, null, null, null],
+        [96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107],
+        [84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95]
+      ]
+    }
+  ],
+  "keyboardLayouts": ["BPSR_QWERTY_Piano"],
+  "chordLayouts": [],
+  "fretLayouts": [],
+  "supportsPedals": true
+}

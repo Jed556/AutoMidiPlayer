@@ -82,6 +82,10 @@ pub fn scan_layouts_checked(dir: &Path) -> (HashMap<String, KeyboardLayoutJson>,
             issue(&mut issues, &path, "Fret bindings require string keys, a wheel layout reference, and valid modeKey, pageKeys, strumButtons, or timbreKey bindings if specified");
             continue;
         }
+        if layout.key_pages.as_ref().is_some_and(|kp| !kp.is_valid()) {
+            issue(&mut issues, &path, "Key pages require directKeys or pageKeys with valid key bindings and delays between 0 and 1000 ms");
+            continue;
+        }
         let id = layout.id.to_lowercase();
         for alias in [&id, &stem] {
             if let Some(first) = aliases.get(alias) {
@@ -155,6 +159,34 @@ pub fn scan_games_checked(dir: &Path) -> (Vec<LoadedGameBundle>, Vec<ConfigIssue
                 if inst.keys.as_ref().is_some_and(|rows| rows.is_empty() || rows.iter().any(|row| row.is_empty()) || inst.notes.is_empty()) {
                     issue(&mut issues, path, "Instrument keys must contain non-empty rows and at least one MIDI note");
                     continue;
+                }
+                if !inst.pages.is_empty() {
+                    if inst.default_page.is_some_and(|page| page >= inst.pages.len()) {
+                        issue(&mut issues, path, "Instrument defaultPage must reference a valid page index");
+                        continue;
+                    }
+                    let invalid_page = inst.pages.iter().any(|page| {
+                        page.id.trim().is_empty()
+                            || page.name.trim().is_empty()
+                            || page.keys.is_empty()
+                            || page.keys.iter().any(Vec::is_empty)
+                            || !page.keys.iter().flatten().any(Option::is_some)
+                    });
+                    if invalid_page {
+                        issue(&mut issues, path, "Instrument pages must define non-empty ids, names, rows, and at least one MIDI note per page");
+                        continue;
+                    }
+                    let mut prev_slot: Option<usize> = None;
+                    let non_ascending = inst.pages.iter().enumerate().any(|(idx, page)| {
+                        let slot = page.slot.unwrap_or(idx);
+                        let bad = prev_slot.is_some_and(|prev| slot <= prev);
+                        prev_slot = Some(slot);
+                        bad
+                    });
+                    if non_ascending {
+                        issue(&mut issues, path, "Instrument page slots must be unique and strictly ascending");
+                        continue;
+                    }
                 }
                 if !unique(&inst.id, "instrument ID", path, &mut instrument_ids, &mut issues)
                     || !unique(&inst.name, "instrument name", path, &mut instrument_names, &mut issues) { continue; }

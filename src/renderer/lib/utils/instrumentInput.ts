@@ -96,6 +96,37 @@ export function resolveGuitarKeyAction(key: string, config: GuitarKeyConfig): Gu
   return null;
 }
 
+export type KeyPageAction =
+  | { type: 'select'; page: number }
+  | { type: 'step'; delta: -1 | 1 };
+
+/** Resolve a pressed physical key to a paged-keyboard page selection or relative step. */
+export function resolveKeyPageAction(
+  key: string,
+  config: {
+    pageCount: number;
+    pageSlots?: readonly number[];
+    directKeys?: readonly string[];
+    pageKeys?: readonly string[];
+  },
+): KeyPageAction | null {
+  if (config.pageCount <= 1) return null;
+  if (config.directKeys?.length) {
+    for (let page = 0; page < config.pageCount; page++) {
+      const slot = config.pageSlots?.[page] ?? page;
+      const binding = config.directKeys[slot];
+      if (binding && matchesKeyBinding(key, binding)) {
+        return { type: 'select', page };
+      }
+    }
+  }
+  if (config.pageKeys?.length) {
+    if (matchesKeyBinding(key, config.pageKeys[0])) return { type: 'step', delta: -1 };
+    if (config.pageKeys[1] && matchesKeyBinding(key, config.pageKeys[1])) return { type: 'step', delta: 1 };
+  }
+  return null;
+}
+
 /** Each physical source owns its notes, so releasing one cannot clear another. */
 export class InstrumentInput {
   private sources = new Map<string, number[]>();

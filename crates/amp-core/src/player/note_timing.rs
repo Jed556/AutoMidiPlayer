@@ -72,7 +72,7 @@ struct PendingPress {
 /// releases the physical key only after all owners finish; ignored overlaps
 /// never acquire ownership.
 pub(super) struct KeyReleases {
-    pressed: HashMap<Key, HashMap<usize, Option<Instant>>>,
+    pressed: HashMap<Key, HashMap<usize, (Option<Instant>, Option<usize>)>>,
     pending: HashMap<Key, PendingPress>,
     repress_gap: Duration,
 }
@@ -88,11 +88,20 @@ impl KeyReleases {
         self.repress_gap = Duration::from_millis(ms.min(1000));
     }
 
+    pub fn has_pending_presses(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     /// Schedule physical output without sleeping the playback thread. The returned
     /// time is the scheduled press time, also used to start the new note's tap timer.
     pub fn begin_stroke(&mut self, stroke: KeyStroke, owner: usize, now: Instant,
         deadline: Option<Instant>, behavior: OverlapBehavior) -> (KeyPressAction, Instant) {
-        let action = self.begin_press(stroke.key, owner, deadline, behavior);
+        self.begin_stroke_on_page(stroke, owner, now, deadline, behavior, None)
+    }
+
+    pub fn begin_stroke_on_page(&mut self, stroke: KeyStroke, owner: usize, now: Instant,
+        deadline: Option<Instant>, behavior: OverlapBehavior, page: Option<usize>) -> (KeyPressAction, Instant) {
+        let action = self.begin_press_on_page(stroke.key, owner, deadline, behavior, page);
         if action != KeyPressAction::Retrigger { return (action, now); }
         let already_pending = self.pending.contains_key(&stroke.key);
         let pending = self.pending.entry(stroke.key).or_insert(PendingPress {
@@ -117,7 +126,7 @@ impl KeyReleases {
             // after key-down. Older owners keep their original release times.
             if let Some(owners) = self.pressed.get_mut(key) {
                 for owner in &press.owners {
-                    if let Some(Some(deadline)) = owners.get_mut(owner) {
+                    if let Some((Some(deadline), _)) = owners.get_mut(owner) {
                         *deadline += now.saturating_duration_since(press.at);
                     }
                 }
@@ -128,22 +137,39 @@ impl KeyReleases {
         due
     }
 
+    #[cfg(test)]
     pub fn begin_press(&mut self, key: Key, owner: usize, deadline: Option<Instant>, behavior: OverlapBehavior) -> KeyPressAction {
-        if self.pressed.contains_key(&key) && behavior == OverlapBehavior::Hold {
-            return KeyPressAction::Ignore;
+        self.begin_press_on_page(key, owner, deadline, behavior, None)
+    }
+
+    pub fn begin_press_on_page(&mut self, key: Key, owner: usize, deadline: Option<Instant>, behavior: OverlapBehavior, page: Option<usize>) -> KeyPressAction {
+        if behavior == OverlapBehavior::Hold {
+            if let Some(owners) = self.pressed.get(&key) {
+                // Cross-page key collisions share the same physical key for a different pitch;
+                // release and re-press so the new page's note is never swallowed.
+                let cross_page = page.is_some()
+                    && owners.values().any(|&(_, existing)| existing.is_some() && existing != page);
+                if !cross_page {
+                    return KeyPressAction::Ignore;
+                }
+            }
         }
-        if self.press(key, owner, deadline) { KeyPressAction::Retrigger } else { KeyPressAction::Press }
+        if self.press_on_page(key, owner, deadline, page) { KeyPressAction::Retrigger } else { KeyPressAction::Press }
     }
 
     pub fn press(&mut self, key: Key, owner: usize, deadline: Option<Instant>) -> bool {
+        self.press_on_page(key, owner, deadline, None)
+    }
+
+    pub fn press_on_page(&mut self, key: Key, owner: usize, deadline: Option<Instant>, page: Option<usize>) -> bool {
         let owners = self.pressed.entry(key).or_default();
         let was_pressed = !owners.is_empty();
-        owners.insert(owner, deadline);
+        owners.insert(owner, (deadline, page));
         was_pressed
     }
 
     pub fn note_off(&mut self, key: Key, owner: usize) -> bool {
-        if !self.pressed.get(&key).and_then(|owners| owners.get(&owner)).is_some_and(Option::is_none) { return false; }
+        if !self.pressed.get(&key).and_then(|owners| owners.get(&owner)).is_some_and(|(deadline, _)| deadline.is_none()) { return false; }
         self.cancel_owner(key, owner)
     }
 
@@ -162,7 +188,7 @@ impl KeyReleases {
     }
 
     pub fn retime(&mut self, key: Key, owner: usize, deadline: Instant) {
-        if let Some(at) = self.pressed.get_mut(&key).and_then(|owners| owners.get_mut(&owner)) {
+        if let Some((at, _)) = self.pressed.get_mut(&key).and_then(|owners| owners.get_mut(&owner)) {
             *at = Some(deadline);
         }
     }
@@ -170,7 +196,7 @@ impl KeyReleases {
     pub fn take_due(&mut self, now: Instant) -> Vec<Key> {
         let mut due = Vec::new();
         self.pressed.retain(|&key, owners| {
-            owners.retain(|_, deadline| !deadline.is_some_and(|at| at <= now));
+            owners.retain(|_, (deadline, _)| !deadline.is_some_and(|at| at <= now));
             if owners.is_empty() { due.push(key); }
             !owners.is_empty()
         });
@@ -179,7 +205,7 @@ impl KeyReleases {
     }
 
     pub fn next_deadline(&self) -> Option<Instant> {
-        self.pressed.values().flat_map(|owners| owners.values().copied().flatten())
+        self.pressed.values().flat_map(|owners| owners.values().filter_map(|(deadline, _)| *deadline))
             .chain(self.pending.values().map(|press| press.at)).min()
     }
 

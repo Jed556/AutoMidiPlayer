@@ -1,5 +1,5 @@
 use super::note_timing::{KeyPressAction, KeyReleases, OverlapBehavior};
-use crate::{AudioSynth, KeySimulator, NoteKeyMapping, SynthMode};
+use crate::{AudioSynth, KeySimulator, KeyStroke, NoteKeyMapping, ResolvedKeyPages, SynthMode};
 use enigo::Key;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
@@ -68,6 +68,16 @@ struct Note {
     tap_ms: u64,
 }
 
+struct PendingPageNote {
+    owner: usize,
+    page: usize,
+    stroke: KeyStroke,
+    hold: bool,
+    tap_ms: u64,
+    overlap: OverlapBehavior,
+    released_early: bool,
+}
+
 #[derive(Default)]
 pub(super) struct LiveInput {
     pub snapshot: LiveInputSnapshot,
@@ -76,6 +86,7 @@ pub(super) struct LiveInput {
     notes: HashMap<usize, Note>,
     fifo: HashMap<(u8, u8), VecDeque<usize>>,
     keys: KeyReleases,
+    pending_page_notes: Vec<PendingPageNote>,
     pedals: [[bool; 3]; 16],
     pedal_keys: HashSet<Key>,
 }
@@ -112,6 +123,7 @@ impl LiveInput {
         self.notes.clear();
         self.fifo.clear();
         self.keys.clear();
+        self.pending_page_notes.clear();
         self.pedals = [[false; 3]; 16];
         self.pedal_keys.clear();
         self.snapshot.pitches.clear();
@@ -168,19 +180,48 @@ impl LiveInput {
                 let mut deadline =
                     (timed && !settings.hold).then(|| now + Duration::from_millis(settings.tap_ms));
                 let key = (!settings.listen).then(|| stroke.map(|s| s.key)).flatten();
+                let mut queued_for_page = false;
                 if let Some(stroke) = stroke.filter(|_| !settings.listen) {
-                    let (action, at) =
-                        self.keys
-                            .begin_stroke(stroke, owner, now, deadline, settings.overlap);
-                    deadline = deadline.map(|d| at + d.saturating_duration_since(now));
-                    match action {
-                        KeyPressAction::Press => {
-                            for (key, up) in stroke.press_events() {
-                                sim.send_owned_key(2, key, up);
+                    let note_page = settings
+                        .mapping
+                        .key_pages()
+                        .and_then(|_| settings.mapping.note_page(pitch));
+                    if let (Some(kp), Some(target_page)) = (settings.mapping.key_pages(), note_page) {
+                        if sim.key_page_active() || sim.key_page_state().page != Some(target_page) {
+                            queued_for_page = true;
+                            self.pending_page_notes.push(PendingPageNote {
+                                owner,
+                                page: target_page,
+                                stroke,
+                                hold: settings.hold,
+                                tap_ms: settings.tap_ms,
+                                overlap: settings.overlap,
+                                released_early: false,
+                            });
+                            if !sim.key_page_active() && !self.keys.has_pending_presses() {
+                                sim.begin_key_page_switch(kp, target_page, false);
                             }
                         }
-                        KeyPressAction::Retrigger => sim.send_owned_key(2, stroke.key, true),
-                        _ => {}
+                    }
+                    if !queued_for_page {
+                        let (action, at) = self.keys.begin_stroke_on_page(
+                            stroke,
+                            owner,
+                            now,
+                            deadline,
+                            settings.overlap,
+                            note_page,
+                        );
+                        deadline = deadline.map(|d| at + d.saturating_duration_since(now));
+                        match action {
+                            KeyPressAction::Press => {
+                                for (key, up) in stroke.press_events() {
+                                    sim.send_owned_key(2, key, up);
+                                }
+                            }
+                            KeyPressAction::Retrigger => sim.send_owned_key(2, stroke.key, true),
+                            _ => {}
+                        }
                     }
                 }
                 if settings.listen {
@@ -206,7 +247,9 @@ impl LiveInput {
                     .get_mut(&(channel, pitch))
                     .and_then(VecDeque::pop_front)
                 {
-                    if self.notes.get(&owner).is_some_and(|n| n.deadline.is_none()) {
+                    if let Some(pending) = self.pending_page_notes.iter_mut().find(|p| p.owner == owner) {
+                        pending.released_early = true;
+                    } else if self.notes.get(&owner).is_some_and(|n| n.deadline.is_none()) {
                         self.finish(owner, sim, &audio);
                     }
                 }
@@ -225,6 +268,7 @@ impl LiveInput {
                         .map(|(&o, _)| o)
                         .collect();
                     for owner in owners {
+                        self.pending_page_notes.retain(|p| p.owner != owner);
                         self.finish(owner, sim, &audio);
                     }
                     self.fifo.retain(|(ch, _), _| *ch != channel);
@@ -307,6 +351,7 @@ impl LiveInput {
         sim: &mut KeySimulator,
         synth: &Option<AudioSynth>,
         gap_ms: u64,
+        key_pages: Option<&ResolvedKeyPages>,
     ) {
         self.keys.set_repress_gap_ms(gap_ms);
         for (stroke, owners) in self.keys.take_presses(now) {
@@ -321,6 +366,49 @@ impl LiveInput {
         }
         for key in self.keys.take_due(now) {
             sim.send_owned_key(2, key, true);
+        }
+        if let Some(kp) = key_pages {
+            if !sim.key_page_active() {
+                if let Some(current_page) = sim.key_page_state().page {
+                    let mut i = 0;
+                    while i < self.pending_page_notes.len() {
+                        if self.pending_page_notes[i].page == current_page {
+                            let pending = self.pending_page_notes.remove(i);
+                            let mut deadline = (!pending.hold || pending.released_early)
+                                .then(|| now + Duration::from_millis(pending.tap_ms));
+                            let (action, at) = self.keys.begin_stroke_on_page(
+                                pending.stroke,
+                                pending.owner,
+                                now,
+                                deadline,
+                                pending.overlap,
+                                Some(pending.page),
+                            );
+                            deadline = deadline.map(|d| at + d.saturating_duration_since(now));
+                            if let Some(n) = self.notes.get_mut(&pending.owner) {
+                                n.deadline = deadline;
+                            }
+                            match action {
+                                KeyPressAction::Press => {
+                                    for (key, up) in pending.stroke.press_events() {
+                                        sim.send_owned_key(2, key, up);
+                                    }
+                                }
+                                KeyPressAction::Retrigger => {
+                                    sim.send_owned_key(2, pending.stroke.key, true);
+                                }
+                                _ => {}
+                            }
+                        } else {
+                            i += 1;
+                        }
+                    }
+                }
+                if !self.pending_page_notes.is_empty() && !self.keys.has_pending_presses() {
+                    let next_page = self.pending_page_notes[0].page;
+                    sim.begin_key_page_switch(kp, next_page, false);
+                }
+            }
         }
         let due: Vec<_> = self
             .notes
@@ -417,10 +505,10 @@ mod tests {
             &None,
         );
         assert_eq!(input.snapshot.pitches, [60]);
-        input.tick(now + Duration::from_millis(51), &mut sim, &None, 20);
+        input.tick(now + Duration::from_millis(51), &mut sim, &None, 20, None);
         assert!(input.snapshot.pitches.is_empty());
         input.message(1, on, now, &settings(&mapping, true), &mut sim, &None);
-        input.tick(now + Duration::from_secs(10), &mut sim, &None, 20);
+        input.tick(now + Duration::from_secs(10), &mut sim, &None, 20, None);
         assert_eq!(input.snapshot.pitches, [60]);
         input.gate(false, &mut sim, &None);
         assert!(input.snapshot.pitches.is_empty());

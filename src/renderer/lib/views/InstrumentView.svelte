@@ -24,14 +24,15 @@
   import GameIcon from '../components/Common/GameIcon.svelte';
   import { toastOffset } from '../actions/toastOffset';
   import { createDropdownState } from '../ui/dropdownState.svelte';
-  import { chordPadPitches, InstrumentInput, keyboardPitches, resolveGuitarKeyAction } from '../utils/instrumentInput';
+  import { chordPadPitches, InstrumentInput, keyboardPitches, resolveGuitarKeyAction, resolveKeyPageAction } from '../utils/instrumentInput';
   import { PressHighlights } from '../utils/pressHighlights';
   import type { ArrangementState } from '../../../shared/types/ipc';
   import { createPianoRows, createPianoSlots, hasInGameInstrumentLayout, pianoRange, type PianoSlot } from '../utils/instrumentKeyboard';
-  import { guitarNotes, instrumentChordMode, instrumentKeyRows, instrumentLayoutStyle, instrumentNotes as getInstrumentNotes } from '../../../shared/utils/instrumentLayout';
+  import { guitarNotes, instrumentChordMode, instrumentKeyRows, instrumentLayoutStyle, instrumentNotes as getInstrumentNotes, instrumentPageKeyRows } from '../../../shared/utils/instrumentLayout';
   import InstrumentLayout from '../components/Instrument/InstrumentLayout.svelte';
   import GuitarLayout from '../components/Instrument/GuitarLayout.svelte';
   import ChordPadsLayout from '../components/Instrument/ChordPadsLayout.svelte';
+  import KeyPageControls from '../components/Instrument/KeyPageControls.svelte';
   import type { InstrumentInputMode } from '../../../shared/types/games';
   import ChordWheelControls from '../components/Instrument/ChordWheelControls.svelte';
   import { fretRomanNumeral, type GuitarPosition } from '../utils/guitarLayout';
@@ -572,6 +573,24 @@
   const isGuitarStage = $derived(layoutStyle === 'guitar' && Boolean(selectedInstrument) && gameStore.activeInputMode !== 'keyboard');
   const mappedRows = $derived(instrumentKeyRows(selectedInstrument, selectedGameLayout));
   const mappedKeys = $derived(mappedRows.flat().filter(key => key !== null));
+  const isPagedKeyboard = $derived(Boolean(
+    !isGuitarStage && selectedInstrument?.pages && selectedInstrument.pages.length > 1 && selectedGameLayout?.keyPages,
+  ));
+  let activeKeyPage = $state<number | null>(null);
+  let keyPageControlsRef = $state<{ selectPage: (page: number) => Promise<boolean>; stepPage: (delta: -1 | 1) => boolean }>();
+  const resolvedKeyPage = $derived(
+    activeKeyPage ?? selectedInstrument?.defaultPage ?? 0,
+  );
+  const activePagePitches = $derived(
+    isPagedKeyboard && selectedInstrument
+      ? new Set(
+          instrumentPageKeyRows(selectedInstrument, selectedGameLayout, resolvedKeyPage)
+            .flat()
+            .filter((key): key is NonNullable<typeof key> => key !== null)
+            .map(key => key.pitch),
+        )
+      : null,
+  );
 
   // ==========================================
   // Piano strip follows the selected instrument's playable notes.
@@ -695,7 +714,28 @@
       return;
     }
 
-    const bindings = mappedKeys;
+    if (isPagedKeyboard && keyPageControlsRef && selectedInstrument?.pages && selectedGameLayout?.keyPages) {
+      const pageAction = resolveKeyPageAction(event.key, {
+        pageCount: selectedInstrument.pages.length,
+        pageSlots: selectedInstrument.pages.map((page, idx) => page.slot ?? idx),
+        directKeys: selectedGameLayout.keyPages.directKeys,
+        pageKeys: selectedGameLayout.keyPages.pageKeys,
+      });
+      if (pageAction) {
+        event.preventDefault();
+        if (!event.repeat) {
+          if (pageAction.type === 'select') void keyPageControlsRef.selectPage(pageAction.page);
+          else keyPageControlsRef.stepPage(pageAction.delta);
+        }
+        return;
+      }
+    }
+
+    const bindings = isPagedKeyboard && selectedInstrument
+      ? instrumentPageKeyRows(selectedInstrument, selectedGameLayout, resolvedKeyPage)
+          .flat()
+          .filter((key): key is NonNullable<typeof key> => key !== null)
+      : mappedKeys;
     const pitches = keyboardPitches(event.key, bindings);
     if (!pitches.length) return;
     event.preventDefault();
@@ -792,6 +832,7 @@
           type="button"
           class="piano-key-white"
           class:active={isWhiteLit}
+          class:other-page={activePagePitches !== null && !activePagePitches.has(white.pitch)}
           onclick={() => triggerKey(white.pitch)}
           title={white.name}
         >
@@ -806,6 +847,7 @@
             type="button"
             class="piano-key-black"
             class:active={isBlackLit}
+            class:other-page={activePagePitches !== null && !activePagePitches.has(slot.sharp.pitch)}
             onclick={(e) => { e.stopPropagation(); triggerKey(slot.sharp!.pitch); }}
             title={slot.sharp.name}
           >
@@ -986,6 +1028,17 @@
             {@render pianoKeyboard(row, !hasInGameLayout)}
           {/each}
         </div>
+
+        {#if isPagedKeyboard && selectedInstrument?.pages && selectedGameLayout?.keyPages}
+          <KeyPageControls
+            bind:this={keyPageControlsRef}
+            instrumentId={selectedInstrument.id}
+            pages={selectedInstrument.pages}
+            defaultPage={selectedInstrument.defaultPage}
+            keyPages={selectedGameLayout.keyPages}
+            bind:activePage={activeKeyPage}
+          />
+        {/if}
       {/if}
     </div>
     </div>
@@ -1700,6 +1753,14 @@
 
   .piano-key-white:hover {
     background: linear-gradient(180deg, #ffffff 0%, #e5e7eb 100%);
+  }
+
+  .piano-key-white.other-page:not(.active):not(:hover) {
+    opacity: 0.62;
+  }
+
+  .piano-key-black.other-page:not(.active):not(:hover) {
+    opacity: 0.68;
   }
 
   .piano-key-white.active {

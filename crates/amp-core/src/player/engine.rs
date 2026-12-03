@@ -168,12 +168,15 @@ pub enum PlayerEvent {
     StateChanged(PlaybackStatus),
     Finished,
     ChordWheelChanged(crate::input::chord_wheel::ChordWheelState),
+    KeyPageChanged(crate::input::KeyPageState),
     Arrangement(ArrangementState),
 }
 
 enum Command {
     GetChordWheelState(Sender<crate::input::chord_wheel::ChordWheelState>),
     SetChordWheelPage(usize, bool, Sender<Result<(), String>>),
+    GetKeyPageState(Sender<crate::input::KeyPageState>),
+    SetKeyPage(usize, bool, Sender<Result<(), String>>),
     SyncGuitarMode(bool, Sender<Result<(), String>>),
     SwitchGuitarMode(bool, crate::input::mapping::KeyStroke, Sender<Result<(), String>>),
     GetGuitarMode(Sender<Option<bool>>),
@@ -280,6 +283,16 @@ impl PlaybackEngine {
     pub fn set_chord_wheel_page(&self, page: usize, send: bool) -> Result<(), String> {
         let (tx, rx) = crossbeam_channel::bounded(1);
         self.cmd_tx.send(Command::SetChordWheelPage(page, send, tx)).map_err(|e| e.to_string())?;
+        rx.recv_timeout(Duration::from_secs(2)).map_err(|e| e.to_string())?
+    }
+    pub fn key_page_state(&self) -> Result<crate::input::KeyPageState, String> {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        self.cmd_tx.send(Command::GetKeyPageState(tx)).map_err(|e| e.to_string())?;
+        rx.recv_timeout(Duration::from_secs(2)).map_err(|e| e.to_string())
+    }
+    pub fn set_key_page(&self, page: usize, send: bool) -> Result<(), String> {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        self.cmd_tx.send(Command::SetKeyPage(page, send, tx)).map_err(|e| e.to_string())?;
         rx.recv_timeout(Duration::from_secs(2)).map_err(|e| e.to_string())?
     }
     pub fn new<F>(
@@ -645,6 +658,123 @@ fn schedule_step_for(next_boundary_us: u64, profile: WaitProfile) -> WaitPlan {
     }
 }
 
+struct PendingPageNote {
+    page: usize,
+    owner_index: usize,
+    stroke: crate::input::KeyStroke,
+    tap_duration_ms: Option<u64>,
+    released_early: bool,
+    track_index: usize,
+}
+
+fn strike_paged_note(
+    note: &PendingPageNote,
+    now: Instant,
+    default_tap_ms: u64,
+    overlap_behavior: OverlapBehavior,
+    key_releases: &mut KeyReleases,
+    key_sim: &mut KeySimulator,
+    live_notes: &mut HashMap<usize, LiveNote>,
+) {
+    let duration_ms = if note.released_early {
+        note.tap_duration_ms.unwrap_or(default_tap_ms)
+    } else {
+        note.tap_duration_ms.unwrap_or(0)
+    };
+    let deadline = (note.released_early || note.tap_duration_ms.is_some())
+        .then(|| now + Duration::from_millis(duration_ms));
+    let (action, press_at) = key_releases.begin_stroke_on_page(
+        note.stroke,
+        note.owner_index,
+        now,
+        deadline,
+        overlap_behavior,
+        Some(note.page),
+    );
+    if let Some(live) = live_notes.get_mut(&note.owner_index).filter(|n| !n.chord_pad) {
+        live.started = press_at;
+        live.deadline = deadline.map(|at| press_at + at.saturating_duration_since(now));
+    }
+    match action {
+        KeyPressAction::Press => key_sim.press_stroke(note.stroke),
+        KeyPressAction::Retrigger => key_sim.send_key(note.stroke.key, true),
+        KeyPressAction::Deferred | KeyPressAction::Ignore => {}
+    }
+}
+
+fn pick_next_pending_page(
+    pending: &[PendingPageNote],
+    config: &crate::input::ResolvedKeyPages,
+    current_page: Option<usize>,
+) -> Option<usize> {
+    let mut best: Option<(u64, usize)> = None;
+    for note in pending {
+        let cost = config.transition_ms(current_page, note.page, false);
+        if best.is_none_or(|(best_cost, _)| cost < best_cost) {
+            best = Some((cost, note.page));
+        }
+    }
+    best.map(|(_, page)| page)
+}
+
+fn next_paged_group(
+    song: &ParsedMidi,
+    from_index: usize,
+    muted_tracks: &HashSet<usize>,
+    track_volumes: &HashMap<usize, f32>,
+    key_markers_enabled: bool,
+    key_markers: &[KeyChangeMarker],
+    key_offset: i8,
+    transpose_mode: TransposeMode,
+    min_pitch: u8,
+    max_pitch: u8,
+    playable_notes: &[u8],
+    mapping: &NoteKeyMapping,
+    current_page: Option<usize>,
+) -> Option<(u64, usize)> {
+    let mut group_time: Option<u64> = None;
+    let mut first_page: Option<usize> = None;
+    for ev in &song.events[from_index..] {
+        if let Some(t) = group_time {
+            if ev.time_us > t {
+                break;
+            }
+        }
+        if !ev.is_note_on || ev.velocity == 0 || muted_tracks.contains(&ev.track_index) {
+            continue;
+        }
+        let track_vol = track_volumes.get(&ev.track_index).copied().unwrap_or(1.0);
+        if ((ev.velocity as f32) * track_vol).round() <= 0.0 {
+            continue;
+        }
+        let active_marker = if key_markers_enabled {
+            get_active_marker(key_markers, (ev.time_us + 10_000) / 1000)
+        } else {
+            None
+        };
+        let active_key_offset = active_marker.map(|m| m.key_offset).unwrap_or(key_offset);
+        let active_transpose_mode = active_marker.and_then(|m| m.transpose).unwrap_or(transpose_mode);
+        let Some(mapped_note) = process_note_pitch(
+            ev.note,
+            active_key_offset,
+            active_transpose_mode,
+            min_pitch,
+            max_pitch,
+            playable_notes,
+        ) else {
+            continue;
+        };
+        if let Some(page) = mapping.note_page(mapped_note) {
+            group_time.get_or_insert(ev.time_us);
+            if Some(page) == current_page {
+                return Some((ev.time_us, page));
+            }
+            first_page.get_or_insert(page);
+        }
+    }
+    group_time.zip(first_page)
+}
+
 fn wheel_step(key_sim: &KeySimulator, now: Instant) -> WaitPlan {
     let remaining_us = key_sim
         .wheel_next_deadline(now)
@@ -676,6 +806,10 @@ fn run_playback_loop(
     }
     key_sim.set_game_identity(mapping.game_identity());
     key_sim.set_wheel_context(mapping.wheel_context());
+    key_sim.set_key_page_context(
+        mapping.key_page_context(),
+        mapping.key_pages().map(|kp| kp.default_page),
+    );
     let mut log_played_notes = false;
     let mut midi = LiveInput::default();
     // Keyboard failures can outlive an inactive MIDI connection. Keep them
@@ -740,6 +874,10 @@ fn run_playback_loop(
     let mut arrangement_clear_at = None;
     let mut wheel_starting = true;
     let mut wheel_state = key_sim.wheel_state();
+    let mut key_page_state = key_sim.key_page_state();
+    let mut page_starting = true;
+    let mut needs_initial_direct_sync = true;
+    let mut pending_page_notes: Vec<PendingPageNote> = Vec::new();
 
     let update_status = |new_status: PlaybackStatus, status_arc: &Arc<Mutex<PlaybackStatus>>| {
         *status_arc.lock().unwrap() = new_status;
@@ -839,6 +977,21 @@ fn run_playback_loop(
                     if result.is_ok() && !send { rebuild_chords = true; }
                     let _ = reply.send(result);
                 }
+                Command::GetKeyPageState(reply) => {
+                    let _ = reply.send(key_sim.key_page_state());
+                }
+                Command::SetKeyPage(page, send, reply) => {
+                    let result = if !config_available.load(Ordering::Acquire) {
+                        Err("The instrument configuration is unavailable.".into())
+                    } else if status == PlaybackStatus::Playing {
+                        Err("Pause playback before changing the page manually.".into())
+                    } else if let Some(config) = mapping.key_pages() {
+                        key_sim.set_key_page(config, page, send)
+                    } else {
+                        Err("Select an instrument with keyboard pages first.".into())
+                    };
+                    let _ = reply.send(result);
+                }
                 Command::ObserveKeyboard(status) => key_sim.observe(status),
                 Command::Fence(reply) => {
                     #[cfg(windows)]
@@ -879,8 +1032,8 @@ fn run_playback_loop(
                     if key_sim.is_ready() { keyboard_error = None; }
                 }
                 Command::Play(reply) => {
-                    if status != PlaybackStatus::Playing && key_sim.wheel_active() {
-                        let _ = reply.send(Err("Wait for the guitar controls to finish changing.".into()));
+                    if status != PlaybackStatus::Playing && (key_sim.wheel_active() || key_sim.key_page_active()) {
+                        let _ = reply.send(Err("Wait for the instrument controls to finish changing.".into()));
                         continue;
                     }
                     if !config_available.load(Ordering::Acquire) {
@@ -899,6 +1052,15 @@ fn run_playback_loop(
                     if send_input && !listen_mode && mapping.timbre_key().is_some() && key_sim.guitar_timbre().is_none() {
                         let _ = reply.send(Err("Synchronize the current game timbre in Instrument View before playback.".into()));
                         continue;
+                    }
+                    if send_input && !listen_mode {
+                        if let Some(kp) = mapping.key_pages() {
+                            let needs_relative_sync = (0..kp.page_count).any(|p| !kp.uses_direct(p));
+                            if needs_relative_sync && key_sim.key_page_state().page.is_none() {
+                                let _ = reply.send(Err("Sync the current game page in Instrument View before playback.".into()));
+                                continue;
+                            }
+                        }
                     }
                     if status != PlaybackStatus::Playing {
                         if current_song.as_ref().is_some_and(|song| event_idx >= song.events.len() && control_idx >= song.control_events.len()) {
@@ -921,6 +1083,8 @@ fn run_playback_loop(
                         }
                         status = PlaybackStatus::Playing;
                         wheel_starting = true;
+                        page_starting = true;
+                        needs_initial_direct_sync = true;
                         restore_notes = true;
                         last_instant = Instant::now();
                         update_status(status, &status_arc);
@@ -930,6 +1094,7 @@ fn run_playback_loop(
                 Command::Pause => {
                     if status == PlaybackStatus::Playing {
                         status = PlaybackStatus::Paused;
+                        pending_page_notes.clear();
                         key_sim.release_all(&all_keys);
                         if let Some(ref synth) = audio_synth {
                             synth.all_notes_off();
@@ -949,6 +1114,7 @@ fn run_playback_loop(
                 Command::Stop => {
                     rebuild_chords = true;
                     triggered_chords.clear();
+                    pending_page_notes.clear();
                     status = PlaybackStatus::Stopped;
                     current_us = 0;
                     last_sync_us = 0;
@@ -973,6 +1139,8 @@ fn run_playback_loop(
                 }
                 Command::Seek(target_us, request_id) => {
                     wheel_starting = true;
+                    page_starting = true;
+                    pending_page_notes.clear();
                     if request_id < seek_id {
                         continue;
                     }
@@ -1034,6 +1202,7 @@ fn run_playback_loop(
                     if status == PlaybackStatus::Playing { key_sim.cancel_wheel(); }
                     if muted {
                         muted_tracks.insert(track_idx);
+                        pending_page_notes.retain(|note| note.track_index != track_idx);
                         let owners: Vec<_> = live_notes.iter()
                             .filter_map(|(&owner, note)| (note.track_index == track_idx).then_some(owner)).collect();
                         for owner in owners {
@@ -1118,6 +1287,7 @@ fn run_playback_loop(
                 Command::SetSendInput(enabled) => {
                     send_input = enabled;
                     if !enabled {
+                        pending_page_notes.clear();
                         midi.gate(false, &mut key_sim, &audio_synth);
                         key_sim.release_all(&all_keys);
                         key_releases.clear();
@@ -1125,6 +1295,9 @@ fn run_playback_loop(
                 }
                 Command::LoadSong(new_song) => {
                     wheel_starting = true;
+                    page_starting = true;
+                    needs_initial_direct_sync = true;
+                    pending_page_notes.clear();
                     chord_notes.clear();
                     triggered_chords.clear();
                     rebuild_notes = note_processing.merge_notes;
@@ -1162,6 +1335,7 @@ fn run_playback_loop(
                 }
                 Command::Panic => {
                     triggered_chords.clear();
+                    pending_page_notes.clear();
                     rebuild_chords = true;
                     midi.stop(&mut key_sim, &audio_synth);
                     key_sim.release_everything();
@@ -1200,6 +1374,13 @@ fn run_playback_loop(
                 }
                 Command::SetListenMode(enabled) => {
                     wheel_starting = true;
+                    if enabled {
+                        pending_page_notes.clear();
+                        key_sim.cancel_key_page();
+                    } else {
+                        page_starting = true;
+                        needs_initial_direct_sync = true;
+                    }
                     if listen_mode != enabled { midi.clear(&mut key_sim, &audio_synth); }
                     listen_mode = enabled;
                     if let Some(ref synth) = audio_synth {
@@ -1263,6 +1444,9 @@ fn run_playback_loop(
                 }
                 Command::SetMapping(new_mapping) => {
                     wheel_starting = true;
+                    page_starting = true;
+                    needs_initial_direct_sync = true;
+                    pending_page_notes.clear();
                     rebuild_chords = true;
                     midi.clear(&mut key_sim, &audio_synth);
                     key_sim.release_all(&all_keys);
@@ -1275,6 +1459,10 @@ fn run_playback_loop(
                     wheel_contexts = next_contexts;
                     key_sim.set_game_identity(new_mapping.game_identity());
                     key_sim.set_wheel_context(wheel_contexts[key_sim.fret_mode().unwrap_or(false) as usize].clone());
+                    key_sim.set_key_page_context(
+                        new_mapping.key_page_context(),
+                        new_mapping.key_pages().map(|kp| kp.default_page),
+                    );
                     key_releases.clear();
                     active_held_notes.clear();
                     live_notes.clear();
@@ -1527,11 +1715,12 @@ fn run_playback_loop(
         { midi.snapshot.audio_available = audio_synth.as_ref()
             .is_some_and(|synth| synth.output_status().state == ServiceState::Ready); }
         if !config_available.load(Ordering::Acquire) { midi.gate(false, &mut key_sim, &audio_synth); }
-        midi.tick(Instant::now(), &mut key_sim, &audio_synth, repress_gap_ms);
+        midi.tick(Instant::now(), &mut key_sim, &audio_synth, repress_gap_ms, mapping.key_pages());
         if (manual_mode_switch.is_some() || manual_timbre_switch.is_some()) && !config_available.load(Ordering::Acquire) {
             key_sim.cancel_wheel();
         }
         key_sim.tick_wheel();
+        key_sim.tick_key_page();
         if let Some(error) = key_sim.take_error() {
             if let Some((_, reply)) = manual_mode_switch.take() { let _ = reply.send(Err(error.clone())); }
             if let Some((_, reply)) = manual_timbre_switch.take() { let _ = reply.send(Err(error.clone())); }
@@ -1540,13 +1729,19 @@ fn run_playback_loop(
                 state.error = Some(error.clone());
                 callback(PlayerEvent::ChordWheelChanged(state));
             }
+            if mapping.key_pages().is_some() {
+                let mut state = key_sim.key_page_state();
+                state.error = Some(error.clone());
+                callback(PlayerEvent::KeyPageChanged(state));
+            }
             midi.stop(&mut key_sim, &audio_synth);
-            if (cfg!(not(windows)) || mapping.chord_wheel().is_some())
+            if (cfg!(not(windows)) || mapping.chord_wheel().is_some() || mapping.key_pages().is_some())
                 && send_input && !listen_mode && status == PlaybackStatus::Playing {
                 // A missing keyboard backend cannot play the remaining game
                 // notes. Keep the current position available for permission
                 // recovery instead of silently advancing through the song.
                 status = PlaybackStatus::Paused;
+                pending_page_notes.clear();
                 key_sim.release_all(&all_keys);
                 if let Some(ref synth) = audio_synth { synth.all_notes_off(); }
                 active_notes.clear();
@@ -1596,6 +1791,11 @@ fn run_playback_loop(
         if wheel_state != next_wheel_state {
             wheel_state = next_wheel_state;
             callback(PlayerEvent::ChordWheelChanged(wheel_state.clone()));
+        }
+        let next_key_page_state = key_sim.key_page_state();
+        if key_page_state != next_key_page_state {
+            key_page_state = next_key_page_state;
+            callback(PlayerEvent::KeyPageChanged(key_page_state.clone()));
         }
         #[cfg(windows)]
         { midi.snapshot.keyboard_available = key_sim.is_ready() && midi.snapshot.error.is_none(); }
@@ -1683,11 +1883,50 @@ fn run_playback_loop(
             publish_live_notes(&live_notes, &mut active_notes, &mut active_track_notes, &callback);
         }
 
+        if status == PlaybackStatus::Playing && send_input && !listen_mode {
+            if let Some(kp) = mapping.key_pages() {
+                if !key_sim.key_page_active() {
+                    if let Some(current_page) = key_sim.key_page_state().page {
+                        let flush_now = Instant::now();
+                        let mut i = 0;
+                        while i < pending_page_notes.len() {
+                            if pending_page_notes[i].page == current_page {
+                                let note = pending_page_notes.remove(i);
+                                strike_paged_note(
+                                    &note,
+                                    flush_now,
+                                    tap_duration_ms,
+                                    overlap_behavior,
+                                    &mut key_releases,
+                                    &mut key_sim,
+                                    &mut live_notes,
+                                );
+                            } else {
+                                i += 1;
+                            }
+                        }
+                    }
+                    if !pending_page_notes.is_empty() && !key_releases.has_pending_presses() {
+                        if let Some(next_page) = pick_next_pending_page(&pending_page_notes, kp, key_sim.key_page_state().page) {
+                            key_sim.begin_key_page_switch(kp, next_page, false);
+                        }
+                    }
+                }
+            }
+        }
+
         // 2. If not playing, sleep coarse and continue
         if status != PlaybackStatus::Playing {
-            if key_sim.wheel_active() {
-                let plan = wheel_step(&key_sim, Instant::now());
-                pending_command = wait_step(&cmd_rx, sleeper, plan);
+            if key_sim.wheel_active() || key_sim.key_page_active() {
+                let now_idle = Instant::now();
+                let next_deadline = key_sim
+                    .wheel_next_deadline(now_idle)
+                    .into_iter()
+                    .chain(key_sim.key_page_next_deadline())
+                    .min();
+                let remaining_us = next_deadline
+                    .map_or(1_000, |d| d.saturating_duration_since(now_idle).as_micros() as u64);
+                pending_command = wait_step(&cmd_rx, sleeper, schedule_step(remaining_us));
                 continue;
             }
             let wait = key_releases.next_deadline()
@@ -1808,6 +2047,65 @@ fn run_playback_loop(
         }
         wheel_starting = false;
 
+        let mut page_prep_wait_us: Option<u64> = None;
+        if send_input && !listen_mode {
+            if let Some(kp) = mapping.key_pages() {
+                if page_starting && key_sim.key_page_active() {
+                    let remaining_us = key_sim
+                        .key_page_next_deadline()
+                        .map_or(1_000, |d| d.saturating_duration_since(Instant::now()).as_micros() as u64);
+                    pending_command = wait_step(&cmd_rx, sleeper, schedule_step(remaining_us));
+                    last_instant = Instant::now();
+                    continue;
+                }
+                if pending_page_notes.is_empty() && !key_sim.key_page_active() && !key_releases.has_pending_presses() {
+                    let current_page = key_sim.key_page_state().page;
+                    if let Some((next_at, next_page)) = next_paged_group(
+                        song,
+                        event_idx,
+                        &muted_tracks,
+                        &track_volumes,
+                        key_markers_enabled,
+                        &key_markers,
+                        key_offset,
+                        transpose_mode,
+                        min_pitch,
+                        max_pitch,
+                        &playable_notes,
+                        &mapping,
+                        current_page,
+                    ) {
+                        if page_starting {
+                            let force_direct = needs_initial_direct_sync && kp.uses_direct(next_page);
+                            needs_initial_direct_sync = false;
+                            if current_page != Some(next_page) || force_direct {
+                                key_sim.begin_key_page_switch(kp, next_page, force_direct);
+                                if key_sim.key_page_active() {
+                                    let remaining_us = key_sim
+                                        .key_page_next_deadline()
+                                        .map_or(1_000, |d| d.saturating_duration_since(Instant::now()).as_micros() as u64);
+                                    pending_command = wait_step(&cmd_rx, sleeper, schedule_step(remaining_us));
+                                    last_instant = Instant::now();
+                                    continue;
+                                }
+                            }
+                        } else if current_page != Some(next_page) {
+                            let budget_us = (kp.transition_ms(current_page, next_page, false) + 10) * 1000;
+                            let until_us = ((next_at.saturating_sub(current_us) as f64) / speed) as u64;
+                            if until_us <= budget_us {
+                                key_sim.begin_key_page_switch(kp, next_page, false);
+                            } else {
+                                page_prep_wait_us = Some(until_us - budget_us);
+                            }
+                        }
+                    } else {
+                        needs_initial_direct_sync = false;
+                    }
+                }
+            }
+        }
+        page_starting = false;
+
         // Chase held source notes only once playback is running. A stopped or
         // paused seek remains silent, and ordinary ticks never scan old events.
         let mut restored_owners: VecDeque<_> = if restore_notes {
@@ -1817,9 +2115,17 @@ fn run_playback_loop(
 
         // 3. Check if song finished
         if event_idx >= song.events.len() && control_idx >= song.control_events.len() {
-            if key_sim.wheel_active() {
-                let plan = wheel_step(&key_sim, Instant::now());
-                pending_command = wait_step(&cmd_rx, sleeper, plan);
+            if key_sim.wheel_active() || key_sim.key_page_active() || !pending_page_notes.is_empty() {
+                let now_eof = Instant::now();
+                let next_deadline = key_sim
+                    .wheel_next_deadline(now_eof)
+                    .into_iter()
+                    .chain(key_sim.key_page_next_deadline())
+                    .chain(key_releases.next_deadline())
+                    .min();
+                let remaining_us = next_deadline
+                    .map_or(1_000, |d| d.saturating_duration_since(now_eof).as_micros() as u64);
+                pending_command = wait_step(&cmd_rx, sleeper, schedule_step(remaining_us));
                 continue;
             }
             // A tap may outlast its MIDI note, including the final note in the song.
@@ -1865,9 +2171,14 @@ fn run_playback_loop(
                 let wheel_wait_us = key_sim
                     .wheel_next_deadline(now_wait)
                     .map(|deadline| deadline.saturating_duration_since(now_wait).as_micros() as u64);
+                let key_page_wait_us = key_sim
+                    .key_page_next_deadline()
+                    .map(|deadline| deadline.saturating_duration_since(now_wait).as_micros() as u64);
                 let next_boundary_us = real_wait_us
                     .min(wheel_prep_wait_us.unwrap_or(u64::MAX))
                     .min(wheel_wait_us.unwrap_or(u64::MAX))
+                    .min(page_prep_wait_us.unwrap_or(u64::MAX))
+                    .min(key_page_wait_us.unwrap_or(u64::MAX))
                     .min(release_wait_us.unwrap_or(u64::MAX));
                 let plan = schedule_step(next_boundary_us);
                 pending_command = wait_step(&cmd_rx, sleeper, plan);
@@ -1919,6 +2230,7 @@ fn run_playback_loop(
         }
 
         // 4b. Process Note Events
+        let mut tick_page_notes: Vec<PendingPageNote> = Vec::new();
         while !restored_owners.is_empty()
             || (event_idx < song.events.len() && song.events[event_idx].time_us <= current_us) {
             let restored = restored_owners.pop_front();
@@ -2076,38 +2388,50 @@ fn run_playback_loop(
                             }
                         }
                         if let Some(stroke) = mapped_stroke {
-                            if let Some(chord) = chord.filter(|note| note.trigger && !restoring) {
-                                triggered_chords.insert(chord.chord_id);
-                            }
-                            let key = stroke.key;
-                            let key_deadline = if chord_pad { Some(started + Duration::from_millis(tap_duration_ms)) } else { deadline };
-                            let (action, press_at) = if chord_pad && mapping.is_chord_only() {
-                                // Chord attacks carry their own musical onset. The overlap
-                                // preference for melody keys must not suppress or defer a pad.
-                                if key_releases.press(key, owner_index, key_deadline) {
-                                    key_sim.send_key(key, true);
-                                }
-                                (KeyPressAction::Press, started)
+                            if let Some(page) = mapped_note.and_then(|n| mapping.note_page(n)).filter(|_| mapping.key_pages().is_some()) {
+                                let is_tap_note = adapted_timing && is_tap(hold_notes, tap_threshold_ms, durations[owner_index], speed);
+                                tick_page_notes.push(PendingPageNote {
+                                    page,
+                                    owner_index,
+                                    stroke,
+                                    tap_duration_ms: is_tap_note.then_some(tap_duration_ms),
+                                    released_early: false,
+                                    track_index: ev.track_index,
+                                });
                             } else {
-                                key_releases.begin_stroke(stroke, owner_index, started, key_deadline, overlap_behavior)
-                            };
-                            if let Some(note) = live_notes.get_mut(&owner_index).filter(|note| !note.chord_pad) {
-                                note.started = press_at;
-                                note.deadline = deadline.map(|at| press_at + at.saturating_duration_since(started));
-                            }
-                            match action {
-                                KeyPressAction::Press => key_sim.press_stroke(stroke),
-                                KeyPressAction::Retrigger => key_sim.send_key(key, true),
-                                KeyPressAction::Deferred | KeyPressAction::Ignore => {}
-                            }
-                            if chord_pad && matches!(action, KeyPressAction::Press) && key_sim.dispatch_succeeded() {
-                                arrangement.mode = Some("chords");
-                                arrangement.slot = mapping.chord_slot(ChordBinding::Key(stroke));
-                                arrangement.page = None;
-                                arrangement.strings = 0;
-                                arrangement.strum = None;
-                                arrangement_clear_at = Some(started + Duration::from_millis(tap_duration_ms));
-                                callback(PlayerEvent::Arrangement(arrangement.clone()));
+                                if let Some(chord) = chord.filter(|note| note.trigger && !restoring) {
+                                    triggered_chords.insert(chord.chord_id);
+                                }
+                                let key = stroke.key;
+                                let key_deadline = if chord_pad { Some(started + Duration::from_millis(tap_duration_ms)) } else { deadline };
+                                let (action, press_at) = if chord_pad && mapping.is_chord_only() {
+                                    // Chord attacks carry their own musical onset. The overlap
+                                    // preference for melody keys must not suppress or defer a pad.
+                                    if key_releases.press(key, owner_index, key_deadline) {
+                                        key_sim.send_key(key, true);
+                                    }
+                                    (KeyPressAction::Press, started)
+                                } else {
+                                    key_releases.begin_stroke(stroke, owner_index, started, key_deadline, overlap_behavior)
+                                };
+                                if let Some(note) = live_notes.get_mut(&owner_index).filter(|note| !note.chord_pad) {
+                                    note.started = press_at;
+                                    note.deadline = deadline.map(|at| press_at + at.saturating_duration_since(started));
+                                }
+                                match action {
+                                    KeyPressAction::Press => key_sim.press_stroke(stroke),
+                                    KeyPressAction::Retrigger => key_sim.send_key(key, true),
+                                    KeyPressAction::Deferred | KeyPressAction::Ignore => {}
+                                }
+                                if chord_pad && matches!(action, KeyPressAction::Press) && key_sim.dispatch_succeeded() {
+                                    arrangement.mode = Some("chords");
+                                    arrangement.slot = mapping.chord_slot(ChordBinding::Key(stroke));
+                                    arrangement.page = None;
+                                    arrangement.strings = 0;
+                                    arrangement.strum = None;
+                                    arrangement_clear_at = Some(started + Duration::from_millis(tap_duration_ms));
+                                    callback(PlayerEvent::Arrangement(arrangement.clone()));
+                                }
                             }
                         }
                     }
@@ -2136,18 +2460,55 @@ fn run_playback_loop(
                             "NOTE_OFF track={} channel={} original={} mapped={:?} key={:?}",
                             ev.track_index, ev.channel, ev.note, pitch, key);
                     }
-                    if let Some(key) = key {
-                        if key_releases.note_off(key, owner) {
-                            key_sim.send_key(key, true);
+                    if let Some(pending) = tick_page_notes
+                        .iter_mut()
+                        .chain(pending_page_notes.iter_mut())
+                        .find(|p| p.owner_index == owner)
+                    {
+                        pending.released_early = true;
+                    } else {
+                        if let Some(key) = key {
+                            if key_releases.note_off(key, owner) {
+                                key_sim.send_key(key, true);
+                            }
                         }
-                    }
-                    if live_notes.get(&owner).is_some_and(|note| note.deadline.is_none()) {
-                        finish_live_note(owner, &mut live_notes, &audio_synth, &callback);
+                        if live_notes.get(&owner).is_some_and(|note| note.deadline.is_none()) {
+                            finish_live_note(owner, &mut live_notes, &audio_synth, &callback);
+                        }
                     }
                 }
             }
 
             if !restoring { event_idx += 1; }
+        }
+
+        if !tick_page_notes.is_empty() {
+            if let Some(kp) = mapping.key_pages() {
+                let drain_now = Instant::now();
+                let current_page = (!key_sim.key_page_active())
+                    .then(|| key_sim.key_page_state().page)
+                    .flatten();
+                for note in tick_page_notes {
+                    if current_page == Some(note.page) {
+                        strike_paged_note(
+                            &note,
+                            drain_now,
+                            tap_duration_ms,
+                            overlap_behavior,
+                            &mut key_releases,
+                            &mut key_sim,
+                            &mut live_notes,
+                        );
+                    } else {
+                        pending_page_notes.push(note);
+                    }
+                }
+                if !key_sim.key_page_active() && !pending_page_notes.is_empty() && !key_releases.has_pending_presses() {
+                    if let Some(next_page) = pick_next_pending_page(&pending_page_notes, kp, key_sim.key_page_state().page) {
+                        key_sim.begin_key_page_switch(kp, next_page, false);
+                    }
+                }
+            }
         }
 
         publish_live_notes(&live_notes, &mut active_notes, &mut active_track_notes, &callback);

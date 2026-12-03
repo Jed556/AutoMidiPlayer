@@ -1,0 +1,18 @@
+{
+  "id": "BPSR_QWERTY_Piano",
+  "name": "QWERTY",
+  "keys": [
+    ["q", "i", "w", "o", "e", "r", "p", "t", "[", "y", "]", "u"],
+    ["a", "6", "s", "7", "d", "f", "8", "g", "9", "h", "0", "j"],
+    ["z", "1", "x", "2", "c", "v", "3", "b", "4", "n", "5", "m"]
+  ],
+  "keyPages": {
+    "mode": "direct",
+    "directKeys": ["F1", "F2", "F3"],
+    "pageKeys": [",", "."],
+    "wrap": false,
+    "pageHoldMs": 20,
+    "pageWaitMs": 25
+  },
+  "sustainKey": "space"
+}

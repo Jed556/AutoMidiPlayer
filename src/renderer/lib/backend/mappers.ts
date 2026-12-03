@@ -66,6 +66,8 @@ export interface RawLoadedBundle {
     type?: string;
     layoutStyle?: InstrumentLayoutStyle;
     keys?: KeyMatrix<number>;
+    pages?: InstrumentConfig['pages'];
+    defaultPage?: number;
     notes?: number[];
     keyboardLayouts?: string[];
     chordLayouts?: string[];
@@ -349,6 +351,8 @@ export function loadedBundleToGameInfo(
     type: instrument.type || 'diatonic21',
     layoutStyle: instrument.layoutStyle,
     keys: instrument.keys,
+    pages: instrument.pages,
+    defaultPage: instrument.defaultPage,
     notes: instrumentNotes(instrument),
     keyboardLayouts: instrument.keyboardLayouts || [],
     chordLayouts: instrument.chordLayouts || [],

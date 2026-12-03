@@ -4,6 +4,6 @@
   "shortName": "BPSR",
   "processNames": ["BPSR", "StarSEA_STEAM"],
   "icon": "icon.png",
-  "defaultInstrument": "Piano (61 Key)",
-  "defaultLayout": "QWERTY_61Keys"
+  "defaultInstrument": "Piano (Lv4)",
+  "defaultLayout": "BPSR_QWERTY_Piano"
 }

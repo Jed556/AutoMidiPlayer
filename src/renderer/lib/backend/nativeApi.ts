@@ -1,5 +1,5 @@
 import { DEFAULT_APP_SETTINGS } from '../../../shared/defaults/settings.js';
-import type { AppWindowApi, PedalState, ChordWheelState, ArrangementState, SongSettingsContext, StorageUsage, LegacyDataStatus, LegacyMigrationResult } from '$shared/types/ipc.js';
+import type { AppWindowApi, PedalState, ChordWheelState, KeyPageState, ArrangementState, SongSettingsContext, StorageUsage, LegacyDataStatus, LegacyMigrationResult } from '$shared/types/ipc.js';
 import type { GameStatus, GameConfigState, ConfigIssue, KeyboardLayoutConfig, DefaultConfigUpdates } from '$shared/types/games.js';
 import type { MidiFile } from '$shared/types/midi.js';
 import type { SystemSnapshot } from '$shared/types/system.js';
@@ -152,6 +152,9 @@ export function createAppApi(): AppWindowApi {
       setGuitarTimbreMode: (mode) => invokeTauri<boolean>('Playback', 'set_guitar_timbre_mode', { mode }),
       setChordWheelPage: (page, send) => invokeTauri<boolean>('Playback', 'set_chord_wheel_page', { page, send }),
       onChordWheelState: (callback) => listenTauri<ChordWheelState>('playback:chord_wheel', callback),
+      getKeyPageState: () => invokeTauri<KeyPageState>('Playback', 'get_key_page_state', undefined),
+      setKeyPage: (page, send) => invokeTauri<boolean>('Playback', 'set_key_page', { page, send }),
+      onKeyPageState: (callback) => listenTauri<KeyPageState>('playback:key_page', callback),
       setKeyMarkers: (markers) => invokeTauri<boolean>('Playback', 'set_key_markers', {
         markers: markers.map((marker) => ({
           timeMs: marker.timeMs ?? Math.round((marker.time ?? 0) * 1000),

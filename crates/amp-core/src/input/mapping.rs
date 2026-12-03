@@ -145,6 +145,8 @@ pub struct NoteKeyMapping {
     chord_has_unknown_string: Vec<bool>,
     mixed: bool,
     frets: Option<FretMapping>,
+    note_pages: HashMap<u8, usize>,
+    key_pages: Option<super::key_pages::ResolvedKeyPages>,
     game_process_names: Vec<String>,
     game_target_id: Option<String>,
 }
@@ -234,6 +236,8 @@ impl NoteKeyMapping {
             chord_has_unknown_string: Vec::new(),
             mixed: false,
             frets: None,
+            note_pages: HashMap::new(),
+            key_pages: None,
             game_process_names: Vec::new(),
             game_target_id: None,
         }
@@ -271,6 +275,8 @@ impl NoteKeyMapping {
             chord_has_unknown_string: Vec::new(),
             mixed: false,
             frets: None,
+            note_pages: HashMap::new(),
+            key_pages: None,
             game_process_names: Vec::new(),
             game_target_id: None,
         }
@@ -385,6 +391,67 @@ impl NoteKeyMapping {
         self.chord_has_unknown_string.get(slot).copied().unwrap_or(false)
     }
     pub fn frets(&self) -> Option<&FretMapping> { self.frets.as_ref() }
+    pub fn note_page(&self, note: u8) -> Option<usize> { self.note_pages.get(&note).copied() }
+    pub fn key_pages(&self) -> Option<&super::key_pages::ResolvedKeyPages> { self.key_pages.as_ref() }
+    pub fn key_page_context(&self) -> Option<String> {
+        self.key_pages.as_ref().map(|pages| {
+            let slots: Vec<String> = pages.page_slots.iter().map(usize::to_string).collect();
+            format!(
+                "{}:{}",
+                self.game_target_id.as_deref().unwrap_or(""),
+                slots.join(",")
+            )
+        })
+    }
+
+    /// Pair a paged keyboard instrument with its layout's key rows and page controls.
+    pub fn with_key_pages(
+        mut self,
+        instrument: &super::config::InstrumentConfigJson,
+        layout: &super::config::KeyboardLayoutJson,
+    ) -> Self {
+        self.map.clear();
+        self.playable_notes.clear();
+        self.note_pages.clear();
+        self.key_pages = None;
+        let Some(config) = layout.key_pages.as_ref() else {
+            return self;
+        };
+        let Some(resolved) = super::key_pages::ResolvedKeyPages::from_config(
+            &instrument.pages,
+            instrument.default_page,
+            config,
+        ) else {
+            return self;
+        };
+        for (page_index, page) in instrument.pages.iter().enumerate() {
+            let mut flat_index = 0usize;
+            for (row_index, row) in page.keys.iter().enumerate() {
+                for (col_index, cell) in row.iter().enumerate() {
+                    let Some(pitch) = cell else {
+                        continue;
+                    };
+                    let binding = layout
+                        .key_rows
+                        .as_ref()
+                        .and_then(|rows| rows.get(row_index))
+                        .and_then(|r| r.get(col_index))
+                        .and_then(|b| b.as_deref())
+                        .or_else(|| layout.keys.get(flat_index).map(String::as_str));
+                    flat_index += 1;
+                    if let Some(stroke) = binding.and_then(parse_key_stroke) {
+                        self.map.insert(*pitch, stroke);
+                        self.note_pages.insert(*pitch, page_index);
+                        self.playable_notes.push(*pitch);
+                    }
+                }
+            }
+        }
+        self.playable_notes.sort_unstable();
+        self.playable_notes.dedup();
+        self.key_pages = Some(resolved);
+        self
+    }
 
     pub fn with_frets(mut self, instrument: &super::config::InstrumentConfigJson,
         layout: &super::config::KeyboardLayoutJson, wheel: &super::config::ChordWheelConfigJson) -> Self {
@@ -518,10 +585,16 @@ impl NoteKeyMapping {
     /// Returns all distinct physical keys in this layout (used for panic release).
     pub fn all_keys(&self) -> Vec<Key> {
         let mut keys = HashSet::new();
+        let page_strokes: Vec<KeyStroke> = self
+            .key_pages
+            .iter()
+            .flat_map(|pages| pages.all_key_strokes())
+            .collect();
         for stroke in self.map.values().chain(self.pedal_bindings.iter().flatten())
             .chain(self.chord_pads.iter().filter_map(|pad| match &pad.binding {
                 ChordBinding::Key(stroke) => Some(stroke), _ => None,
-            })).chain(self.frets.iter().flat_map(|frets| &frets.string_strokes)) {
+            })).chain(self.frets.iter().flat_map(|frets| &frets.string_strokes))
+            .chain(&page_strokes) {
             keys.insert(stroke.key);
             if stroke.shift { keys.insert(Key::Shift); }
             if stroke.control { keys.insert(Key::Control); }

@@ -14,6 +14,10 @@ export function guitarNotes(instrument: InstrumentConfig | null): number[] {
 }
 
 export function instrumentNotes(instrument: InstrumentConfig | null): number[] {
+  if (instrument?.pages?.length) {
+    return [...new Set(instrument.pages.flatMap(page => page.keys.flat())
+      .filter((pitch): pitch is number => pitch !== null))].sort((a, b) => a - b);
+  }
   return instrument?.keys ? instrument.keys.flat().filter((pitch): pitch is number => pitch !== null) : instrument?.notes ?? [];
 }
 
@@ -43,9 +47,36 @@ export interface InstrumentKey {
 
 const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
+function mapMatrixRows(rows: KeyMatrix<number>, layout: KeyboardLayoutConfig | null): Array<Array<InstrumentKey | null>> {
+  let index = 0;
+  return rows.map((row, rowIndex) => row.map((pitch, columnIndex) => {
+    if (pitch === null) return null;
+    const label = layout?.keyRows ? layout.keyRows[rowIndex]?.[columnIndex] ?? '' : layout?.keys[index] ?? '';
+    index++;
+    const noteClass = pitch % 12;
+    return { pitch, label, note: `${names[noteClass]}${Math.floor(pitch / 12) - 1}`,
+      solfege: String([1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6, 7][noteClass]),
+      sharp: [1, 3, 6, 8, 10].includes(noteClass) };
+  }));
+}
+
+/** Resolve key rows for a single page of a paged keyboard instrument. */
+export function instrumentPageKeyRows(
+  instrument: InstrumentConfig | null,
+  layout: KeyboardLayoutConfig | null,
+  pageIndex: number,
+): Array<Array<InstrumentKey | null>> {
+  const page = instrument?.pages?.[pageIndex];
+  if (!page) return [];
+  return mapMatrixRows(page.keys, layout);
+}
+
 /** Explicit matrices preserve row boundaries and null spacers; flat configs keep their old mapping order. */
 export function instrumentKeyRows(instrument: InstrumentConfig | null, layout: KeyboardLayoutConfig | null): Array<Array<InstrumentKey | null>> {
   if (!instrument) return [];
+  if (instrument.pages?.length) {
+    return instrument.pages.flatMap((_, pageIndex) => instrumentPageKeyRows(instrument, layout, pageIndex));
+  }
   const notes = instrumentNotes(instrument);
   const style = instrumentLayoutStyle(instrument);
   let rows: KeyMatrix<number>;
@@ -58,16 +89,7 @@ export function instrumentKeyRows(instrument: InstrumentConfig | null, layout: K
     const columns = style === 'sky' ? 5 : style === 'drums' ? 4 : 7;
     rows = Array.from({ length: Math.ceil(notes.length / columns) }, (_, index) => notes.slice(index * columns, (index + 1) * columns));
   }
-  let index = 0;
-  return rows.map((row, rowIndex) => row.map((pitch, columnIndex) => {
-    if (pitch === null) return null;
-    const label = layout?.keyRows ? layout.keyRows[rowIndex]?.[columnIndex] ?? '' : layout?.keys[index] ?? '';
-    index++;
-    const noteClass = pitch % 12;
-    return { pitch, label, note: `${names[noteClass]}${Math.floor(pitch / 12) - 1}`,
-      solfege: String([1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6, 7][noteClass]),
-      sharp: [1, 3, 6, 8, 10].includes(noteClass) };
-  }));
+  return mapMatrixRows(rows, layout);
 }
 
 export function instrumentKeyPairs(instrument: InstrumentConfig | null, layout: KeyboardLayoutConfig | null): Array<[number, string]> {

@@ -1701,6 +1701,36 @@ async fn set_chord_wheel_page(page: usize, send: bool, state: State<'_, AppState
 }
 
 #[tauri::command]
+async fn get_key_page_state(state: State<'_, AppState>) -> Result<amp_core::KeyPageState, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || engine.key_page_state()).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn set_key_page(page: usize, send: bool, state: State<'_, AppState>) -> Result<bool, String> {
+    let engine = Arc::clone(&state.engine);
+    let monitor = Arc::clone(&state.process_monitor);
+    let configs = Arc::clone(&state.config_manager);
+    let sources = Arc::clone(&state.config_sources);
+    tauri::async_runtime::spawn_blocking(move || {
+        if engine.get_status() == PlaybackStatus::Playing { return Err("Pause playback before changing the page manually.".into()); }
+        if send {
+            let selected_sources = sources.lock().map_err(|e| e.to_string())?.clone();
+            let game_id = configs.lock().map_err(|e| e.to_string())?.games.iter()
+                .find(|game| game.instruments.iter().any(|instrument| instrument.file_path.as_ref()
+                    .is_some_and(|path| selected_sources.iter().any(|source| source == Path::new(path)))))
+                .map(|game| game.config.id.clone()).ok_or("The selected instrument's game is unavailable.")?;
+            let target = monitor.lock().map_err(|e| e.to_string())?.check_statuses().into_iter()
+                .find(|game| game.id == game_id && game.is_running).and_then(|game| game.pid)
+                .ok_or("Start the selected game and open its instrument first.")?;
+            if !focus_window_by_pid(target) { return Err("Could not focus the selected game window.".into()); }
+        }
+        engine.set_key_page(page, send)?;
+        Ok(true)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn get_guitar_mode(state: State<'_, AppState>) -> Result<Option<&'static str>, String> {
     let engine = Arc::clone(&state.engine);
     tauri::async_runtime::spawn_blocking(move || engine.guitar_mode().map(|mode|
@@ -1984,6 +2014,8 @@ fn set_game_instrument_mapping(
                     track_layout(sources, fret_layout)?;
                     mapping.with_guitar_chords(instrument, layout_cfg, fret_layout, false)
                 } else { mapping.with_chord_pads(instrument, layout_cfg) }
+            } else if !instrument.pages.is_empty() && layout_cfg.key_pages.is_some() {
+                mapping.with_key_pages(instrument, layout_cfg)
             } else { mapping.with_chord_pads(instrument, layout_cfg) };
             mapping.with_game_target(&game.config).with_game_process_names(&processes)
         } else { mapping }
@@ -2533,6 +2565,9 @@ pub fn run() {
                             PlayerEvent::ChordWheelChanged(state) => {
                                 let _ = app_handle.emit("playback:chord_wheel", state);
                             }
+                            PlayerEvent::KeyPageChanged(state) => {
+                                let _ = app_handle.emit("playback:key_page", state);
+                            }
                             PlayerEvent::ActiveNotes(notes) => {
                                 let _ = app_handle.emit("playback:notes", notes);
                             }
@@ -2886,9 +2921,11 @@ pub fn run() {
             set_game_targets,
             focus_game,
             get_chord_wheel_state,
+            get_key_page_state,
             get_guitar_mode,
             sync_guitar_mode,
             set_chord_wheel_page,
+            set_key_page,
             set_guitar_mode,
             sync_guitar_timbre,
             set_guitar_timbre_mode,
