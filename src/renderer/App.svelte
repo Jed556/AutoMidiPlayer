@@ -281,6 +281,7 @@
 
     return () => {
       disposed = true;
+      playbackStore.disposeListeners();
       playbackStore.stopSoundFontMonitoring();
       cancelAnimationFrame(startupFrame);
       clearInterval(checkpoint);

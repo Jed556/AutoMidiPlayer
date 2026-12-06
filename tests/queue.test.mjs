@@ -53,8 +53,8 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
         return true;
       },
     },
-    playback: new Proxy({}, { get: (_, method) => method === 'onSoundFontsChanged'
-      ? (callback) => playback.onSoundFontsChanged?.(callback) ?? (() => {})
+    playback: new Proxy({}, { get: (_, method) => typeof method === 'string' && method.startsWith('on')
+      ? (callback) => playback[method]?.(callback) ?? (() => {})
       : async (...args) => {
       playbackCalls.push([method, ...args]);
       return playback[method] ? playback[method](...args)
@@ -2001,7 +2001,7 @@ test('interrupted play after _currentLoadedPath is set still syncs pre-load posi
   assert.equal(player.currentTimeSeconds, 8.5);
 });
 
-test('loop mode all takes precedence over autoplay, disables toggling autoplay, and re-enables autoplay when exited', async () => {
+test('loop mode all and single take precedence over autoplay, disable toggling autoplay, and re-enable autoplay when exited', async () => {
   const { player, libraryStore } = await createPlayer();
   player.toggleAutoplay();
   assert.equal(player.isAutoplay, true);
@@ -2032,20 +2032,92 @@ test('loop mode all takes precedence over autoplay, disables toggling autoplay, 
   assert.equal(player.activeTrackSource, 'queue');
   assert.equal(player.autoplayQueue.length, 0);
 
-  // Cycling out of Loop All (all -> single -> off) restores Autoplay and stages 'd' again
+  // Cycling Loop All -> Loop Single keeps Autoplay disabled, clears unplayed lookahead, and loops the single song
   player.cycleLoopMode(); // all -> single
   assert.equal(player.loopMode, 'single');
+  assert.equal(player.isAutoplayDisabledByLoop, true);
+  assert.equal(player.isAutoplayActive, false);
+  assert.equal(player.autoplayQueue.length, 0);
+
+  player.toggleAutoplay();
+  assert.equal(player.isAutoplay, true);
+  assert.equal(player.isAutoplayActive, false);
+
+  await player.handleSongFinished();
+  assert.equal(player.activeSong.id, 'b');
+  assert.equal(player.activeTrackSource, 'queue');
+  assert.equal(player.autoplayQueue.length, 0);
+
+  // Cycling out of Loop Single (single -> off) restores Autoplay and stages 'd' again
+  player.cycleLoopMode(); // single -> off
+  assert.equal(player.loopMode, 'off');
   assert.equal(player.isAutoplayDisabledByLoop, false);
   assert.equal(player.isAutoplayActive, true);
   assert.deepEqual(player.autoplayQueue.map(i => i.song.id), ['d']);
 
-  player.cycleLoopMode(); // single -> off
-  assert.equal(player.loopMode, 'off');
   await player.handleSongFinished(); // finishes 'b' -> plays 'c'
   assert.equal(player.activeSong.id, 'c');
   await player.handleSongFinished(); // finishes 'c' -> advances into Autoplay 'd'
   assert.equal(player.activeSong.id, 'd');
   assert.equal(player.activeTrackSource, 'autoplay');
+});
+
+test('restoreSession with loopMode single disables autoplay, avoids staging lookahead, and loops the single song', async () => {
+  const { player, songs, playbackCalls } = await createPlayer({
+    preferences: {
+      playback: {
+        activeSongId: 'a',
+        isAutoplay: true,
+        loopMode: 'single',
+        isListenMode: true,
+      },
+    },
+  });
+  await player.setQueueList([songs[0]]);
+  await player.initialize();
+
+  assert.equal(player.loopMode, 'single');
+  assert.equal(player.isAutoplay, true);
+  assert.equal(player.isAutoplayDisabledByLoop, true);
+  assert.equal(player.isAutoplayActive, false);
+  assert.equal(player.autoplayQueue.length, 0);
+  assert.equal(player.canGoNext, false);
+
+  await player.play(songs[0]);
+  playbackCalls.length = 0;
+  await player.handleSongFinished();
+  assert.equal(player.activeSong.id, 'a');
+  assert.equal(player.autoplayQueue.length, 0);
+  assert.deepEqual(playbackCalls.findLast(([m]) => m === 'play'), ['play', 'a']);
+});
+
+test('disposeListeners cleans up registered listeners across repeated initialize calls', async () => {
+  const statusCallbacks = new Set();
+  const gameStatusCallbacks = new Set();
+  const { player, gameStore } = await createPlayer({
+    playback: {
+      onStateChanged: (cb) => {
+        statusCallbacks.add(cb);
+        return () => statusCallbacks.delete(cb);
+      },
+    },
+  });
+  gameStore.onGameStatusChange = (cb) => {
+    gameStatusCallbacks.add(cb);
+    return () => gameStatusCallbacks.delete(cb);
+  };
+
+  await player.initialize();
+  assert.equal(statusCallbacks.size, 1);
+  assert.equal(gameStatusCallbacks.size, 1);
+
+  await player.initialize();
+  assert.equal(statusCallbacks.size, 1);
+  assert.equal(gameStatusCallbacks.size, 1);
+
+  player.disposeListeners();
+  assert.equal(statusCallbacks.size, 0);
+  assert.equal(gameStatusCallbacks.size, 0);
 });
 
 test('bottom control panel toggles (shuffle, loop, listen mode) do not emit routine toast notifications', async () => {

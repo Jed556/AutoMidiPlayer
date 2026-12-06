@@ -260,7 +260,7 @@ export const zhCN: TranslationSchema = {
     autoplay: '自动播放',
     autoplayOn: '自动播放: 开启',
     autoplayOff: '自动播放: 关闭',
-    autoplayDisabledByLoop: '列表循环开启时无法使用自动播放',
+    autoplayDisabledByLoop: '循环开启时无法使用自动播放',
     autoplayOnMsg: '队列播放完毕后将自动播放下一首未播放的歌曲',
     autoplayOffMsg: '队列中的歌曲播放完毕后将停止播放',
     loopMode: '循环模式: {mode}',

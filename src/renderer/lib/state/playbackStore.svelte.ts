@@ -343,6 +343,8 @@ class PlaybackStore {
 
   async initialize(onProgress?: (status: string) => void) {
     try {
+      this.disposeListeners();
+      const gen = this.listenerGeneration;
       onProgress?.('startup.interface');
       await uiStore.init();
       onProgress?.('startup.songsAndGames');
@@ -351,47 +353,47 @@ class PlaybackStore {
         await this.prepareSongRemoval(ids);
       };
       await libraryStore.init();
-      gameStore.onSettingsContextChange(() => {
+      this.registerListener(gameStore.onSettingsContextChange(() => {
         void this.refreshSongSettingsContext().catch(error => {
           notificationCenter.error('Unable to load song settings', String(error));
         });
-      });
+      }));
       settingsStore.onDoNotRepeatPlayedSongsChanged = () => {
         this.refreshAutoplayLookahead();
       };
 
       onProgress?.('startup.player');
       // Subscribe to backend events
-      api.playback.onArrangement?.(state => {
+      this.registerListener(api.playback.onArrangement?.(state => {
         this.arrangement = state;
         this.instrumentVisualListeners.forEach(listener => listener());
-      });
-      api.playback.onTimeUpdate((position) => {
+      }));
+      this.registerListener(api.playback.onTimeUpdate((position) => {
         if (this._transitioningPlayRequest === this.playRequestRevision) return;
         if (!this.positionGate.accepts(position) || this.isScrubbing) return;
         // Ignore stale engine updates if the active song does not match what the engine has loaded
         if (isTauri && this._currentLoadedPath !== this.activeSong?.filePath) return;
         this.currentTimeSeconds = position.timeMs / 1000;
-      });
+      }));
 
       if (api.playback.onTrackNoteEvent) {
-        api.playback.onTrackNoteEvent((trackNotes) => {
+        this.registerListener(api.playback.onTrackNoteEvent((trackNotes) => {
           if (!trackNotes || trackNotes.length === 0) {
             this.activeNotes = [];
           } else {
             this.activeNotes = trackNotes.map(n => ({ pitch: n.pitch, trackId: n.trackIndex }));
           }
           this.instrumentVisualListeners.forEach(listener => listener());
-        });
+        }));
       }
 
-      api.playback.onPedalState((state) => {
+      this.registerListener(api.playback.onPedalState((state) => {
         this.pedals.sustain = state.sustain;
         this.pedals.sostenuto = state.sostenuto;
         this.pedals.unaCorda = state.unaCorda;
-      });
+      }));
 
-      api.playback.onNoteEvent((activePitches) => {
+      this.registerListener(api.playback.onNoteEvent((activePitches) => {
         if (!api.playback.onTrackNoteEvent) {
           if (!activePitches || activePitches.length === 0) {
             this.activeNotes = [];
@@ -400,57 +402,68 @@ class PlaybackStore {
           }
           this.instrumentVisualListeners.forEach(listener => listener());
         }
-      });
+      }));
 
-      api.playback.onStateChanged((status) => {
+      this.registerListener(api.playback.onStateChanged((status) => {
         if (status === 'Stopped' && this._transitioningPlayRequest === this.playRequestRevision) return;
         this.status = status;
-      });
+      }));
 
       if (typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)) {
-        import('@tauri-apps/api/event').then(({ listen }) => {
-          listen<RawLoadedMidiFile>('playback:song_loaded', (event) => {
-            if (event.payload) {
-              const loadedSong = loadedMidiToMidiFile(event.payload);
-              if (this.activeSong && (this.activeSong.id === loadedSong.id || this.activeSong.filePath === loadedSong.filePath)) {
+        import('@tauri-apps/api/event').then(async ({ listen }) => {
+          const unsubs = await Promise.all([
+            listen<RawLoadedMidiFile>('playback:song_loaded', (event) => {
+              if (event.payload) {
+                const loadedSong = loadedMidiToMidiFile(event.payload);
                 if (this._currentLoadedPath !== loadedSong.filePath) {
                   this._currentLoadedPath = loadedSong.filePath;
                   this._engineSettingsSynced = false;
                   this._enginePositionSynced = false;
                 }
-                this.applySongNotes(loadedSong);
-                void this.syncTrackSettings().catch(console.error);
+                if (this.activeSong && (this.activeSong.id === loadedSong.id || this.activeSong.filePath === loadedSong.filePath)) {
+                  this.applySongNotes(loadedSong);
+                  void this.syncTrackSettings().catch(console.error);
+                }
               }
+            }),
+            listen('playback:finished', () => {
+              if (this._songFinishTimer) clearTimeout(this._songFinishTimer);
+              this._songFinishTimer = setTimeout(() => {
+                this.handleSongFinished().catch(console.error);
+              }, 800);
+            }),
+            listen('playback:next', () => {
+              this.nextTrack(true).catch(console.error);
+            }),
+            listen('playback:prev', () => {
+              this.prevTrack().catch(console.error);
+            }),
+            listen('playback:toggle_play', () => {
+              this.togglePlay().catch(console.error);
+            }),
+            listen('playback:speed_up', () => {
+              this.increaseSpeed().catch(console.error);
+            }),
+            listen('playback:speed_down', () => {
+              this.decreaseSpeed().catch(console.error);
+            }),
+            listen('playback:panic', () => {
+              this.stop().catch(console.error);
+            }),
+            listen('queue:updated', () => {
+              this.loadQueueFromDb().catch(console.error);
+            }),
+          ]);
+          if (this.listenerGeneration !== gen) {
+            for (const unsub of unsubs) {
+              try { unsub(); } catch { /* ignore */ }
             }
-          });
-          listen('playback:finished', () => {
-            if (this._songFinishTimer) clearTimeout(this._songFinishTimer);
-            this._songFinishTimer = setTimeout(() => {
-              this.handleSongFinished().catch(console.error);
-            }, 800);
-          });
-          listen('playback:next', () => {
-            this.nextTrack(true).catch(console.error);
-          });
-          listen('playback:prev', () => {
-            this.prevTrack().catch(console.error);
-          });
-          listen('playback:toggle_play', () => {
-            this.togglePlay().catch(console.error);
-          });
-          listen('playback:speed_up', () => {
-            this.increaseSpeed().catch(console.error);
-          });
-          listen('playback:speed_down', () => {
-            this.decreaseSpeed().catch(console.error);
-          });
-          listen('playback:panic', () => {
-            this.stop().catch(console.error);
-          });
-          listen('queue:updated', () => {
-            this.loadQueueFromDb().catch(console.error);
-          });
-        });
+          } else {
+            for (const unsub of unsubs) {
+              this.registerListener(unsub);
+            }
+          }
+        }).catch(console.error);
       }
 
       onProgress?.('startup.queue');
@@ -469,9 +482,9 @@ class PlaybackStore {
       if (!await gameStore.hasPlaybackMapping()) this.notifyMissingLayout();
 
       // Subscribe to process monitor updates for mid-playback focus loss or process exit
-      gameStore.onGameStatusChange((activeGame) => {
+      this.registerListener(gameStore.onGameStatusChange((activeGame) => {
         if (activeGame) this.handleGameStatusUpdate(activeGame);
-      });
+      }));
     } catch (e) {
       console.warn('PlaybackState initialize fallback:', e);
     }
@@ -1054,6 +1067,26 @@ class PlaybackStore {
   private soundFontWrites: Promise<unknown> = Promise.resolve();
   private missingStockSoundFonts = '';
   private removeSoundFontListener: (() => void) | undefined;
+  private playbackListeners: Array<() => void> = [];
+  private listenerGeneration = 0;
+
+  private registerListener(unsub: unknown) {
+    if (typeof unsub === 'function') {
+      this.playbackListeners.push(unsub as () => void);
+    }
+  }
+
+  disposeListeners() {
+    this.listenerGeneration++;
+    this.cancelSongFinish();
+    for (const unsub of this.playbackListeners.splice(0)) {
+      try {
+        unsub();
+      } catch {
+        // Ignore errors during listener teardown.
+      }
+    }
+  }
 
   stopSoundFontMonitoring() {
     this.removeSoundFontListener?.();
@@ -1160,7 +1193,7 @@ class PlaybackStore {
   }
 
   get isAutoplayDisabledByLoop(): boolean {
-    return this.loopMode === 'all';
+    return this.loopMode !== 'off';
   }
 
   get isAutoplayActive(): boolean {
@@ -1173,11 +1206,11 @@ class PlaybackStore {
       const apIdx = this.activeAutoplayIndex;
       if (apIdx !== -1 && apIdx < this.autoplayQueue.length - 1) return true;
       if (this.queueResumeIndex !== null && this.queueResumeIndex < this.playbackQueue.length) return true;
-      if (this.loopMode !== 'off' && (this.playbackQueue.length > 0 || this.autoplayQueue.length > 0)) return true;
+      if (this.loopMode === 'all' && (this.playbackQueue.length > 0 || this.autoplayQueue.length > 0)) return true;
       return false;
     }
     if (this.playbackQueue.length === 0) return false;
-    if (this.playbackQueue.length === 1 && this.loopMode === 'off') return false;
+    if (this.playbackQueue.length === 1 && this.loopMode !== 'all') return false;
     return true;
   }
 
@@ -2028,9 +2061,10 @@ class PlaybackStore {
       this.autoplayQueue = this.autoplayQueue.filter(item => item.played);
     } else if (this.loopMode === 'all') {
       this.loopMode = 'single';
-      if (this.isAutoplayActive) this.ensureAutoplayLookahead();
+      this.autoplayQueue = this.autoplayQueue.filter(item => item.played);
     } else {
       this.loopMode = 'off';
+      if (this.isAutoplayActive) this.ensureAutoplayLookahead();
     }
   }
 
@@ -2391,4 +2425,11 @@ export const playbackStore = new PlaybackStore();
 
 if (typeof window !== 'undefined') {
   (window as any).playbackStore = playbackStore;
+}
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    playbackStore.disposeListeners();
+    playbackStore.stopSoundFontMonitoring();
+  });
 }
