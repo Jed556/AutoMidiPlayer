@@ -4,6 +4,7 @@
   import { logger } from './lib/infrastructure/logger';
   import { startRuntime } from './lib/backend/startupGate';
   import { startupProgress, nativeStartupProgress } from './lib/backend/startupProgress';
+  import { discoveryPreviewStore } from './lib/state/discoveryPreviewStore.svelte';
   import { libraryStore } from './lib/state/libraryStore.svelte';
   import { midiInputStore } from './lib/state/midiInputStore.svelte';
   import { playbackStore } from './lib/state/playbackStore.svelte';
@@ -37,7 +38,6 @@
 
   // Load only the current view; Studio and other tools load when opened.
   import { loadView } from './lib/views/viewLoader';
-  import FeatureUnderConstruction from './lib/components/Common/FeatureUnderConstruction.svelte';
 
   let startupStatus = $state('startup.settings');
   let startupReady = $state(false);
@@ -59,7 +59,7 @@
     });
     await midiInputStore.init();
     startupStatus = 'startup.view';
-    if (currentTab !== 'discover') await loadView(currentTab);
+    await loadView(currentTab);
     if (updateStore.isCheckingUpdate) startupStatus = 'startup.updates';
     await updateCheck;
     await api.updates.complete().catch(error => console.warn('Could not clear update resume state:', error));
@@ -117,6 +117,7 @@
       settingsStore.suspendHotkeys();
       updateStore.configureTimer({ ...settingsStore.settings, autoCheckUpdates: false });
       await scheduledPlaybackStore.cancelAndWait();
+      discoveryPreviewStore.stop();
       await playbackStore.stop();
       await playbackStore.flushPersistence().catch(error => console.warn('Unable to flush data before clearing:', error));
       await api.settings.clearAppData();
@@ -368,16 +369,10 @@
     const tab = currentTab;
     let cancelled = false;
 
-    if (tab === 'discover') {
-      renderedView = { tab };
-    } else {
-      // Keep the current content until the import and its styles are ready.
-      // Mount the destination with its entrance transition, never an empty shell.
-      void loadView(tab).then(
-        view => { if (!cancelled) renderedView = { tab, view }; },
-        error => { if (!cancelled) renderedView = { tab, error: String(error) }; },
-      );
-    }
+    void loadView(tab).then(
+      view => { if (!cancelled) renderedView = { tab, view }; },
+      error => { if (!cancelled) renderedView = { tab, error: String(error) }; },
+    );
 
     // A slower import must not replace a more recently requested destination.
     return () => { cancelled = true; };
@@ -586,16 +581,11 @@
     <GameSelectorPopup />
 
     <!-- Active View Area with Centralized Entrance Transition -->
-    <main class="view-viewport" class:is-studio={renderedView?.tab === 'studio'}>
+    <main class="view-viewport" class:split-view={renderedView?.tab === 'studio' || renderedView?.tab === 'discover'}>
       {#if renderedView}
         {#key renderedView.tab}
           <div class="view-container" in:viewEntrance>
-            {#if renderedView.tab === 'discover'}
-              <FeatureUnderConstruction
-                featureName={t('nav.discover')}
-                description={t('discover.constructionDescription')}
-              />
-            {:else if renderedView.view}
+            {#if renderedView.view}
               {@const View = renderedView.view.default}
               <View />
             {:else if renderedView.error}
@@ -746,7 +736,7 @@
     background: var(--surface-color, #121212);
   }
 
-  .view-viewport.is-studio {
+  .view-viewport.split-view {
     background: transparent;
     border-radius: 0;
   }

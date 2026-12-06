@@ -7,6 +7,7 @@
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
   import SongListTable from '../components/Common/SongListTable.svelte';
   import SearchBox from '../components/Common/SearchBox.svelte';
+  import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
 
   let filterText = $state('');
   let selectedSongId = $state<string | null>(null);
@@ -186,7 +187,13 @@
       if (isFiltered) return;
       playbackStore.reorderQueue(newOrder);
     }}
-  />
+  >
+    {#snippet emptyContent()}
+      {@const filteredOut = isFiltered && (playbackStore.queue.length > 0 || playbackStore.autoplayQueue.length > 0)}
+      <ViewEmptyState icon="MusicNote2" title={t(filteredOut ? 'discover.noResults' : 'queue.emptyTitle')}
+        description={t(filteredOut ? 'queue.filterHint' : 'queue.emptyHint')} />
+    {/snippet}
+  </SongListTable>
 </div>
 
 <style>

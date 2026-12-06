@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, onDestroy, untrack } from 'svelte';
-  import { cubicInOut } from 'svelte/easing';
   import { playbackStore } from '../state/playbackStore.svelte';
   import { ALL_SONGS_PLAYLIST_ID, isBuiltInPlaylist, libraryStore } from '../state/libraryStore.svelte';
   import { uiStore } from '../state/uiStore.svelte';
@@ -13,7 +12,7 @@
   import { t } from '../i18n';
   import type { MidiFile } from '$shared/types/midi';
   import { replaceVisibleSongOrder, sortLibrarySongs } from '../utils/libraryOrdering';
-  import { scaleFade } from '../utils/transitions';
+  import SortMenu from '../components/Common/SortMenu.svelte';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
   import ExpandableSearchBox from '../components/Common/ExpandableSearchBox.svelte';
   import PlayPauseIcon from '../components/Icons/PlayPauseIcon.svelte';
@@ -58,10 +57,6 @@
     { value: 'duration', label: t('songs.sortDuration') },
     { value: 'dateAdded', label: t('songs.sortDateAdded') }
   ] as const);
-
-  let currentSortLabel = $derived(
-    sortOptions.find(o => o.value === uiStore.songsSortMode)?.label ?? t('songs.sortTitle')
-  );
 
   let currentPlaylist = $derived(
     libraryStore.playlists.find(p => p.id === libraryStore.selectedPlaylistId) || libraryStore.playlists[0]
@@ -334,7 +329,6 @@
   }
 </script>
 
-<svelte:window onclick={() => { sortMenuOpen = false; }} />
 
 <CustomScrollViewer
   overlayScrollbar={true}
@@ -488,56 +482,11 @@
 
       <ExpandableSearchBox bind:value={searchQuery} placeholder={t('songs.searchPlaceholder')} />
 
-      <!-- Filter / Sort ghost button -->
-      <div class="filter-wrap">
-        <button
-          class="ghost-filter-btn theme-ghost-button"
-          class:is-active={sortMenuOpen}
-          onclick={(e) => { e.stopPropagation(); sortMenuOpen = !sortMenuOpen; }}
-          title={t('songs.sort')}
-        >
-          <span class="filter-label">{currentSortLabel}</span>
-          <FluentIcon name="List" size={12} />
-        </button>
-
-        {#if sortMenuOpen}
-          <div
-            class="sort-menu"
-            role="menu"
-            transition:scaleFade={{ start: 0.94, easing: cubicInOut }}
-            onintrostart={() => { sortMenuExiting = false; }}
-            onoutrostart={() => { sortMenuExiting = true; }}
-            onoutroend={() => { sortMenuExiting = false; }}
-          >
-            <div class="sort-menu-header">{t('songs.sort')}</div>
-            {#each sortOptions as opt}
-              <button
-                class="sort-menu-option"
-                class:selected={uiStore.songsSortMode === opt.value}
-                onclick={() => { uiStore.songsSortMode = opt.value; sortMenuOpen = false; }}
-              >
-                <span>{opt.label}</span>
-                {#if uiStore.songsSortMode === opt.value}
-                  <FluentIcon name="Checkmark" size={14} class="check-icon" />
-                {/if}
-              </button>
-            {/each}
-            {#if uiStore.songsSortMode !== 'custom'}
-              <div class="sort-menu-divider" role="separator"></div>
-              <button class="sort-menu-option" class:selected={uiStore.songsSortDirection === 'asc'}
-                onclick={() => { uiStore.songsSortDirection = 'asc'; sortMenuOpen = false; }}>
-                <span>{t('songs.sortAscending')}</span>
-                {#if uiStore.songsSortDirection === 'asc'}<FluentIcon name="Checkmark" size={14} class="check-icon" />{/if}
-              </button>
-              <button class="sort-menu-option" class:selected={uiStore.songsSortDirection === 'desc'}
-                onclick={() => { uiStore.songsSortDirection = 'desc'; sortMenuOpen = false; }}>
-                <span>{t('songs.sortDescending')}</span>
-                {#if uiStore.songsSortDirection === 'desc'}<FluentIcon name="Checkmark" size={14} class="check-icon" />{/if}
-              </button>
-            {/if}
-          </div>
-        {/if}
-      </div>
+      <SortMenu options={sortOptions} value={uiStore.songsSortMode} title={t('songs.sort')}
+        bind:open={sortMenuOpen} bind:exiting={sortMenuExiting}
+        direction={uiStore.songsSortMode === 'custom' ? undefined : uiStore.songsSortDirection}
+        onselect={(value) => uiStore.songsSortMode = value}
+        ondirection={(value) => uiStore.songsSortDirection = value} />
     </div>
   </div>
 
@@ -1021,89 +970,4 @@
     padding: 0;
   }
 
-  /* Ghost Filter / Sort button */
-  .filter-wrap {
-    position: relative;
-  }
-
-  .ghost-filter-btn {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 32px;
-    padding: 0 8px;
-    border-radius: 4px;
-    font-size: 12.5px;
-    font-weight: 500;
-    font-family: inherit;
-    user-select: none;
-  }
-
-  .filter-label {
-    white-space: nowrap;
-  }
-
-  /* Sort dropdown flyout menu */
-  .sort-menu {
-    position: absolute;
-    transform-origin: top right;
-    top: calc(100% + 4px);
-    right: 0;
-    background: var(--bg-dialog, var(--card-bg, #27272A));
-    border: none;
-    border-radius: var(--radius-md, 8px);
-    box-shadow: var(--popup-shadow);
-    z-index: 2147483646;
-    min-width: 170px;
-    padding: 6px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .sort-menu-header {
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    color: var(--text-tertiary);
-    padding: 6px 10px 4px 10px;
-    letter-spacing: 0.05em;
-  }
-
-  .sort-menu-divider {
-    height: 1px;
-    margin: 4px 10px;
-    background: var(--divider-color);
-  }
-
-  .sort-menu-option {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 10px;
-    border-radius: 4px;
-    background: transparent;
-    border: none;
-    color: var(--text-primary);
-    font-size: 12.5px;
-    cursor: pointer;
-    text-align: left;
-    width: 100%;
-    font-family: inherit;
-    transition: background 0.12s ease, color 0.12s ease;
-  }
-
-  .sort-menu-option:hover {
-    background: var(--card-highlight, #3F3F3F);
-    color: var(--text-primary);
-  }
-
-  .sort-menu-option.selected {
-    color: var(--accent-color, #1db954);
-    font-weight: 600;
-  }
-
-  .sort-menu-option :global(.check-icon) {
-    color: var(--accent-color, #1db954);
-  }
 </style>

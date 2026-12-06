@@ -111,6 +111,8 @@
     }
   ],
   "midiFolder": "",
+  "downloadToMidiFolder": true,
+  "midiSources": [],
   "autoScanMidiFolder": true,
   "gameLocations": {},
   "defaultBaseKeyOffset": 0,

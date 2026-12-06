@@ -12,8 +12,8 @@ use crate::diagnostics::{ServiceState, ServiceStatus};
 use super::ownership::AudioOwnership;
 use super::font_loader::{FontLoader, FontInput, PreparedSoundFont};
 
-const SAMPLE_RATE: u32 = 44100;
-const BLOCK_SIZE: usize = 256;
+pub(super) const SAMPLE_RATE: u32 = 44100;
+pub(super) const BLOCK_SIZE: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynthMode {
@@ -742,6 +742,7 @@ impl AudioDevice {
     pub fn new(initial_soundfont: Option<Arc<SoundFont>>) -> Result<Self, AudioError> {
         let (cmd_tx, cmd_rx) = unbounded::<AudioCommand>();
         let engine = Arc::new(Mutex::new(SynthEngine::new(initial_soundfont, cmd_rx)));
+        let preview_engine = Arc::downgrade(&engine);
         let (control_tx, control_rx) = unbounded::<OutputControl>();
         let (init_tx, init_rx) = bounded::<Result<(), AudioError>>(1);
 
@@ -778,7 +779,7 @@ impl AudioDevice {
 
         match init_rx.recv() {
             Ok(Ok(())) => Ok(Self {
-                synth: AudioSynth { loader: Arc::new(FontLoader::new(cmd_tx.clone(), SAMPLE_RATE)), cmd_tx, source: 0, ownership: Arc::default(), output_status },
+                synth: AudioSynth { loader: Arc::new(FontLoader::new(cmd_tx.clone(), SAMPLE_RATE)), cmd_tx, source: 0, ownership: Arc::default(), output_status, preview_engine },
                 control_tx,
                 supervisor: Some(supervisor),
             }),
@@ -810,6 +811,7 @@ impl Drop for AudioDevice {
 /// Send + Sync handle to send audio events from any playback thread without locking.
 #[derive(Clone)]
 pub struct AudioSynth {
+    preview_engine: std::sync::Weak<Mutex<SynthEngine>>,
     loader: Arc<FontLoader>,
     cmd_tx: Sender<AudioCommand>,
     source: u8,
@@ -818,6 +820,22 @@ pub struct AudioSynth {
 }
 
 impl AudioSynth {
+    pub fn open_midi_preview(&self, bytes: &[u8]) -> Result<super::MidiPreview, String> {
+        let engine = self.preview_engine.upgrade().ok_or("Audio output stopped")?;
+        let (fonts, normalize) = {
+            let engine = lock_engine(&engine);
+            let stack = engine.synth.as_ref().ok_or("No SoundFonts selected")?;
+            (stack.fonts.clone(), engine.normalizer.enabled)
+        };
+        super::MidiPreview::new(bytes, fonts, normalize)
+    }
+
+    pub fn preview_levels(&self) -> Result<(f32, bool), String> {
+        let engine = self.preview_engine.upgrade().ok_or("Audio output stopped")?;
+        let engine = lock_engine(&engine);
+        Ok((engine.master_volume, engine.normalizer.enabled))
+    }
+
     /// Observed output-stream state; this never opens or restarts a device.
     pub fn output_status(&self) -> ServiceStatus { self.output_status.lock().unwrap_or_else(|e| e.into_inner()).clone() }
 

@@ -4,7 +4,7 @@ import type { GameStatus, GameConfigState, ConfigIssue, KeyboardLayoutConfig, De
 import type { MidiFile } from '$shared/types/midi.js';
 import type { SystemSnapshot } from '$shared/types/system.js';
 import type { MidiInputState } from '$shared/types/midiInput.js';
-import type { OnlineMidiItem } from '$shared/types/onlineMidi.js';
+import { discoveryPage, discoveryItem } from '$shared/types/onlineMidi.js';
 import type { PlaybackStatus } from '$shared/types/playback.js';
 import type { AppSettings, PedalBindings } from '$shared/types/settings.js';
 import type { UpdateProgress, PreparedUpdate } from '$shared/types/update.js';
@@ -57,6 +57,7 @@ function serializeSongSettings(song: MidiFile) {
 /** The renderer's sole, native Tauri backend boundary. */
 export function createAppApi(): AppWindowApi {
   let songSettingsContext: SongSettingsContext | null = null;
+  let convertFileSrcFn: ((filePath: string) => string) | null = null;
   const updateCommand = async (command: string, onProgress: (progress: UpdateProgress) => void) => {
     const { Channel } = await import('@tauri-apps/api/core');
     const channel = new Channel<UpdateProgress>();
@@ -75,8 +76,25 @@ export function createAppApi(): AppWindowApi {
     return enqueueSettingsWrite(() =>
       invokeTauri<boolean>('Settings', 'update_app_settings', { settings: snapshot }));
   };
+  const getConvertFileSrc = async (): Promise<((filePath: string) => string) | undefined> => {
+    if (!isTauriEnvironment) return undefined;
+    if (!convertFileSrcFn) {
+      ({ convertFileSrc: convertFileSrcFn } = await import('@tauri-apps/api/core'));
+    }
+    return convertFileSrcFn ?? undefined;
+  };
+  const mapSongs = async (records: RawSongRecord[]) => {
+    const convertFileSrc = records.some((record) => record.imagePath)
+      ? await getConvertFileSrc()
+      : undefined;
+    return records.map((record) => songRecordToMidiFile(record, convertFileSrc));
+  };
+  const mapSong = async (record: RawSongRecord) => {
+    const convertFileSrc = record.imagePath ? await getConvertFileSrc() : undefined;
+    return songRecordToMidiFile(record, convertFileSrc);
+  };
   const getSongs = () => invokeTauri<RawSongRecord[]>('Songs', 'get_library_songs', { context: songSettingsContext })
-    .then((songs) => songs.map(songRecordToMidiFile));
+    .then(mapSongs);
   const getConfigs = async (reload: boolean | 'reset' = false): Promise<GameConfigState> => {
     const { convertFileSrc } = await import('@tauri-apps/api/core');
     const [snapshot, settings] = await Promise.all([
@@ -217,7 +235,7 @@ export function createAppApi(): AppWindowApi {
         await invokeTauri<RawLoadedMidiFile>('Songs', 'read_midi_file', { path })),
       getSongById: async (id) => {
         const record = await invokeTauri<RawSongRecord | null>('Songs', 'get_song_settings', { id, context: songSettingsContext });
-        return record ? songRecordToMidiFile(record) : null;
+        return record ? mapSong(record) : null;
       },
       saveSong: (song, scope) => invokeTauri<boolean>('Songs', 'save_song_settings', {
         id: song.id,
@@ -253,7 +271,7 @@ export function createAppApi(): AppWindowApi {
           selectedPaths = Array.isArray(selection) ? selection : [selection];
         }
         const records = await invokeTauri<RawSongRecord[]>('Songs', 'import_midi_files', { paths: selectedPaths });
-        return records.map(songRecordToMidiFile);
+        return mapSongs(records);
       },
       scanFolder: async (folderPath) => {
         if (!folderPath?.trim()) {
@@ -281,12 +299,12 @@ export function createAppApi(): AppWindowApi {
         'Playlists',
         'get_playlist_songs',
         { playlistId, context: songSettingsContext },
-      ).then((songs) => songs.map(songRecordToMidiFile)),
+      ).then(mapSongs),
     },
 
     queue: {
       getQueue: () => invokeTauri<RawSongRecord[]>('Queue', 'get_queue_songs', { context: songSettingsContext })
-        .then((songs) => songs.map(songRecordToMidiFile)),
+        .then(mapSongs),
       addToQueue: (songIds) => invokeTauri<boolean>('Queue', 'add_to_queue', { songIds }),
       removeFromQueue: (songIds) => invokeTauri<boolean>('Queue', 'remove_from_queue', { songIds }),
       clearQueue: () => invokeTauri<boolean>('Queue', 'clear_queue', undefined),
@@ -340,7 +358,12 @@ export function createAppApi(): AppWindowApi {
         await settingsWrites;
         return invokeTauri<StorageUsage>('Storage', 'get_storage_usage', undefined);
       },
-      clearDiscoverCache: () => invokeTauri<number>('Storage', 'clear_discover_cache', undefined),
+      clearWebViewCache: () => invokeTauri<void>('Storage', 'clear_webview_cache', undefined),
+      clearDiscoverCache: async () => {
+        const bytes = await invokeTauri<number>('Storage', 'clear_discover_cache', undefined);
+        if (typeof window !== 'undefined') window.dispatchEvent(new Event('amp:discover-cache-cleared'));
+        return bytes;
+      },
       getDataDirectory: () => invokeTauri<string>('Settings', 'get_data_directory', undefined),
       getLegacyDataStatus: () => invokeTauri<LegacyDataStatus>('Settings', 'check_legacy_data', undefined),
       migrateLegacyData: (importData, removeLegacy) => invokeTauri<LegacyMigrationResult>('Settings', 'migrate_legacy_data', { importData, removeLegacy }),
@@ -388,9 +411,43 @@ export function createAppApi(): AppWindowApi {
     },
 
     onlineMidi: {
-      search: (_query, _provider, _category, _sort, page) =>
-        Promise.resolve({ items: [], total: 0, page: page ?? 1 } as { items: OnlineMidiItem[]; total: number; page: number }),
-      downloadSong: () => Promise.reject(new Error('Online MIDI downloads are not configured yet.')),
+      downloads: () => invokeTauri('Discovery', 'discovery_downloads', undefined),
+      directory: () => invokeTauri('Discovery', 'discovery_directory', undefined),
+      resolveSource: manifestUrl => invokeTauri('Discovery', 'discovery_resolve_source', { manifestUrl }),
+      checkConnection: manifestUrl => invokeTauri('Discovery', 'discovery_check_connection', { manifestUrl }),
+      sources: async () => {
+        await settingsWrites;
+        return invokeTauri('Discovery', 'discovery_sources', undefined);
+      },
+      page: async (sourceId, query, cursor, filterField) => {
+        const payload = filterField
+          ? { sourceId, query, cursor, filterField }
+          : { sourceId, query, cursor };
+        const { data, stale } = await invokeTauri<{ data: unknown; stale: boolean }>('Discovery', 'discovery_catalog', payload);
+        return { ...discoveryPage(data), stale };
+      },
+      details: async (sourceId, id) => discoveryItem((await invokeTauri<{ data: unknown }>('Discovery', 'discovery_catalog', { sourceId, query: '', itemId: id })).data),
+      image: async (sourceId, url) => {
+        const path = await invokeTauri<string>('Discovery', 'discovery_image', { sourceId, url });
+        if (!convertFileSrcFn) {
+          ({ convertFileSrc: convertFileSrcFn } = await import('@tauri-apps/api/core'));
+        }
+        return convertFileSrcFn(path);
+      },
+      openPreview: (sourceId, id) => invokeTauri('Discovery', 'discovery_preview', { sourceId, id }),
+      readPreview: session => invokeTauri('Discovery', 'discovery_preview_read', { session }),
+      seekPreview: (session, position) => invokeTauri('Discovery', 'discovery_preview_seek', { session, position }),
+      closePreview: session => invokeTauri('Discovery', 'discovery_preview_close', { session }),
+      download: async (sourceId, item, choice) => {
+        await settingsWrites;
+        return invokeTauri('Discovery', 'discovery_media', {
+          sourceId,
+          id: item.id,
+          title: item.title,
+          artwork: item.artwork ?? null,
+          choice,
+        });
+      },
     },
 
     logging: {

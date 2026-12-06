@@ -107,10 +107,11 @@
       const rect = dropdownRef.getBoundingClientRect();
       const height = node.offsetHeight;
       const width = Math.max(rect.width, node.offsetWidth);
+      const preferredLeft = (align === 'right' || alignRight) ? rect.right - width : rect.left;
       Object.assign(node.style, {
         position: 'fixed', bottom: 'auto', right: 'auto',
         minWidth: `${rect.width}px`,
-        left: `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`,
+        left: `${Math.max(8, Math.min(preferredLeft, window.innerWidth - width - 8))}px`,
         top: `${Math.max(8, Math.min(openUpward ? rect.top - height - 4 : rect.bottom + 4, window.innerHeight - height - 8))}px`,
       });
     }

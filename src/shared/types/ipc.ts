@@ -3,7 +3,7 @@ import type { PlaybackStatus } from './playback.js';
 import type { MediaControlAction, MediaControlsSnapshot } from './mediaControls.js';
 import type { GameInfo, GameStatus, GameConfigState, GuitarTimbre, GuitarTimbreMode, KeyboardLayoutConfig, DefaultConfigUpdates, DefaultConfigChoice } from './games.js';
 import type { AppSettings, HotkeyBinding, DesktopHotkeyBinding, PedalBindings } from './settings.js';
-import type { OnlineMidiItem } from './onlineMidi.js';
+import type { DiscoveryFilterField, DiscoveryPage, DiscoverySource, MidiSourceInstallation, OnlineMidiItem } from './onlineMidi.js';
 
 /** Native Tauri backend API exposed to the renderer. */
 export interface WindowControlApi {
@@ -147,7 +147,7 @@ export interface SongsApi {
   readMidiFile: (path: string) => Promise<MidiFile>;
   saveSong: (song: MidiFile, scope: SongSettingsContext & { kind: 'instrument' }) => Promise<boolean>;
   saveSongSettings: (id: string, settings: { key: number; baseKey?: number | null; transpose: number; bpm?: number | null; mergeNotes?: boolean; mergeMilliseconds?: number; disabledTracks?: string | null; keyChanges?: string | null; speed?: number; holdNotes?: boolean; tapThresholdMs?: number; chordDetectionMilliseconds?: number; enableKeyChangeMarkers?: boolean }, scope: SongSettingsContext & { kind: 'instrument' }) => Promise<boolean>;
-  saveSongMetadata: (id: string, metadata: { title?: string; artist?: string; album?: string; albumId?: string; bpm?: number }) => Promise<boolean>;
+  saveSongMetadata: (id: string, metadata: { title?: string; artist?: string; album?: string; albumId?: string; bpm?: number; imagePath?: string }) => Promise<boolean>;
   saveSongDetails: (id: string, details: SongDetailsUpdate, scope: SongSettingsScope) => Promise<boolean>;
   analyzeSongFile: (path: string) => Promise<SongFileAnalysis>;
   revealSongFile: (path: string) => Promise<boolean>;
@@ -257,6 +257,7 @@ export interface LegacyMigrationResult {
 
 export interface SettingsApi {
   getStorageUsage: () => Promise<StorageUsage>;
+  clearWebViewCache: () => Promise<void>;
   clearDiscoverCache: () => Promise<number>;
   getDataDirectory: () => Promise<string>;
   getLegacyDataStatus: () => Promise<LegacyDataStatus>;
@@ -279,12 +280,20 @@ export interface SettingsApi {
 }
 
 export interface OnlineMidiApi {
-  search: (query: string, provider: string, category?: string, sort?: string, page?: number) => Promise<{
-    items: OnlineMidiItem[];
-    total: number;
-    page: number;
-  }>;
-  downloadSong: (item: OnlineMidiItem) => Promise<MidiFile>;
+  directory(): Promise<DiscoverySource[]>;
+  resolveSource(manifestUrl: string): Promise<MidiSourceInstallation>;
+  checkConnection(manifestUrl: string): Promise<void>;
+  downloads(): Promise<[sourceId: string, itemId: string, path: string][]>;
+  sources(): Promise<DiscoverySource[]>;
+  page(sourceId: string, query: string, cursor: string | null, filterField?: DiscoveryFilterField): Promise<DiscoveryPage>;
+  details(sourceId: string, id: string): Promise<OnlineMidiItem>;
+  image(sourceId: string, url: string): Promise<string>;
+  openPreview(sourceId: string, id: string): Promise<{ session: number; sampleRate: number; duration: number }>;
+  readPreview(session: number): Promise<ArrayBuffer>;
+  seekPreview(session: number, position: number): Promise<void>;
+  closePreview(session: number): Promise<void>;
+  download(sourceId: string, item: OnlineMidiItem, choice?: {path: string; action: 'overwrite' | 'keepBoth'}):
+    Promise<{status: 'saved'; path: string; artworkPath?: string} | {status: 'conflict'; path: string; replaceable: boolean}>;
 }
 
 export interface LoggingApi {

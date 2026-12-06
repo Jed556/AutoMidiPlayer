@@ -7,7 +7,7 @@ const INTERNAL_GAIN: f32 = 1.0;
 /// One synth per bank; each note starts in exactly one bank. Controllers and
 /// releases reach every synth so fallback voices retain normal MIDI semantics.
 pub(super) struct FontStack {
-    fonts: Vec<Arc<SoundFont>>,
+    pub(super) fonts: Vec<Arc<SoundFont>>,
     synths: Vec<Synthesizer>,
     banks: [i32; 16],
     programs: [i32; 16],

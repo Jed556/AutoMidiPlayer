@@ -67,8 +67,7 @@ fn files(root: &Path) -> Result<Vec<StoredFile>, String> {
 }
 
 fn is_webview_cache(path: &Path, root: &Path) -> bool {
-    let ebwebview = root.join("EBWebView");
-    path.starts_with(&ebwebview)
+    path.starts_with(root.join("EBWebView/Default/Cache"))
 }
 
 fn delete_legacy_ebwebview_backups(root: &Path) {
@@ -89,7 +88,7 @@ fn delete_legacy_ebwebview_backups(root: &Path) {
 }
 
 fn measure(root: &Path) -> Result<StorageUsage, String> {
-    let online = root.join("OnlineMidi");
+    let online = root.join("MIDIs");
     let discover = root.join("cache").join("discover");
     let mut usage = StorageUsage {
         app_data_bytes: 0,
@@ -190,7 +189,7 @@ fn clean_with(
     let before: u64 = cached.iter().map(|file| file.bytes).sum();
     let candidates = cleanup_candidates(cached, force || due, max_bytes);
     // Paths come only from a non-following walk of the fixed Discover cache root.
-    // Keep saved OnlineMidi files, database, configurations, logs and updater data intact.
+    // Keep saved MIDIs files, database, configurations, logs and updater data intact.
     if !candidates.is_empty() {
         recycle(&candidates)?;
     }
@@ -226,7 +225,7 @@ pub fn clear_cache() -> Result<u64, String> {
 }
 
 /// Only these application-owned payloads are cleared. Preserve live WebView
-/// files, logs, installed SoundFonts, updater files, and legacy archives.
+/// files, saved MIDI downloads, logs, installed SoundFonts, updater files, and legacy archives.
 pub fn clear_data_files() -> Result<(), String> {
     let _lock = STORAGE_LOCK.lock().map_err(|e| e.to_string())?;
     clear_data_files_with(&amp_core::paths::app_data_dir(), |paths| {
@@ -235,7 +234,7 @@ pub fn clear_data_files() -> Result<(), String> {
 }
 
 fn clear_data_files_with(root: &Path, recycle: impl FnOnce(&[PathBuf]) -> Result<(), String>) -> Result<(), String> {
-    for path in [root.to_path_buf(), root.join("cache"), root.join("OnlineMidi"), root.join("cache/discover"),
+    for path in [root.to_path_buf(), root.join("cache"), root.join("cache/discover"),
         root.join("configuration-state.json"), root.join(".bundled-defaults.json"), root.join("ConfigBackups")] {
         match fs::symlink_metadata(&path) {
             Ok(meta) if is_link(&meta) => return Err(format!("Cannot clear linked app storage: {}", path.display())),
@@ -244,7 +243,7 @@ fn clear_data_files_with(root: &Path, recycle: impl FnOnce(&[PathBuf]) -> Result
             Err(error) => return Err(error.to_string()),
         }
     }
-    let paths = ["OnlineMidi", "cache/discover", "cache/.discover-last-clean", "configuration-state.json", ".bundled-defaults.json", "ConfigBackups"].map(|name| root.join(name));
+    let paths = ["cache/discover", "cache/.discover-last-clean", "configuration-state.json", ".bundled-defaults.json", "ConfigBackups"].map(|name| root.join(name));
     let paths: Vec<_> = paths.into_iter().filter(|path| path.exists()).collect();
     // Recycle only fixed application-owned paths, never targets from settings.
     if !paths.is_empty() { recycle(&paths)?; }
@@ -262,10 +261,10 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn clear_data_recycles_payloads_and_configuration_review_data() {
+    fn clear_data_preserves_saved_midi_and_recycles_cache_and_configuration_review_data() {
         let root = std::env::temp_dir().join(format!("amp-clear-{}-{}", std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-        for path in ["OnlineMidi/song.mid", "cache/discover/preview.mid", "cache/.discover-last-clean",
+        for path in ["MIDIs/song.mid", "MIDIs/second.mid", "cache/discover/preview.mid", "cache/.discover-last-clean",
             "configuration-state.json", ".bundled-defaults.json", "ConfigBackups/review/KeyboardLayouts/old.json",
             "cache/update/installer.exe", "SoundFonts/custom.sf2", "EBWebView/Default/data",
             "logs/app.log", "Legacy/old.db", "AutoMidiPlayer.db", "settings.json"] {
@@ -274,7 +273,7 @@ mod tests {
             fs::write(file, b"kept").unwrap();
         }
         clear_data_files_with(&root, |paths| {
-            assert_eq!(paths, [root.join("OnlineMidi"), root.join("cache/discover"), root.join("cache/.discover-last-clean"),
+            assert_eq!(paths, [root.join("cache/discover"), root.join("cache/.discover-last-clean"),
                 root.join("configuration-state.json"), root.join(".bundled-defaults.json"), root.join("ConfigBackups")]);
             for path in paths {
                 if path.is_dir() { fs::remove_dir_all(path).unwrap(); }
@@ -282,7 +281,8 @@ mod tests {
             }
             Ok(())
         }).unwrap();
-        assert!(!root.join("OnlineMidi").exists());
+        assert_eq!(fs::read(root.join("MIDIs/song.mid")).unwrap(), b"kept");
+        assert_eq!(fs::read(root.join("MIDIs/second.mid")).unwrap(), b"kept");
         assert!(!root.join("cache/discover").exists());
         assert!(!root.join("configuration-state.json").exists());
         assert!(!root.join(".bundled-defaults.json").exists());
@@ -305,15 +305,16 @@ mod tests {
                 .as_nanos()
         ));
         assert_eq!(measure(&root).unwrap().total_bytes, 0);
-        fs::create_dir_all(root.join("OnlineMidi")).unwrap();
+        fs::create_dir_all(root.join("MIDIs")).unwrap();
         fs::create_dir_all(root.join("cache/discover/MidiShow")).unwrap();
         fs::create_dir_all(root.join("cache/update")).unwrap();
-        fs::create_dir_all(root.join("EBWebView/Default")).unwrap();
+        fs::create_dir_all(root.join("EBWebView/Default/Cache")).unwrap();
         fs::write(root.join("AutoMidiPlayer.db"), [0; 11]).unwrap();
-        fs::write(root.join("OnlineMidi/saved.mid"), [0; 23]).unwrap();
+        fs::write(root.join("MIDIs/saved.mid"), [0; 23]).unwrap();
         fs::write(root.join("cache/discover/MidiShow/preview.mid"), [0; 37]).unwrap();
         fs::write(root.join("cache/update/installer.exe"), [0; 5]).unwrap();
-        fs::write(root.join("EBWebView/Default/data"), [0; 42]).unwrap();
+        fs::write(root.join("EBWebView/Default/Cache/data"), [0; 42]).unwrap();
+        fs::write(root.join("EBWebView/Default/Preferences"), [0; 3]).unwrap();
         let usage = measure(&root).unwrap();
         assert_eq!(
             (
@@ -323,7 +324,7 @@ mod tests {
                 usage.discover_cache_bytes,
                 usage.total_bytes
             ),
-            (16, 42, 23, 37, 118)
+            (19, 42, 23, 37, 121)
         );
         fs::remove_dir_all(root).unwrap();
     }
@@ -385,12 +386,12 @@ mod tests {
         ));
         fs::create_dir_all(root.join("cache/discover/MidiShow")).unwrap();
         fs::create_dir_all(root.join("cache/update")).unwrap();
-        fs::create_dir_all(root.join("OnlineMidi")).unwrap();
+        fs::create_dir_all(root.join("MIDIs")).unwrap();
         let cached = root.join("cache/discover/MidiShow/preview.mid");
         let marker = root.join("cache/.discover-last-clean");
         fs::write(&cached, [0; 37]).unwrap();
         fs::write(root.join("AutoMidiPlayer.db"), [0; 11]).unwrap();
-        fs::write(root.join("OnlineMidi/saved.mid"), [0; 23]).unwrap();
+        fs::write(root.join("MIDIs/saved.mid"), [0; 23]).unwrap();
         fs::write(root.join("cache/update/installer.exe"), [0; 5]).unwrap();
         let settings = serde_json::json!({ "cacheAutoClean": "daily", "cacheMaxSizeMb": 500 });
         clean_with(&root, &settings, false, |_| {

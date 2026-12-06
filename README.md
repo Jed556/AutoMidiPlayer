@@ -43,7 +43,7 @@ See the [Support wiki page][wiki-support] for details on supported games, instru
 
 1. Launch the desktop app and finish setup. If an old AMP profile is found, you can choose to import it.
 2. Choose your game, instrument, input mode (such as **Keyboard**, **Chords**, **Frets**, or **Mixed** where supported), and layout. Make sure they match what you have open in the game.
-3. Add your **MIDI** (`.mid`, `.midi`) or **Guitar Pro** (`.gp`, `.gpx`, `.gp5`, `.gp4`, `.gp3`) files with the **+** button (**Import MIDI / Guitar Pro files**) in Songs, drag and drop files into the app, or set a MIDI folder in Settings.
+3. Add your **MIDI** (`.mid`, `.midi`) or **Guitar Pro** (`.gp`, `.gpx`, `.gp5`, `.gp4`, `.gp3`) files with the **+** button (**Import MIDI / Guitar Pro files**) in Songs, drag and drop files into the app, set a MIDI folder in Settings, or browse and download songs directly from **Discover** after adding sources under **Settings → MIDI Sources**.
 4. Open **Tracks** and keep the parts you want to play. A melody track is a good place to start!
 5. Turn on **Listen Mode** to hear the song through your speakers first. Adjust the key, transpose, speed, and note settings as needed.
 6. To play in-game, open the game's instrument, turn Listen Mode off, and press **Play**. AMP tries to focus the selected game on Windows, macOS, and X11; losing game focus pauses playback.
@@ -118,9 +118,16 @@ Live input works with Listen Mode or game output, including note velocity and su
 * **Migration** - Import an existing legacy library and settings during setup when detected. Old-data cleanup is optional.
 * **System and diagnostics** - View system information, open logs, and adjust diagnostic settings from Settings when you need help with an issue.
 
-### Still in Progress
+### Discover online MIDI
 
-**Discover (online MIDI)** is not implemented yet. Discover is available in the legacy app.
+Browse or search online MIDI catalogs, open a card for source-provided **Details** (or click an Artist, Arranger, or Uploader to filter), and stream a seekable SoundFont audio preview right inside the app without interrupting your main queue selection. Recent previews stay playable from local cache under **Recents**.
+
+* **Manage add-ons in Settings** - Enable an official preset or import any compatible custom catalog by its public HTTPS `manifest.json` URL under **Settings → MIDI Sources**. See [MIDI Sources setup][wiki-midi-sources] and [Discover guide][wiki-discover].
+* **Auto-populated metadata & album art** - Downloads save directly to your MIDI library folder (or the `MIDIs` folder in app data when unset/disabled), store cover art in an adjacent `Album Art` folder, and fill in the song title and artist automatically.
+* **Conflict handling & durability** - On a filename conflict, choose **Overwrite**, **Keep both** (adds a number), or **Cancel**. Downloaded songs stay intact across cache cleanup and app data resets and can be re-imported anytime.
+* **Build your own add-on** - Want to connect your own repository or MIDI catalog? Start from **[AMP Discovery Source Template][amp-source-template]**.
+
+![Annotated Discover page showing source switching, search, preview and download actions, and song details](https://raw.githubusercontent.com/wiki/Jed556/AutoMidiPlayer/Assets/Screenshots/rewrite-discover-annotated.svg)
 
 ## About
 
@@ -214,6 +221,9 @@ Special thanks to **[Lunaferlone](https://github.com/Lunaferlone)** for helping 
 [wiki-chords]: https://github.com/Jed556/AutoMidiPlayer/wiki/How-to-Use#play-chords
 [wiki-guitar]: https://github.com/Jed556/AutoMidiPlayer/wiki/How-to-Use#play-guitar
 [wiki-how-it-works]: https://github.com/Jed556/AutoMidiPlayer/wiki/How-it-Works
+[wiki-discover]: https://github.com/Jed556/AutoMidiPlayer/wiki/How-to-Use#discover
+[wiki-midi-sources]: https://github.com/Jed556/AutoMidiPlayer/wiki/How-to-Use#settings-midi-sources
+[amp-source-template]: https://github.com/Jed556/amp-source-template
 [wiki-support]: https://github.com/Jed556/AutoMidiPlayer/wiki/Support
 [wiki-faq]: https://github.com/Jed556/AutoMidiPlayer/wiki/FAQ-General
 [wiki-disclaimer]: https://github.com/Jed556/AutoMidiPlayer/wiki/Disclaimer

@@ -1,6 +1,7 @@
 pub mod models;
 pub mod metadata;
 pub mod db;
+mod downloads;
 pub mod scanner;
 pub mod watcher;
 pub mod issues;

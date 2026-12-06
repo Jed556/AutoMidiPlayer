@@ -20,6 +20,7 @@
   import SoundFontStack from '../components/Settings/SoundFontStack.svelte';
   import SystemInfo from '../components/Settings/SystemInfo.svelte';
   import StorageUsageChart from '../components/Settings/StorageUsageChart.svelte';
+  import MidiSources from '../components/Settings/MidiSources.svelte';
   import OverlapBehaviorPicker from '../components/Settings/OverlapBehaviorPicker.svelte';
   import { getUpdateCheckFrequencyOptions } from '../components/Settings/settingsOptions';
   import { PLAYBACK_SPEED_OPTIONS } from '../utils/playbackSpeeds';
@@ -35,6 +36,7 @@
   import type { TransposeMode } from '$shared/types/midi';
 
   let rightContainerRef = $state<HTMLDivElement>();
+  const requestedSection = uiStore.requestedSettingsSection;
   let themeControlRef: HTMLDivElement;
   let activeSectionId = $state('section-player');
   let pageWidth = $state(0);
@@ -50,6 +52,7 @@
     { id: 'section-audio', icon: 'Headphones', labelKey: 'settings.audio' },
     { id: 'section-hotkeys', icon: 'Keyboard', labelKey: 'settings.hotkeys' },
     { id: 'section-song-defaults', icon: 'MusicNote2', labelKey: 'settings.newSongDefaults' },
+    { id: 'section-midi-sources', icon: 'GlobeSearch', labelKey: 'settings.midiSources' },
     { id: 'section-style', icon: 'Color', labelKey: 'settings.style' },
     { id: 'section-system', icon: 'Settings', labelKey: 'settings.system' },
     { id: 'section-updates', icon: 'ArrowCircleUp', labelKey: 'settings.updates' },
@@ -307,6 +310,12 @@
 
   onMount(() => {
     logger.pageVisit('Settings', 'view-mount');
+    const sectionFrame = requestAnimationFrame(() => {
+      if (requestedSection) {
+        uiStore.requestedSettingsSection = undefined;
+        scrollToSection(requestedSection);
+      }
+    });
     const container = rightContainerRef;
     const handleScrollEnd = () => {
       isProgrammaticScroll = false;
@@ -327,6 +336,7 @@
 
     return () => {
       container?.removeEventListener('scrollend', handleScrollEnd);
+      cancelAnimationFrame(sectionFrame);
       if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
     };
   });
@@ -389,6 +399,7 @@
   <!-- Right Column: Cards Container (~2/3) -->
   <CustomScrollViewer
     persistenceKey="settings:content"
+    restoreScroll={!requestedSection}
     class="settings-cards-viewer"
     contentClass="settings-cards-viewport"
     bind:scrollContainer={rightContainerRef}
@@ -828,6 +839,16 @@
         </div>
       </section>
 
+      <section id="section-midi-sources" class="settings-card">
+        <div class="card-header">
+          <div class="header-text">
+            <h3 class="card-title">{t('settings.midiSources')}</h3>
+            <span class="card-subtext">{t('settings.midiSourcesSubtext')}</span>
+          </div>
+        </div>
+        <div class="card-body"><MidiSources /></div>
+      </section>
+
       <!-- 4. Style Section -->
       <section id="section-style" class="settings-card">
         <div class="card-header">
@@ -1168,6 +1189,14 @@
                 onchange={(v) => settingsStore.update('autoScanMidiFolder', v)}
               />
             </div>
+            <div class="switch-row">
+              <ToggleSwitch
+                label={t('settings.downloadToMidiFolder')}
+                description={t('settings.downloadToMidiFolderHint')}
+                checked={settingsStore.settings.downloadToMidiFolder}
+                onchange={(v) => settingsStore.update('downloadToMidiFolder', v)}
+              />
+            </div>
           </div>
 
           <!-- Data Location Group -->
@@ -1254,13 +1283,21 @@
           </div>
 
           <div class="storage-actions">
-            <Button variant="secondary" size="md"
+            <Button variant="ghost" size="md" colorMode="default"
               onclick={() => settingsStore.clearCache()}
               disabled={settingsStore.isClearingCache || settingsStore.storageLoading || !settingsStore.storageUsage?.discoverCacheBytes}
               title={t('settings.clearCacheTooltip')}
             >
               <FluentIcon name="Delete" size={14} />
-              <span>{t(settingsStore.isClearingCache ? 'settings.storageClearing' : 'settings.clearCache')}</span>
+              <span>{t('settings.clearCache')}</span>
+            </Button>
+            <Button variant="ghost" size="md" colorMode="default"
+              onclick={() => settingsStore.clearCache('webview')}
+              disabled={settingsStore.isClearingCache || settingsStore.storageLoading}
+              title={t('settings.clearWebViewCache')}
+            >
+              <FluentIcon name="Delete" size={14} />
+              <span>{t('settings.clearWebViewCache')}</span>
             </Button>
             <Button variant="ghost" size="md" colorMode="danger"
               onclick={() => uiStore.openDialog('resetConfirm')}

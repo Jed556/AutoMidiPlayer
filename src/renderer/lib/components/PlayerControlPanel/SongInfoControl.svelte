@@ -1,53 +1,261 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { quadIn, quadOut } from 'svelte/easing';
+  import type { TransitionConfig } from 'svelte/transition';
+  import { animationStore } from '../../state/animationStore.svelte';
+  import { discoveryPreviewStore } from '../../state/discoveryPreviewStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { t } from '../../i18n';
+  import { peekDiscoveryImage, resolveDiscoveryImage } from '../../utils/discoveryImage';
   import FluentIcon from '../Icons/FluentIcon.svelte';
-
   import OverflowText from '../Common/OverflowText.svelte';
 
-  let currentTitle = $derived(playbackStore.activeSong?.title || t('player.noSongPlaying'));
-  let currentArtist = $derived(playbackStore.activeSong?.artist || t('player.unknownArtist'));
+  let isDiscoverPreviewPlaying = $derived(
+    discoveryPreviewStore.isPlaying
+  );
+  let displayTitle = $derived(
+    isDiscoverPreviewPlaying && discoveryPreviewStore.item
+      ? discoveryPreviewStore.item.title
+      : (playbackStore.activeSong?.title || t('player.noSongPlaying'))
+  );
+  let displayArtist = $derived(
+    isDiscoverPreviewPlaying && discoveryPreviewStore.item
+      ? (discoveryPreviewStore.credit || discoveryPreviewStore.sourceName)
+      : (playbackStore.activeSong?.artist || t('player.unknownArtist'))
+  );
+
+  let readyCoverUrl = $state<string | null>(null);
+  let coverToken = 0;
+
+  $effect(() => {
+    const token = ++coverToken;
+    const isPreview = isDiscoverPreviewPlaying && !!discoveryPreviewStore.item;
+    const previewSourceId = isPreview ? discoveryPreviewStore.sourceId : '';
+    const previewRawUrl = isPreview ? (discoveryPreviewStore.item?.artwork ?? null) : null;
+    const libraryUrl = !isPreview ? (playbackStore.activeSong?.coverArtUrl ?? null) : null;
+
+    const preloadAndCommit = (url: string | null) => {
+      if (token !== coverToken) return;
+      if (!url) {
+        if (untrack(() => readyCoverUrl) !== null) {
+          readyCoverUrl = null;
+        }
+        return;
+      }
+      if (url === untrack(() => readyCoverUrl)) {
+        return;
+      }
+      const img = new Image();
+      const commit = () => {
+        if (token !== coverToken) return;
+        readyCoverUrl = url;
+      };
+      img.onload = () => {
+        if (typeof img.decode === 'function') {
+          void img.decode().catch(() => {}).finally(commit);
+        } else {
+          commit();
+        }
+      };
+      img.onerror = () => {
+        if (token !== coverToken) return;
+        readyCoverUrl = null;
+      };
+      img.src = url;
+    };
+
+    if (isPreview) {
+      if (!previewRawUrl) {
+        preloadAndCommit(null);
+      } else {
+        const cached = peekDiscoveryImage(previewSourceId, previewRawUrl);
+        if (cached) {
+          preloadAndCommit(cached);
+        } else {
+          void resolveDiscoveryImage(previewSourceId, previewRawUrl, { priority: 'high' })
+            .then((resolved) => {
+              preloadAndCommit(resolved);
+            })
+            .catch(() => {
+              preloadAndCommit(null);
+            });
+        }
+      }
+    } else {
+      preloadAndCommit(libraryUrl);
+    }
+
+    return () => {
+      if (token === coverToken) {
+        coverToken++;
+      }
+    };
+  });
+
+  function getBaseTransitionDuration(): number {
+    if (animationStore.isOff || animationStore.durationMs <= 0) return 0;
+    if (typeof document !== 'undefined' && document.documentElement.classList.contains('no-animations')) {
+      return 0;
+    }
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return 0;
+    }
+    return animationStore.durationMs;
+  }
+
+  function getTextSweepDuration(): number {
+    const base = getBaseTransitionDuration();
+    return base > 0 ? Math.round(base * 1.6) : 0;
+  }
+
+  function getCoverTransitionDuration(): number {
+    const base = getBaseTransitionDuration();
+    return base > 0 ? Math.round(base * 1.25) : 0;
+  }
+
+  function coverTransition(
+    _node: Element,
+    params: { easing: (t: number) => number; zIndex: number }
+  ): TransitionConfig {
+    const duration = getCoverTransitionDuration();
+    if (duration <= 0) {
+      return { duration: 0 };
+    }
+    return {
+      duration,
+      easing: params.easing,
+      css: (value) => `opacity: ${value}; z-index: ${params.zIndex};`,
+    };
+  }
+
+  function coverIn(node: Element): TransitionConfig {
+    return coverTransition(node, { easing: quadOut, zIndex: 2 });
+  }
+
+  function coverOut(node: Element): TransitionConfig {
+    return coverTransition(node, { easing: quadIn, zIndex: 1 });
+  }
+
+  const SWEEP_IN_MASK =
+    'linear-gradient(to right, #000 0%, #000 39%, transparent 54%, transparent 100%)';
+  const SWEEP_OUT_MASK =
+    'linear-gradient(to right, transparent 0%, transparent 43%, #000 58%, #000 100%)';
+
+  function buildSweepCss(mask: string, posPercent: number, extra: string): string {
+    const pos = posPercent.toFixed(2);
+    return (
+      `${extra}` +
+      ` -webkit-mask-image: ${mask}; mask-image: ${mask};` +
+      ` -webkit-mask-size: 260% 100%; mask-size: 260% 100%;` +
+      ` -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;` +
+      ` -webkit-mask-position: ${pos}% 0%; mask-position: ${pos}% 0%;`
+    );
+  }
+
+  function textSweep(
+    _node: Element
+  ): (options?: { direction: 'in' | 'out' }) => TransitionConfig {
+    let startedIntro = false;
+
+    return (options) => {
+      const duration = getTextSweepDuration();
+      if (duration <= 0) {
+        return { duration: 0 };
+      }
+
+      const isOut = options?.direction === 'out';
+      if (!isOut) {
+        startedIntro = true;
+        return {
+          duration,
+          easing: quadOut,
+          css: (_t, u) => buildSweepCss(SWEEP_IN_MASK, u * 100, 'z-index: 2;'),
+        };
+      }
+
+      // If interrupted mid-intro (rapid song skipping), retract smoothly with the intro mask
+      // instead of swapping to the opposite mask mid-sweep.
+      if (startedIntro) {
+        return {
+          duration,
+          easing: quadOut,
+          css: (_t, u) =>
+            buildSweepCss(SWEEP_IN_MASK, u * 100, 'pointer-events: none; z-index: 1;'),
+        };
+      }
+
+      // Normal outro from resting state: both in (u = 1 - quadOut(p)) and out (t = 1 - quadOut(p))
+      // move in exact lockstep from 100% -> 0% in Svelte 5.
+      return {
+        duration,
+        easing: quadOut,
+        css: (t) =>
+          buildSweepCss(SWEEP_OUT_MASK, t * 100, 'pointer-events: none; z-index: 1;'),
+      };
+    };
+  }
 </script>
 
 <div class="song-info-control">
   <div class="cover-box">
-    {#if playbackStore.activeSong?.coverArtUrl}
+    <div class="note-icon-wrap" class:hidden={!!readyCoverUrl}>
+      <FluentIcon name="MusicNote2" size={24} filled={true} />
+    </div>
+    {#each readyCoverUrl ? [readyCoverUrl] : [] as src (src)}
       <img
-        src={playbackStore.activeSong.coverArtUrl}
-        alt={playbackStore.activeSong.title}
+        {src}
+        alt={displayTitle}
         class="cover-img"
+        in:coverIn
+        out:coverOut
       />
-    {:else}
-      <div class="note-icon-wrap">
-        <FluentIcon name="MusicNote2" size={24} filled={true} />
-      </div>
-    {/if}
+    {/each}
   </div>
 
-  <div class="info-stack">
-    <div
-      class="title-text"
-      title={currentTitle}
-      data-tooltip-follow="false"
-    >
-      <OverflowText
-        text={currentTitle}
-        hoverBehavior="loop"
-        hoverTarget=".song-info-control"
-        showTooltip={false}
-      />
+  <div class="info-stack" class:is-previewing={isDiscoverPreviewPlaying}>
+    <div class="text-sweep-host">
+      {#key displayTitle}
+        <div class="text-sweep-layer" transition:textSweep>
+          <div
+            class="title-text"
+            title={displayTitle}
+            data-tooltip-follow="false"
+          >
+            <OverflowText
+              text={displayTitle}
+              hoverBehavior="loop"
+              hoverTarget=".song-info-control"
+              showTooltip={false}
+            />
+          </div>
+        </div>
+      {/key}
     </div>
-    <div
-      class="artist-text"
-      title={currentArtist}
-      data-tooltip-follow="false"
-    >
-      <OverflowText
-        text={currentArtist}
-        hoverBehavior="loop"
-        hoverTarget=".song-info-control"
-        showTooltip={false}
-      />
+    <div class="text-sweep-host artist-host">
+      {#key displayArtist}
+        <div class="text-sweep-layer" transition:textSweep>
+          <div
+            class="artist-text"
+            title={displayArtist}
+            data-tooltip-follow="false"
+          >
+            <OverflowText
+              text={displayArtist}
+              hoverBehavior="loop"
+              hoverTarget=".song-info-control"
+              showTooltip={false}
+            />
+          </div>
+        </div>
+      {/key}
+    </div>
+    <div class="preview-badge-slot" aria-hidden={!isDiscoverPreviewPlaying}>
+      <div class="preview-badge-mask">
+        <div class="preview-badge">
+          <FluentIcon name="GlobeSearch" size={10} />
+          <span>{t('discover.previewing')}</span>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -63,6 +271,7 @@
   }
 
   .cover-box {
+    position: relative;
     width: 56px;
     height: 56px;
     min-width: 56px;
@@ -79,9 +288,13 @@
   }
 
   .cover-img {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    display: block;
+    pointer-events: none;
   }
 
   .note-icon-wrap {
@@ -90,6 +303,11 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    transition: opacity var(--transition-slow, 0.25s ease);
+  }
+
+  .note-icon-wrap.hidden {
+    opacity: 0;
   }
 
   .info-stack {
@@ -102,6 +320,25 @@
     overflow: hidden;
     position: relative;
     padding-right: 2px;
+  }
+
+  .text-sweep-host {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    min-width: 0;
+    position: relative;
+  }
+
+  .artist-host {
+    margin-top: 2px;
+  }
+
+  .text-sweep-layer {
+    grid-area: 1 / 1;
+    width: 100%;
+    min-width: 0;
+    position: relative;
   }
 
   /* Anchor song info tooltips to the visible text, not the container */
@@ -127,6 +364,74 @@
     opacity: 0.6;
     color: var(--text-primary);
     line-height: 1.25;
-    margin-top: 2px;
+  }
+
+  .preview-badge-slot {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows var(--transition-slow, 0.28s cubic-bezier(0.22, 1, 0.36, 1));
+  }
+
+  .is-previewing .preview-badge-slot {
+    grid-template-rows: 1fr;
+  }
+
+  .preview-badge-mask {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-height: 0;
+    overflow: hidden;
+    --preview-mask-bottom: transparent;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 45%, var(--preview-mask-bottom) 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 45%, var(--preview-mask-bottom) 100%);
+    transition: --preview-mask-bottom var(--transition-slow, 0.28s cubic-bezier(0.22, 1, 0.36, 1));
+  }
+
+  .is-previewing .preview-badge-mask {
+    --preview-mask-bottom: #000;
+  }
+
+  .preview-badge {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 0 2px;
+    color: var(--accent-color, #1DB954);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    line-height: 1;
+    opacity: 0;
+    transform: translateY(100%);
+    transition:
+      transform var(--transition-slow, 0.28s cubic-bezier(0.22, 1, 0.36, 1)),
+      opacity var(--transition-normal, 0.22s ease);
+  }
+
+  .is-previewing .preview-badge {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .preview-badge span {
+    text-box: trim-both cap alphabetic;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .note-icon-wrap,
+    .preview-badge-slot,
+    .preview-badge-mask,
+    .preview-badge {
+      transition: none;
+    }
+  }
+
+  :global(.no-animations) .note-icon-wrap,
+  :global(.no-animations) .preview-badge-slot,
+  :global(.no-animations) .preview-badge-mask,
+  :global(.no-animations) .preview-badge {
+    transition: none;
   }
 </style>

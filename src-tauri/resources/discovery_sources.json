@@ -1,0 +1,20 @@
+[
+  {
+    "id": "nanomidi",
+    "name": "nanoMIDI",
+    "protocolVersion": 1,
+    "origin": "https://amp-source-nanomidi.vercel.app",
+    "icon": "/icon.webp",
+    "endpoints": {
+      "browse": "/api/browse",
+      "search": "/api/search",
+      "details": "/api/details?id={id}",
+      "preview": "/api/preview?id={id}",
+      "download": "/api/download?id={id}"
+    },
+    "mediaOrigins": [
+      "https://api.nanomidi.net"
+    ],
+    "sharedMidi": true
+  }
+]

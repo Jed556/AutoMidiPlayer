@@ -2,7 +2,7 @@ import { scrollPositionStore } from '../state/scrollPositionStore.js';
 import type { ScrollPositionStore } from '../utils/scrollPositions.js';
 
 /** A pending restoration survives empty/loading content until layout can satisfy it. */
-export function attachScrollPersistence(node: HTMLElement, key: string, store: ScrollPositionStore = scrollPositionStore) {
+export function attachScrollPersistence(node: HTMLElement, key: string, store: ScrollPositionStore = scrollPositionStore, restoreSaved = true) {
   let disposed = false;
   let loaded = false;
   let restoring = true;
@@ -46,9 +46,9 @@ export function attachScrollPersistence(node: HTMLElement, key: string, store: S
     if (disposed) return;
     loaded = true;
     target = store.get(key) ?? { x: 0, y: 0 };
-    restoring = !interacted;
+    restoring = restoreSaved && !interacted;
     if (restoring) refresh();
-    else if (interacted) remember();
+    else remember();
   });
 
   return () => {

@@ -1,3 +1,4 @@
+import * as discovery from '../src/shared/types/onlineMidi.ts';
 import * as sharedDefaults from '../src/shared/defaults/settings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -67,11 +68,62 @@ test('dedupeIssuesByKind keeps one entry per path within a conflict category', (
   assert.equal(dedupeIssuesByKind(issues, 'invalid').length, 1);
 });
 
+test('Discovery normalizes optional card fields and per-song playback permissions', () => {
+  const page = discovery.discoveryPage({ items: [
+    { id: 'a', title: 'Solo', tags: ['Study', 'Study'], instruments: ['Piano'], canPreview: true },
+    { id: 'b', title: 'Untitled arrangement', canDownload: 'true' },
+  ], nextCursor: '2' });
+  assert.deepEqual(page.items[0].tags, ['Study']);
+  assert.deepEqual(page.items[0].instruments, ['Piano']);
+  assert.equal(page.items[0].canPreview, true);
+  assert.deepEqual(page.items[1].details, []);
+  assert.equal(page.items[1].canDownload, false);
+  assert.equal(page.nextCursor, '2');
+  assert.throws(() => discovery.discoveryPage({ items: [{}] }), /identity/);
+});
+
+test('Discovery normalizes artwork, detail avatars, and passes filterField', async () => {
+  const item = discovery.discoveryItem({
+    id: 'art-1',
+    title: 'Artwork Song',
+    artwork: ' /art/cover.png ',
+    details: [{ label: 'Arranger', value: 'Maker', avatar: ' /avatars/maker.png ' }],
+    uploader: 'UploaderName',
+    uploaderAvatar: 'https://cdn.example/pfp.png',
+  });
+  assert.equal(item.artwork, '/art/cover.png');
+  assert.deepEqual(item.details, [
+    { label: 'Arranger', value: 'Maker', avatar: '/avatars/maker.png' },
+    { label: 'Uploader', value: 'UploaderName', avatar: 'https://cdn.example/pfp.png' },
+  ]);
+
+  const { api, calls } = await nativeHarness();
+  await api.onlineMidi.page('nanomidi', 'Maker', null, 'arranger');
+  assert.deepEqual(calls.at(-1), ['discovery_catalog', {
+    sourceId: 'nanomidi', query: 'Maker', cursor: null, filterField: 'arranger',
+  }]);
+});
+
+test('Discovery sorts loaded pages together and keeps missing metadata last', () => {
+  const song = (id, uploaded, likes) => discovery.discoveryItem({ id, title: 'Song ' + id, details: [
+    { label: 'Uploaded', value: uploaded }, { label: 'Likes', value: likes },
+  ] });
+  const songs = [song('3', null, null), song('10', '2025-03-01', '0'), song('2', '2026-02-01', '1,200')];
+  assert.deepEqual(discovery.availableDiscoverySorts(songs), ['default', 'newest', 'oldest', 'likes', 'title']);
+  const ids = mode => discovery.sortDiscoveryItems(songs, mode, 'en-US').map(song => song.id);
+  assert.deepEqual(ids('newest'), ['2', '10', '3']);
+  assert.deepEqual(ids('oldest'), ['10', '2', '3']);
+  assert.deepEqual(ids('likes'), ['2', '10', '3']);
+  assert.deepEqual(ids('title'), ['2', '3', '10']);
+  assert.deepEqual(ids('default'), ['3', '10', '2']);
+});
+
 let harnessId = 0;
 
 async function nativeHarness() {
   const calls = [];
   const mocks = {
+    '$shared/types/onlineMidi.js': discovery,
     '../../../shared/defaults/settings.js': sharedDefaults,
     '../infrastructure/logger.js': { logger: {} },
     '../infrastructure/telemetry.js': { telemetry: {} },
@@ -81,6 +133,7 @@ async function nativeHarness() {
       invokeTauri: async (_scope, command, args) => {
         calls.push([command, args]);
         if (command === 'get_library_songs') return [{ id: 'new-song' }];
+        if (command === 'discovery_catalog') return { data: { items: [], nextCursor: null }, stale: false };
         return true;
       },
       isTauriEnvironment: true,
@@ -193,6 +246,7 @@ async function storeHarness() {
   };
   const key = `__libraryStoreHarness${++harnessId}`;
   globalThis[key] = {
+    '$shared/types/onlineMidi.js': discovery,
     '../../../shared/defaults/settings.js': sharedDefaults,
     '../backend/index.js': { api, isTauri: false },
     '../ui/notificationCenter.svelte': { notificationCenter: {
@@ -572,4 +626,40 @@ test('EditDialog handles cleared BPM input without throwing toFixed on null', ()
 
   const compiled = compile(editDialogSource, { filename: 'EditDialog.svelte', generate: 'client' });
   assert.ok(compiled.js.code.length > 0);
+});
+
+test('songRecordToMidiFile converts saved Album Art imagePath into coverArtUrl', async () => {
+  const key = `__mappersHarness${++harnessId}`;
+  globalThis[key] = {
+    '../../../shared/defaults/settings.js': sharedDefaults,
+    '../../../shared/utils/instrumentLayout.js': { instrumentNotes: () => [], normalizeKeyboardLayout: v => v },
+    '../utils/musicConstants.js': { formatSignedOffset: () => '', getMarkerNoteDisplay },
+  };
+  const source = stripTypeScriptTypes(readFileSync(new URL('../src/renderer/lib/backend/mappers.ts', import.meta.url), 'utf8'))
+    .replace(/^import \{([\s\S]*?)\} from '([^']+)';/gm,
+      (_, names, path) => `const {${names}} = globalThis.${key}[${JSON.stringify(path)}];`);
+  const { songRecordToMidiFile } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+  delete globalThis[key];
+
+  const mapped = songRecordToMidiFile(
+    {
+      id: 'song-art-1',
+      key: 0,
+      transpose: 1,
+      path: 'C:\\MIDIs\\Middle C.mid',
+      imagePath: 'C:\\MIDIs\\Album Art\\Middle C.png',
+      isMissing: false,
+    },
+    (filePath) => `asset://localhost/${encodeURIComponent(filePath)}`,
+  );
+  assert.equal(mapped.coverArtUrl, 'asset://localhost/C%3A%5CMIDIs%5CAlbum%20Art%5CMiddle%20C.png');
+
+  const withoutArt = songRecordToMidiFile({
+    id: 'song-art-2',
+    key: 0,
+    transpose: 1,
+    path: 'C:\\MIDIs\\NoArt.mid',
+    isMissing: false,
+  });
+  assert.equal(withoutArt.coverArtUrl, undefined);
 });

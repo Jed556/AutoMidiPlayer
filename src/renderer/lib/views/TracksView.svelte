@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
   import { onMount } from 'svelte';
   import { createFrameResizeObserver } from '../utils/frameResizeObserver';
   import { playbackStore } from '../state/playbackStore.svelte';
@@ -519,11 +520,7 @@
       {/each}
     </CustomScrollViewer>
   {:else}
-    <div class="no-song-panel">
-      <FluentIcon name="MusicNote2" size={48} class="empty-icon" />
-      <span class="empty-title">{t('tracks.noSongLoaded')}</span>
-      <span class="empty-sub">{t('tracks.noSongLoadedSub')}</span>
-    </div>
+    <ViewEmptyState icon="MusicNote2" title={t('tracks.noSongLoaded')} description={t('tracks.noSongLoadedSub')} />
   {/if}
 </div>
 
@@ -1114,27 +1111,4 @@
     flex-shrink: 0;
   }
 
-  /* No song */
-  .no-song-panel {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    height: 100%;
-    color: var(--text-tertiary);
-    gap: 8px;
-  }
-
-  .no-song-panel :global(.empty-icon) {
-    opacity: 0.3;
-  }
-
-  .empty-title {
-    font-size: 16px;
-    font-weight: 600;
-  }
-
-  .empty-sub {
-    font-size: 13px;
-  }
 </style>

@@ -246,6 +246,12 @@ impl LibraryDatabase {
         connection.execute("PRAGMA foreign_keys = ON;", [])?;
         let transaction = connection.transaction()?;
         let conn = &transaction;
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS DiscoveryDownloads (
+            SourceId TEXT NOT NULL,
+            ItemId TEXT NOT NULL,
+            Filename TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            PRIMARY KEY (SourceId, ItemId)
+        );")?;
         conn.execute_batch("CREATE TABLE IF NOT EXISTS LibraryMigrations (
             Id TEXT PRIMARY KEY,
             AppliedAt TEXT NOT NULL
@@ -815,14 +821,16 @@ impl LibraryDatabase {
                 Artist = COALESCE(?2, Artist),
                 Album = COALESCE(?3, Album),
                 AlbumId = COALESCE(?4, AlbumId),
-                Bpm = COALESCE(?5, Bpm)
-             WHERE Id = ?6",
+                Bpm = COALESCE(?5, Bpm),
+                ImagePath = COALESCE(?6, ImagePath)
+             WHERE Id = ?7",
             params![
                 metadata.title,
                 metadata.artist,
                 metadata.album,
                 metadata.album_id,
                 metadata.bpm,
+                metadata.image_path,
                 id
             ],
         )?;

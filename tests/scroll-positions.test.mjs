@@ -166,6 +166,23 @@ test('interaction before preferences load wins over the saved position', async t
   detach();
 });
 
+test('opening a settings section takes precedence over a delayed saved viewport', async t => {
+  const display = desktop(t);
+  let finishLoad;
+  const store = new ScrollPositionStore(() => new Promise(resolve => { finishLoad = resolve; }), () => {});
+  const node = new ScrollElement();
+  node.scrollHeight = 2000;
+  const detach = attachScrollPersistence(node, 'settings:content', store, false);
+  node.scrollTop = 800;
+  finishLoad({ 'settings:content': { x: 0, y: 200 } });
+  await store.ready();
+  await Promise.resolve();
+  display.frame();
+  assert.equal(node.scrollTop, 800);
+  assert.deepEqual(store.get('settings:content'), { x: 0, y: 800 });
+  detach();
+});
+
 test('destroying a viewport cancels delayed restore and preserves a clipped target', async t => {
   const display = desktop(t);
   const { store } = storeWith({ about: { x: 0, y: 600 } });

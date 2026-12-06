@@ -17,9 +17,11 @@ mod system_info;
 mod process_monitor;
 mod updates;
 const PORTABLE_BUILD: bool = cfg!(all(windows, feature = "portable"));
+mod discovery;
 mod storage;
 #[cfg(windows)]
 mod webview_data;
+mod webview_cache;
 mod log_privacy;
 pub mod logging;
 pub mod telemetry;
@@ -945,21 +947,37 @@ fn md5_hash(input: &str) -> u64 {
     hasher.finish()
 }
 
+fn allow_song_cover_art(app: &AppHandle, songs: &[SongRecord]) {
+    let scope = app.asset_protocol_scope();
+    for song in songs {
+        if let Some(ref image_path) = song.image_path {
+            let path = Path::new(image_path);
+            if path.is_file() {
+                let _ = scope.allow_file(path);
+            }
+        }
+    }
+}
+
 // Library & Persistence commands
 #[tauri::command]
-async fn get_library_songs(context: Option<SongSettingsContext>, state: State<'_, AppState>) -> Result<Vec<SongRecord>, String> {
+async fn get_library_songs(context: Option<SongSettingsContext>, state: State<'_, AppState>, app: AppHandle) -> Result<Vec<SongRecord>, String> {
     let db = Arc::clone(&state.db);
     tauri::async_runtime::spawn_blocking(move || {
         let songs = db.get_all_songs().map_err(|e| e.to_string())?;
         let songs = db.available_songs(songs)?;
-        db.resolve_song_settings(songs, context.as_ref()).map_err(|e| e.to_string())
+        let resolved = db.resolve_song_settings(songs, context.as_ref()).map_err(|e| e.to_string())?;
+        allow_song_cover_art(&app, &resolved);
+        Ok(resolved)
     }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn get_song_settings(id: String, context: Option<SongSettingsContext>, state: State<AppState>) -> Result<Option<SongRecord>, String> {
+fn get_song_settings(id: String, context: Option<SongSettingsContext>, state: State<AppState>, app: AppHandle) -> Result<Option<SongRecord>, String> {
     let songs = state.db.get_song_by_id(&id).map_err(|e| e.to_string())?.into_iter().collect();
-    Ok(state.db.resolve_song_settings(songs, context.as_ref()).map_err(|e| e.to_string())?.into_iter().next())
+    let resolved = state.db.resolve_song_settings(songs, context.as_ref()).map_err(|e| e.to_string())?;
+    allow_song_cover_art(&app, &resolved);
+    Ok(resolved.into_iter().next())
 }
 
 #[tauri::command]
@@ -1097,7 +1115,8 @@ fn get_app_settings(app: AppHandle) -> Result<serde_json::Value, String> {
 // Onboarding needs preferences, but must not open the library, migrate songs,
 // create an audio device, or start background services just to show setup.
 fn read_launch_settings() -> Result<serde_json::Value, String> {
-    SettingsStore::read_for_launch(&SettingsStore::default_path())
+    let preset_ids = discovery::preset_ids();
+    SettingsStore::read_for_launch_with_midi_sources(&SettingsStore::default_path(), &preset_ids)
 }
 
 #[tauri::command]
@@ -1189,6 +1208,7 @@ fn played_note_logging_enabled(settings: &serde_json::Value) -> bool {
 fn reset_app_settings(state: State<AppState>, app: AppHandle) -> Result<bool, String> {
     state.midi_input.reset();
     state.settings.reset().map_err(|e| e.to_string())?;
+    discovery::seed_default_sources(&state.settings)?;
     tray::refresh(&app, defaults::document());
     *state.song_defaults.write().map_err(|e| e.to_string())? = SongDefaults::default();
     state.engine.set_hold_delay_ms(defaults::value("/keyPressDelayMs"));
@@ -1241,6 +1261,7 @@ async fn clear_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<()
         *song.lock().map_err(|e| e.to_string())? = None;
         *song_defaults.write().map_err(|e| e.to_string())? = SongDefaults::default();
         settings.clear_data()?;
+        discovery::seed_default_sources(&settings)?;
         tray::refresh(&app, defaults::document());
         engine.set_hold_delay_ms(defaults::value("/keyPressDelayMs"));
         engine.set_note_logging(played_note_logging_enabled(defaults::document()));
@@ -1279,6 +1300,7 @@ fn import_midi_files(
     let path_bufs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     let defaults = state.song_defaults.read().unwrap().clone();
     let imported = import_files(&state.db, &path_bufs, Some(&defaults))?;
+    allow_song_cover_art(&app, &imported);
     let _ = app.emit("library:updated", ());
     Ok(imported)
 }
@@ -1310,6 +1332,12 @@ fn save_song_metadata(
             if let Ok(album_id) = state.db.get_or_create_album(album_title.trim(), metadata.artist.as_deref()) {
                 metadata.album_id = Some(album_id);
             }
+        }
+    }
+    if let Some(ref image_path) = metadata.image_path {
+        let path = Path::new(image_path);
+        if path.is_file() {
+            let _ = app.asset_protocol_scope().allow_file(path);
         }
     }
     state.db.update_song_metadata(&id, &metadata).map_err(|e| e.to_string())?;
@@ -1528,12 +1556,15 @@ async fn get_playlist_songs(
     playlist_id: String,
     context: Option<SongSettingsContext>,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<Vec<SongRecord>, String> {
     let db = Arc::clone(&state.db);
     tauri::async_runtime::spawn_blocking(move || {
         let songs = db.get_playlist_songs(&playlist_id).map_err(|e| e.to_string())?;
         let songs = db.available_songs(songs)?;
-        db.resolve_song_settings(songs, context.as_ref()).map_err(|e| e.to_string())
+        let resolved = db.resolve_song_settings(songs, context.as_ref()).map_err(|e| e.to_string())?;
+        allow_song_cover_art(&app, &resolved);
+        Ok(resolved)
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -1592,10 +1623,12 @@ fn watch_library_folder(
 
 // Queue commands
 #[tauri::command]
-fn get_queue_songs(context: Option<SongSettingsContext>, state: State<AppState>) -> Result<Vec<SongRecord>, String> {
+fn get_queue_songs(context: Option<SongSettingsContext>, state: State<AppState>, app: AppHandle) -> Result<Vec<SongRecord>, String> {
     let songs = state.db.get_queue_songs().map_err(|e| e.to_string())?;
     let songs = state.db.available_songs(songs)?;
-    state.db.resolve_song_settings(songs, context.as_ref()).map_err(|e| e.to_string())
+    let resolved = state.db.resolve_song_settings(songs, context.as_ref()).map_err(|e| e.to_string())?;
+    allow_song_cover_art(&app, &resolved);
+    Ok(resolved)
 }
 
 #[tauri::command]
@@ -2459,6 +2492,11 @@ pub fn run() {
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             app.manage(updates::UpdateState::default());
 
+            // Allow cached Discovery images via the Tauri asset protocol (also needed in portable mode).
+            let discover_cache = amp_core::paths::app_data_dir().join("cache/discover");
+            let _ = std::fs::create_dir_all(&discover_cache);
+            let _ = app.asset_protocol_scope().allow_directory(&discover_cache, true);
+
             // Native thumbnail controls are optional when the shell supports them.
             #[cfg(windows)]
             if let Err(error) = taskbar::install(app.handle()) {
@@ -2641,6 +2679,8 @@ pub fn run() {
                         Arc::new(SettingsStore::open(SettingsStore::default_path(), &db, &cm.games, &cm.layouts)
                             .expect("Failed to initialize settings.json"))
                     };
+                    discovery::seed_default_sources(&preferences)
+                        .expect("Failed to seed default MIDI sources");
                     let settings = preferences.get().expect("Failed to read settings.json");
                     engine.set_note_logging(played_note_logging_enabled(&settings));
                     // First-run setup must not send diagnostics or opt-out refresh pings.
@@ -2883,6 +2923,18 @@ pub fn run() {
             get_library_songs,
             get_song_settings,
             scan_library_folder,
+            discovery::discovery_sources,
+            discovery::discovery_directory,
+            discovery::discovery_resolve_source,
+            discovery::discovery_check_connection,
+            discovery::discovery_catalog,
+            discovery::discovery_media,
+            discovery::discovery_image,
+            discovery::discovery_downloads,
+            discovery::discovery_preview,
+            discovery::discovery_preview_read,
+            discovery::discovery_preview_seek,
+            discovery::discovery_preview_close,
             import_midi_files,
             update_song_defaults,
             get_app_settings,
@@ -2891,6 +2943,7 @@ pub fn run() {
             get_data_directory,
             get_storage_usage,
             clear_discover_cache,
+            webview_cache::clear_webview_cache,
             update_app_settings,
             reset_app_settings,
             clear_app_data,

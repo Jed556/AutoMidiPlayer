@@ -1,30 +1,123 @@
+export type DiscoveryFilterField = 'artist' | 'arranger' | 'uploader';
+
+export interface DiscoveryDetail {
+  label: string;
+  value: string;
+  avatar?: string;
+}
+
+export interface DiscoverySource {
+  id: string;
+  name: string;
+  origin: string;
+  icon?: string;
+  verified: boolean;
+  endpoints: Partial<Record<'browse' | 'search' | 'details' | 'preview' | 'download', string>>;
+}
+
+export interface MidiSourceInstallation {
+  id: string;
+  enabled: boolean;
+  custom?: {
+    manifestUrl: string;
+    manifest: { id: string; name: string; protocolVersion: number; icon?: string; endpoints: DiscoverySource['endpoints'] };
+  };
+}
+
 export interface OnlineMidiItem {
   id: string;
   title: string;
-  artist: string;
-  uploader: string;
-  durationSeconds: number;
-  bpm: number;
-  trackCount: number;
-  noteCount: number;
-  fileSizeBytes: number;
-  downloadCount: number;
-  viewCount: number;
-  category: string;
-  previewAudioUrl?: string;
-  downloadUrl: string;
-  isDownloaded?: boolean;
+  artwork?: string;
+  tags: string[];
+  instruments: string[];
+  details: DiscoveryDetail[];
+  canPreview: boolean;
+  canDownload: boolean;
 }
 
-export type MidiProviderType = 'MidiShow' | 'NanoMidi' | 'LocalCache';
-
-export interface CategoryOption {
-  id: string;
-  name: string;
+export interface DiscoveryPage {
+  items: OnlineMidiItem[];
+  nextCursor: string | null;
+  stale?: boolean;
 }
 
-export interface SortOption {
-  id: string;
-  name: string;
-  icon?: string;
+export const discoverySorts = ['default', 'newest', 'oldest', 'likes', 'views', 'downloads', 'title'] as const;
+export type DiscoverySort = typeof discoverySorts[number];
+
+function sortMetric(item: OnlineMidiItem, sort: Exclude<DiscoverySort, 'default' | 'title'>) {
+  const byDate = sort === 'oldest' || sort === 'newest';
+  const field = byDate ? 'uploaded' : sort;
+  const raw = item.details.find(d => d.label.toLowerCase() === field)?.value.trim();
+  if (!raw) return undefined;
+  const value = byDate ? Date.parse(raw) : Number(raw.replaceAll(',', ''));
+  return Number.isFinite(value) ? value : undefined;
+}
+
+export function availableDiscoverySorts(items: OnlineMidiItem[]) {
+  return discoverySorts.filter(sort => sort === 'default' || sort === 'title' ||
+    items.some(item => sortMetric(item, sort) !== undefined));
+}
+
+export function sortDiscoveryItems(items: OnlineMidiItem[], sort: DiscoverySort, locale: string) {
+  if (sort === 'default') return items;
+  if (sort === 'title') {
+    const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+    return [...items].sort((a, b) => collator.compare(a.title, b.title));
+  }
+  const direction = sort === 'oldest' ? 1 : -1;
+  return items.map(item => ({ item, metric: sortMetric(item, sort) }))
+    .sort((a, b) => a.metric === undefined ? Number(b.metric !== undefined)
+      : b.metric === undefined ? -1 : direction * (a.metric - b.metric))
+    .map(row => row.item);
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value)
+    ? [...new Set(value.filter((v): v is string => typeof v === 'string' && !!v.trim()))]
+    : [];
+}
+
+export function discoveryItem(value: unknown): OnlineMidiItem {
+  if (!value || typeof value !== 'object') throw Error('Invalid Discovery item');
+  const v = value as Record<string, unknown>;
+  if (typeof v.id !== 'string' || !v.id || typeof v.title !== 'string' || !v.title.trim())
+    throw Error('Missing Discovery item identity');
+  const artwork = typeof v.artwork === 'string' && v.artwork.trim() ? v.artwork.trim() : undefined;
+  const details: DiscoveryDetail[] = Array.isArray(v.details)
+    ? v.details.flatMap((d) => {
+        if (!d || typeof d.label !== 'string' || typeof d.value !== 'string' || !d.value.trim()) return [];
+        const avatar = typeof d.avatar === 'string' && d.avatar.trim() ? d.avatar.trim() : undefined;
+        return [{ label: d.label, value: d.value, ...(avatar ? { avatar } : {}) }];
+      })
+    : [];
+  for (const [key, label, avatarKey] of [
+    ['artist', 'Artist', 'artistAvatar'],
+    ['arranger', 'Arranger', 'arrangerAvatar'],
+    ['uploader', 'Uploader', 'uploaderAvatar'],
+  ] as const) {
+    const avatar = typeof v[avatarKey] === 'string' && v[avatarKey].trim() ? v[avatarKey].trim() : undefined;
+    const existing = details.find((d) => d.label.toLowerCase() === key);
+    if (existing) {
+      if (avatar && !existing.avatar) existing.avatar = avatar;
+    } else if (typeof v[key] === 'string' && v[key].trim()) {
+      details.push({ label, value: v[key].trim(), ...(avatar ? { avatar } : {}) });
+    }
+  }
+  return {
+    id: v.id,
+    title: v.title,
+    ...(artwork ? { artwork } : {}),
+    details,
+    tags: strings(v.tags),
+    instruments: strings(v.instruments),
+    canPreview: v.canPreview === true,
+    canDownload: v.canDownload === true,
+  };
+}
+
+export function discoveryPage(value: unknown): DiscoveryPage {
+  const page = value as DiscoveryPage;
+  if (!Array.isArray(page?.items) || !(page.nextCursor == null || typeof page.nextCursor === 'string'))
+    throw Error('Invalid Discovery page');
+  return { items: page.items.map(discoveryItem), nextCursor: page.nextCursor || null };
 }

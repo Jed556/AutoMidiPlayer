@@ -40,19 +40,22 @@
   $effect(() => {
     if (!viewport) return;
     const target = (hoverTarget ? viewport.closest(hoverTarget) : viewport) ?? viewport;
-    const update = () => { active = target.matches(':hover, :focus-within'); };
+    let hovered = target.matches(':hover');
+    const update = () => { active = hovered || target.matches(':focus-within'); };
+    const enter = () => { hovered = true; update(); };
+    const leave = () => { hovered = false; update(); };
     let disposed = false;
     // Focusout can fire while Svelte removes this text's parent row.
     const handleInteraction = () => queueMicrotask(() => { if (!disposed) update(); });
-    target.addEventListener('mouseenter', handleInteraction);
-    target.addEventListener('mouseleave', handleInteraction);
+    target.addEventListener('mouseenter', enter);
+    target.addEventListener('mouseleave', leave);
     target.addEventListener('focusin', handleInteraction);
     target.addEventListener('focusout', handleInteraction);
     update();
     return () => {
       disposed = true;
-      target.removeEventListener('mouseenter', handleInteraction);
-      target.removeEventListener('mouseleave', handleInteraction);
+      target.removeEventListener('mouseenter', enter);
+      target.removeEventListener('mouseleave', leave);
       target.removeEventListener('focusin', handleInteraction);
       target.removeEventListener('focusout', handleInteraction);
     };

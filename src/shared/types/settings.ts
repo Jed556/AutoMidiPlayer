@@ -1,3 +1,5 @@
+import type { MidiSourceInstallation } from './onlineMidi.js';
+
 export type ThemeMode = 'Light' | 'Dark' | 'System';
 
 export type KeypressMethod = 'SendInput' | 'PostMessage' | 'WindowsHook';
@@ -114,6 +116,8 @@ export interface AppSettings {
   mouseStopClick: MouseStopClickOption;
   hotkeys: HotkeyBinding[];
   midiFolder: string;
+  downloadToMidiFolder: boolean;
+  midiSources: MidiSourceInstallation[];
   autoScanMidiFolder: boolean;
   gameLocations: Record<string, string>;
   defaultBaseKeyOffset: number;

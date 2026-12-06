@@ -1,4 +1,5 @@
 const loaders = {
+  discover: () => import('./OnlineMidiView.svelte'),
   songs: () => import('./SongsView.svelte'),
   tracks: () => import('./TracksView.svelte'),
   studio: () => import('./StudioView.svelte'),

@@ -1,0 +1,443 @@
+<script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
+  import { cubicOut } from 'svelte/easing';
+  import type { TransitionConfig } from 'svelte/transition';
+  import type { DiscoverySource } from '$shared/types/onlineMidi';
+  import { api } from '../../backend';
+  import { t } from '../../i18n';
+  import { animationStore } from '../../state/animationStore.svelte';
+  import { settingsStore } from '../../state/settingsStore.svelte';
+  import Button from '../Common/Button.svelte';
+  import Dropdown from '../Common/Dropdown.svelte';
+  import GradientSweep from '../Common/GradientSweep.svelte';
+  import FluentIcon from '../Icons/FluentIcon.svelte';
+  import DiscoverySourceIcon from '../Common/DiscoverySourceIcon.svelte';
+  import SourceConnection from './SourceConnection.svelte';
+  import { tooltip } from '../../actions/tooltip';
+  import { notificationCenter } from '../../ui/notificationCenter.svelte';
+  import ToggleSwitch from '../Common/ToggleSwitch.svelte';
+
+  let directory = $state<DiscoverySource[]>([]);
+  let manifest = $state('');
+  let selectedPreset = $state('');
+  let busy = $state(false);
+  let directoryFailed = $state(false);
+  let copiedSourceId = $state<string | null>(null);
+  let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+  const installed = $derived(settingsStore.settings.midiSources);
+  const availablePresets = $derived(
+    directory.filter((s) => !installed.some((entry) => entry.id === s.id))
+  );
+  const manifestUrl = (source: DiscoverySource) => new URL('/manifest.json', source.origin).href;
+  const displayUrl = (url: string) => url.replace(/\/manifest\.json$/i, '');
+
+  function formatError(e: unknown): string {
+    return e instanceof Error ? e.message : String(e);
+  }
+
+  async function loadDirectory() {
+    busy = true;
+    directoryFailed = false;
+    try {
+      directory = await api.onlineMidi.directory();
+    } catch (e) {
+      directoryFailed = true;
+      notificationCenter.show({
+        type: 'error',
+        title: t('settings.midiSources'),
+        message: formatError(e),
+        action: {
+          label: t('discover.retry'),
+          onClick: () => { void loadDirectory(); },
+        },
+      });
+    } finally {
+      busy = false;
+    }
+  }
+  onMount(() => { void loadDirectory(); });
+  onDestroy(() => {
+    if (copyResetTimer) {
+      clearTimeout(copyResetTimer);
+      copyResetTimer = null;
+    }
+  });
+
+  async function openSourceUrl(url: string) {
+    try {
+      await api.settings.openUrl(url);
+    } catch (e) {
+      notificationCenter.error(t('settings.midiSources'), formatError(e));
+    }
+  }
+
+  async function copySourceUrl(sourceId: string, url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      copiedSourceId = sourceId;
+      if (copyResetTimer) clearTimeout(copyResetTimer);
+      copyResetTimer = setTimeout(() => {
+        copiedSourceId = null;
+        copyResetTimer = null;
+      }, 1800);
+    } catch (e) {
+      notificationCenter.error(t('settings.midiSources'), formatError(e));
+    }
+  }
+
+  async function change(action: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    try {
+      await action();
+    } catch (e) {
+      notificationCenter.error(t('settings.midiSources'), formatError(e));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function install() {
+    const url = manifest.trim();
+    if (!url) return;
+    const source = await api.onlineMidi.resolveSource(url);
+    if (installed.some(entry => entry.id === source.id)) throw new Error(t('settings.duplicateMidiSource'));
+    await settingsStore.saveMidiSources([...installed, source]);
+    manifest = '';
+  }
+
+  async function installPreset(preset: DiscoverySource) {
+    if (installed.some((entry) => entry.id === preset.id)) {
+      throw new Error(t('settings.duplicateMidiSource'));
+    }
+    await settingsStore.saveMidiSources([...installed, { id: preset.id, enabled: true }]);
+  }
+
+  const ROW_SWEEP_MASK =
+    'linear-gradient(to bottom, #000 0%, #000 42%, transparent 62%, transparent 100%)';
+
+  function isMotionReduced(): boolean {
+    return (
+      animationStore.isOff ||
+      animationStore.durationMs <= 0 ||
+      (typeof document !== 'undefined' && document.documentElement.classList.contains('no-animations')) ||
+      (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    );
+  }
+
+  function sourceRowReveal(node: Element): TransitionConfig {
+    if (isMotionReduced()) {
+      return { duration: 0 };
+    }
+    const height = node.getBoundingClientRect().height;
+    const duration = Math.round(animationStore.durationMs * 1.35);
+    return {
+      duration,
+      easing: cubicOut,
+      css: (t, u) => {
+        const h = (t * height).toFixed(2);
+        const y = (-u * 12).toFixed(2);
+        const pos = (u * 100).toFixed(2);
+        const opacity = Math.min(1, t * 1.4).toFixed(3);
+        return (
+          `overflow: hidden; height: ${h}px; opacity: ${opacity}; transform: translateY(${y}px);` +
+          ` -webkit-mask-image: ${ROW_SWEEP_MASK}; mask-image: ${ROW_SWEEP_MASK};` +
+          ` -webkit-mask-size: 100% 260%; mask-size: 100% 260%;` +
+          ` -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;` +
+          ` -webkit-mask-position: 0% ${pos}%; mask-position: 0% ${pos}%;`
+        );
+      },
+    };
+  }
+</script>
+
+<form novalidate onsubmit={event => { event.preventDefault(); if (manifest.trim()) void change(install); }}>
+  <input type="url" bind:value={manifest} aria-label={t('settings.sourceManifest')}
+    placeholder={t('settings.sourceManifest')} disabled={busy} required />
+  <GradientSweep
+    visible={availablePresets.length > 0}
+    direction="horizontal"
+    anchor="right"
+    collapseMargin="left"
+    marginAmount="8px"
+    overflowVisibleOnComplete={true}
+    reducedMotion={isMotionReduced()}
+  >
+    <Dropdown
+      class="preset-dropdown"
+      variant="standard"
+      width="auto"
+      align="right"
+      scaleAnchor="corner"
+      portalMenu={true}
+      disabled={busy || availablePresets.length === 0}
+      bind:value={selectedPreset}
+      placeholder={t('settings.defaultSources')}
+      ariaLabel={t('settings.defaultSources')}
+      title={t('settings.defaultSources')}
+      options={availablePresets.map((source) => ({
+        value: source.id,
+        label: source.name,
+        description: source.origin,
+        source,
+      }))}
+      onchange={(presetId) => {
+        const preset = availablePresets.find((s) => s.id === presetId);
+        selectedPreset = '';
+        if (preset) void change(() => installPreset(preset));
+      }}
+    >
+      {#snippet itemSnippet(opt)}
+        {@const preset = opt.source as DiscoverySource}
+        <div class="preset-option">
+          <DiscoverySourceIcon
+            sourceId={preset.id}
+            icon={preset.icon}
+            size={30}
+            radius={7}
+            fallback="GlobeSearch"
+            framed
+          />
+          <div class="preset-option-text">
+            <span class="preset-option-name">{preset.name}</span>
+            <span class="preset-option-origin">{preset.origin}</span>
+          </div>
+        </div>
+      {/snippet}
+    </Dropdown>
+  </GradientSweep>
+  <span class="add-source-slot">
+    <Button variant="ghost" size="icon" icon="Add" disabled={busy || !manifest.trim()}
+      title={t('settings.addMidiSource')} ariaLabel={t('settings.addMidiSource')}
+      onclick={() => change(install)} />
+  </span>
+</form>
+<div class="sources-body">
+  {#if !installed.length && !directoryFailed}
+    <p transition:sourceRowReveal>{t('settings.noInstalledMidiSources')}</p>
+  {/if}
+  <ul aria-label={t('settings.midiSources')}>
+  {#each installed as entry (entry.id)}
+    {@const preset = entry.custom ? undefined : directory.find(s => s.id === entry.id)}
+    {@const name = entry.custom?.manifest.name ?? preset?.name ?? entry.id}
+    {@const available = !!(entry.custom || preset)}
+    {@const sourceUrl = entry.custom ? displayUrl(entry.custom.manifestUrl) : preset?.origin}
+    {@const isCopied = copiedSourceId === entry.id}
+    <li class="source-item" transition:sourceRowReveal>
+      <div class="source-row">
+        <DiscoverySourceIcon
+          sourceId={entry.id}
+          icon={entry.custom?.manifest.icon ?? preset?.icon}
+          size={56}
+          radius={10}
+          fallback="GlobeSearch"
+          framed
+        />
+        <div class="identity">
+          <strong>{name}</strong>
+          {#if sourceUrl}
+            <div class="source-link-row">
+              <button
+                type="button"
+                class="source-link"
+                onclick={() => void openSourceUrl(sourceUrl)}
+                use:tooltip={t('settings.openSourceUrl')}
+              >
+                {sourceUrl}
+              </button>
+              <button
+                type="button"
+                class="copy-link-btn"
+                class:copied={isCopied}
+                aria-label={t(isCopied ? 'settings.copiedSourceUrl' : 'settings.copySourceUrl')}
+                onclick={() => void copySourceUrl(entry.id, sourceUrl)}
+                use:tooltip={{
+                  text: t(isCopied ? 'settings.copiedSourceUrl' : 'settings.copySourceUrl'),
+                  delay: isCopied ? 0 : 80,
+                }}
+              >
+                <FluentIcon name={isCopied ? 'Checkmark' : 'Copy'} size={13} />
+              </button>
+            </div>
+          {:else}
+            <small>{t('settings.unavailableMidiSource')}</small>
+          {/if}
+          {#if preset || entry.custom}
+            <div class="source-tags">
+              <small class="trust" use:tooltip={t(preset ? 'settings.officialSource' : 'discover.customSource')}>
+                <FluentIcon name={preset ? 'ShieldTask16' : 'AddSquare24'} size={13} />
+                <span class="tag-label">{t(preset ? 'settings.sourceOfficial' : 'settings.sourceCustom')}</span>
+              </small>
+              {#if entry.enabled}
+                <SourceConnection url={entry.custom?.manifestUrl ?? manifestUrl(preset!)} />
+              {/if}
+            </div>
+          {/if}
+        </div>
+        <div class="source-actions">
+          <ToggleSwitch bind:checked={() => entry.enabled && available, enabled =>
+            void change(() => settingsStore.saveMidiSources(installed.map(s => s.id === entry.id ? { ...s, enabled } : s)))} disabled={busy || !available}
+            title={t('settings.enableMidiSource', { name })}
+          />
+          <Button variant="ghost" size="icon" colorMode="danger" icon="Delete" disabled={busy} title={t('settings.removeMidiSource', { name })}
+            onclick={() => change(() => settingsStore.saveMidiSources(installed.filter(s => s.id !== entry.id)))} />
+        </div>
+      </div>
+    </li>
+  {/each}
+  </ul>
+</div>
+
+<style>
+  form { display: flex; align-items: center; gap: 0; }
+  .add-source-slot { display: inline-flex; flex-shrink: 0; margin-left: 8px; }
+  .sources-body { display: flex; flex-direction: column; }
+  ul { display: flex; flex-direction: column; gap: 0; padding: 0; margin: 0; list-style: none; }
+  .source-item { list-style: none; }
+  .source-tags { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--text-secondary); }
+  .trust { display: inline-flex; width: fit-content; align-items: center; gap: 4px; line-height: 1; }
+  .tag-label { text-box: trim-both cap alphabetic; }
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 36px;
+    box-sizing: border-box;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--text-primary);
+    background: var(--control-fill);
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    transition: background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+    outline: none;
+  }
+  input:hover:not(:disabled) { background: var(--control-fill-hover); }
+  input:focus-visible,
+  input:focus {
+    border-color: var(--accent, var(--accent-color));
+    box-shadow: 0 0 0 2px var(--accent-glow, rgba(29, 185, 84, 0.35)), 0 0 8px var(--accent-glow, rgba(29, 185, 84, 0.2));
+    outline: none;
+  }
+  form :global(.preset-dropdown) { flex-shrink: 0; }
+  form :global(.preset-dropdown .dropdown-trigger) {
+    height: 36px;
+    border-radius: var(--radius-md);
+  }
+  .preset-option {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    min-width: 0;
+    width: 100%;
+  }
+  .preset-option-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    min-width: 0;
+  }
+  .preset-option-name {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-primary);
+    line-height: 1.25;
+  }
+  .preset-option-origin {
+    font-size: 11px;
+    color: var(--text-secondary);
+    line-height: 1.25;
+    margin-top: 2px;
+  }
+  .source-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-top: 1px solid var(--border-subtle);
+    padding: 10px 0;
+  }
+  .source-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .identity { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .source-link-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    min-height: 20px;
+  }
+  .source-link {
+    background: transparent;
+    border: none;
+    padding: 0;
+    margin: 0;
+    font: inherit;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-secondary);
+    text-align: left;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: color var(--transition-fast);
+  }
+  .source-link:hover,
+  .source-link:focus-visible {
+    color: var(--text-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .source-link:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--accent-glow, rgba(29, 185, 84, 0.35));
+  }
+  .copy-link-btn {
+    border: none;
+    background: transparent;
+    padding: 0;
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: color var(--transition-fast), background var(--transition-fast), transform var(--transition-fast);
+  }
+  .copy-link-btn:hover {
+    color: var(--text-primary);
+    background: var(--control-fill-hover);
+  }
+  .copy-link-btn:active {
+    transform: scale(0.92);
+  }
+  .copy-link-btn.copied {
+    color: var(--accent, var(--accent-color));
+  }
+  .copy-link-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--accent-glow, rgba(29, 185, 84, 0.35));
+  }
+  strong, small { display: block; }
+  strong { font-size: 13px; font-weight: 600; line-height: 20px; }
+  small, p { font-size: 12px; color: var(--text-secondary); margin: 0; overflow-wrap: anywhere; }
+  @media (prefers-reduced-motion: reduce) {
+    input,
+    .source-link,
+    .copy-link-btn { transition: none; }
+    .copy-link-btn:active { transform: none; }
+  }
+  :global(.no-animations) input,
+  :global(.no-animations) .source-link,
+  :global(.no-animations) .copy-link-btn { transition: none; }
+  :global(.no-animations) .copy-link-btn:active { transform: none; }
+</style>

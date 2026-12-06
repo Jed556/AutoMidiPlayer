@@ -5,7 +5,7 @@ const LOOKAHEAD: usize = 256; // 5.8 ms at the synth's 44.1 kHz sample rate.
 /// Bounded automatic gain for the complete SoundFont mix, before user volume.
 /// Stereo channels share gain and peak protection so pan positions stay intact.
 pub(super) struct VolumeNormalizer {
-    enabled: bool,
+    pub(super) enabled: bool,
     blend: f32,
     blend_step: f32,
     gain: f32,

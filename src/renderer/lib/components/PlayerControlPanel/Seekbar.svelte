@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, untrack } from "svelte";
   import { createFrameResizeObserver } from "../../utils/frameResizeObserver";
   import { portal } from "../../actions/portal";
   import { animationStore } from "../../state/animationStore.svelte";
@@ -18,6 +18,8 @@
     thumbToolTipOptions?: string;
     thumbToolTipFallback?: string;
     disabled?: boolean;
+    /** Tints the idle fill and thumb with the accent color (Discovery preview). */
+    tinted?: boolean;
     previewValue?: number;
     isPreviewActive?: boolean;
     isSelectionRangeEnabled?: boolean;
@@ -43,6 +45,7 @@
     thumbToolTipOptions = "",
     thumbToolTipFallback = "0:00",
     disabled = false,
+    tinted = false,
     previewValue = $bindable(0),
     isPreviewActive = $bindable(false),
     isSelectionRangeEnabled = false,
@@ -92,6 +95,18 @@
   let popupWidth = $state(44);
   let hoverHideTimer: any = null;
   let easingResetTimer: any = null;
+  let modeSwitchPercent = $state<number | null>(null);
+  let modeSwitchRaf: number | null = null;
+  let previousTinted: boolean | undefined = undefined;
+  let lastRenderedPercent = 0;
+
+  function cancelModeSwitch() {
+    if (modeSwitchRaf !== null) {
+      cancelAnimationFrame(modeSwitchRaf);
+      modeSwitchRaf = null;
+    }
+    modeSwitchPercent = null;
+  }
 
   $effect(() => {
     // When songId or duration changes or position resets externally while not holding pointer,
@@ -122,7 +137,7 @@
         : value,
   );
 
-  let progressPercent = $derived(
+  let rawProgressPercent = $derived(
     effectiveMax > effectiveMin
       ? Math.max(
           0,
@@ -134,6 +149,48 @@
         )
       : 0,
   );
+
+  let progressPercent = $derived(modeSwitchPercent ?? rawProgressPercent);
+
+  $effect.pre(() => {
+    const currentTinted = tinted;
+    if (previousTinted !== undefined && previousTinted !== currentTinted) {
+      const from = lastRenderedPercent;
+      cancelModeSwitch();
+      const duration = untrack(() => activeAnimDurationMs);
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (
+        duration > 0 &&
+        !prefersReducedMotion &&
+        typeof requestAnimationFrame !== "undefined"
+      ) {
+        modeSwitchPercent = from;
+        const startTime = performance.now();
+        const step = (now: number) => {
+          const p = Math.min(1, Math.max(0, (now - startTime) / duration));
+          const target = untrack(() => rawProgressPercent);
+          if (p >= 1) {
+            modeSwitchRaf = null;
+            modeSwitchPercent = null;
+            return;
+          }
+          const eased = 1 - Math.pow(1 - p, 3);
+          const next = from + (target - from) * eased;
+          modeSwitchPercent = next;
+          lastRenderedPercent = next;
+          modeSwitchRaf = requestAnimationFrame(step);
+        };
+        modeSwitchRaf = requestAnimationFrame(step);
+      }
+    }
+    previousTinted = currentTinted;
+  });
+
+  $effect(() => {
+    lastRenderedPercent = progressPercent;
+  });
 
   let selectionRangeLeft = $derived(
     effectiveMax > effectiveMin
@@ -342,6 +399,7 @@
       clearTimeout(easingResetTimer);
       easingResetTimer = null;
     }
+    cancelModeSwitch();
 
     isPointerDown = true;
     isScrubbing = false;
@@ -509,6 +567,7 @@
   onDestroy(() => {
     if (hoverHideTimer) clearTimeout(hoverHideTimer);
     if (easingResetTimer) clearTimeout(easingResetTimer);
+    cancelModeSwitch();
     if (resizeObserver) resizeObserver.disconnect();
   });
 
@@ -524,6 +583,7 @@
 <div
   class="amp-seekbar {className}"
   class:is-disabled={disabled}
+  class:is-tinted={tinted}
   class:is-hovered={isHovered}
   class:is-pointer-down={isPointerDown}
   class:is-scrubbing={isScrubbing}
@@ -690,8 +750,13 @@
     border-radius: 2px;
     background-color: var(--text-primary, #ffffff);
     transition:
-      background-color var(--transition-fast, 0.16s ease),
+      background-color var(--transition-normal, 0.2s ease),
       width var(--seek-duration, 0s) cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  /* Discovery preview: the idle fill leans toward the accent so it reads as a preview. */
+  .amp-seekbar.is-tinted:not(.is-hovered):not(.is-pointer-down):not(.is-scrubbing) .filled-track {
+    background-color: color-mix(in srgb, var(--accent-color, #1db954) 60%, color-mix(in srgb, var(--text-primary, #ffffff) 65%, var(--bg-app, #000000)));
   }
 
   /* WPF BaseStyles Trigger: On Hover / Pointer Down / Drag, Filled Track turns to SystemAccentColor */
@@ -704,7 +769,7 @@
   /* Immediate zero-lag width tracking only when actively scrubbing (dragging) */
   .amp-seekbar.is-scrubbing .filled-track {
     transition:
-      background-color var(--transition-fast, 0.16s ease),
+      background-color var(--transition-normal, 0.2s ease),
       width 0s linear !important;
   }
 
@@ -716,7 +781,7 @@
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    background: var(--text-primary, #ffffff);
+    background-color: var(--text-primary, #ffffff);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
     transform: translate(-50%, -50%) scale(0);
     opacity: 0;
@@ -792,5 +857,12 @@
   .popup-text {
     display: block;
     line-height: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .filled-track,
+    .seekbar-thumb {
+      transition: none;
+    }
   }
 </style>

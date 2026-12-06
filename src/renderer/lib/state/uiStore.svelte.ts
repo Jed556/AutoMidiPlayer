@@ -42,7 +42,7 @@ class UiStore {
   tabHistoryIndex = $state<number>(0);
   private _isNavigatingHistory = false;
   preSettingsDrawerWidth: number | null = null;
-  preStudioNavWidth: number | null = null;
+  preRightSidebarNavWidth: number | null = null;
 
   // Window & Screen Responsiveness
   windowWidth = $state<number>(typeof window !== 'undefined' ? window.innerWidth : 1200);
@@ -50,14 +50,15 @@ class UiStore {
 
   updateWindowWidth(w: number) {
     this.windowWidth = w;
-    if (this.isSmallScreen && this.activeTab === 'studio' && this.libraryWidth > 85) {
-      this.studioSidebarCollapsed = true;
+    if (this.isSmallScreen && this.libraryWidth > 85) {
+      if (this.activeTab === 'studio') this.studioSidebarCollapsed = true;
+      if (this.activeTab === 'discover') this.discoverySidebarCollapsed = true;
     }
     if (this.isSmallScreen && this.libraryWidth > 280) {
       this.setLibraryWidth(260, false);
     }
-    if (this.isSmallScreen && this.preStudioNavWidth && this.preStudioNavWidth > 280) {
-      this.preStudioNavWidth = 260;
+    if (this.isSmallScreen && this.preRightSidebarNavWidth && this.preRightSidebarNavWidth > 280) {
+      this.preRightSidebarNavWidth = 260;
     }
     if (this.isSmallScreen && this.preSettingsDrawerWidth && this.preSettingsDrawerWidth > 280) {
       this.preSettingsDrawerWidth = 260;
@@ -69,6 +70,7 @@ class UiStore {
 
   // Studio Sidebar Collapse State
   studioSidebarCollapsed = $state<boolean>(DEFAULT_UI_PREFERENCES.studioSidebarCollapsed);
+  discoverySidebarCollapsed = $state(true);
   studio = $state(normalizeStudio());
   songsSortMode = $state<NonNullable<UiPreferences['songsSortMode']>>(DEFAULT_UI_PREFERENCES.songsSortMode);
   songsSortDirection = $state<'asc' | 'desc'>(DEFAULT_UI_PREFERENCES.songsSortDirection);
@@ -125,35 +127,46 @@ class UiStore {
     if (this.studioSidebarCollapsed === collapsed) return;
     this.studioSidebarCollapsed = collapsed;
 
-    if (this.activeTab === 'studio' && this.isSmallScreen) {
-      if (!collapsed) {
-        // Right drawer is expanding/showing: force left navigation drawer to shrink to collapsed mode (80px)
-        if (this.libraryWidth > 85) {
-          this.preStudioNavWidth = this.libraryWidth;
-          this.setLibraryWidth(80, false);
-        } else {
-          this.preStudioNavWidth = null;
-        }
-      } else {
-        // Right drawer is collapsing/hiding: restore state before studio view drawer was pulled
-        if (this.preStudioNavWidth !== null && this.preStudioNavWidth > 85) {
-          this.setLibraryWidth(this.preStudioNavWidth, false);
-        }
-      }
-    }
+    if (this.activeTab === 'studio') this.coordinateRightSidebar(collapsed);
   };
+
+  setDiscoverySidebarCollapsed(collapsed: boolean) {
+    if (this.discoverySidebarCollapsed === collapsed) return;
+    this.discoverySidebarCollapsed = collapsed;
+    if (this.activeTab === 'discover') this.coordinateRightSidebar(collapsed);
+  }
+
+  private coordinateRightSidebar(collapsed: boolean) {
+    if (!collapsed && this.isSmallScreen) {
+      this.preRightSidebarNavWidth = this.libraryWidth > 85 ? this.libraryWidth : null;
+      this.setLibraryWidth(80, false);
+    } else if (collapsed && this.preRightSidebarNavWidth !== null) {
+      this.setLibraryWidth(this.preRightSidebarNavWidth, false);
+      this.preRightSidebarNavWidth = null;
+    }
+  }
 
   toggleStudioSidebar = () => {
     this.setStudioSidebarCollapsed(!this.studioSidebarCollapsed);
   };
 
+  requestedSettingsSection: string | undefined;
+
+  openMidiSourceSettings() {
+    this.requestedSettingsSection = 'section-midi-sources';
+    this.activeTab = 'settings';
+  }
+
   private handleTabTransition(fromTab: string, toTab: string) {
+    if (fromTab === 'settings') this.requestedSettingsSection = undefined;
+    if (fromTab === 'discover') this.setDiscoverySidebarCollapsed(true);
+
     // 1. Settings tab transitions
     if (fromTab !== 'settings' && toTab === 'settings') {
-      const currentWidth = this.libraryWidth > 85 ? this.libraryWidth : this.preStudioNavWidth;
+      const currentWidth = this.libraryWidth > 85 ? this.libraryWidth : this.preRightSidebarNavWidth;
       if (currentWidth && currentWidth > 85) {
         this.preSettingsDrawerWidth = currentWidth;
-        this.preStudioNavWidth = null;
+        this.preRightSidebarNavWidth = null;
         this.setLibraryWidth(80, false);
       } else {
         this.preSettingsDrawerWidth = null;
@@ -164,11 +177,11 @@ class UiStore {
         this.preSettingsDrawerWidth = null;
         if (toTab === 'studio') {
           if (!this.studioSidebarCollapsed && this.isSmallScreen) {
-            this.preStudioNavWidth = restored;
+            this.preRightSidebarNavWidth = restored;
             this.setLibraryWidth(80, false);
           } else {
             this.setLibraryWidth(restored, false);
-            this.preStudioNavWidth = null;
+            this.preRightSidebarNavWidth = null;
           }
         } else {
           this.setLibraryWidth(restored, false);
@@ -181,18 +194,18 @@ class UiStore {
       if (fromTab !== 'settings') {
         if (!this.studioSidebarCollapsed && this.isSmallScreen) {
           if (this.libraryWidth > 85) {
-            this.preStudioNavWidth = this.libraryWidth;
+            this.preRightSidebarNavWidth = this.libraryWidth;
             this.setLibraryWidth(80, false);
           } else {
-            this.preStudioNavWidth = null;
+            this.preRightSidebarNavWidth = null;
           }
         }
       }
     } else if (fromTab === 'studio' && toTab !== 'studio') {
       if (toTab !== 'settings') {
-        if (this.preStudioNavWidth !== null && this.preStudioNavWidth > 85) {
-          this.setLibraryWidth(this.preStudioNavWidth, false);
-          this.preStudioNavWidth = null;
+        if (this.preRightSidebarNavWidth !== null && this.preRightSidebarNavWidth > 85) {
+          this.setLibraryWidth(this.preRightSidebarNavWidth, false);
+          this.preRightSidebarNavWidth = null;
         }
       }
     }
@@ -261,6 +274,10 @@ class UiStore {
     const maxW = this.isSmallScreen ? 280 : 385;
     const clamped = width <= 85 ? 80 : Math.min(Math.max(width, 220), maxW);
     this.libraryWidth = clamped;
+    if (isUserAction && this.activeTab === 'discover') {
+      this.preRightSidebarNavWidth = null;
+      if (this.isSmallScreen && clamped > 85) this.discoverySidebarCollapsed = true;
+    }
     if (isUserAction && this.activeTab === 'studio' && this.isSmallScreen && clamped > 85) {
       this.studioSidebarCollapsed = true;
     }
@@ -268,9 +285,9 @@ class UiStore {
     if (isUserAction) {
       if (this.activeTab === 'studio') {
         if (clamped > 85) {
-          this.preStudioNavWidth = clamped;
+          this.preRightSidebarNavWidth = clamped;
         } else {
-          this.preStudioNavWidth = null;
+          this.preRightSidebarNavWidth = null;
         }
       } else if (this.activeTab === 'settings') {
         if (clamped > 85) {

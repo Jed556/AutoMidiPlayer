@@ -491,6 +491,22 @@ test('cache cleanup prevents double clicks, refreshes usage, and recovers from r
   assert.equal(h.store.storageLoading, false);
 });
 
+test('WebView cleanup waits for the browser and leaves the Discovery cache alone', async () => {
+  const h = await harness();
+  let finish;
+  let discoveryCalls = 0;
+  h.api.settings.clearWebViewCache = () => new Promise(resolve => { finish = resolve; });
+  h.api.settings.clearDiscoverCache = async () => { discoveryCalls++; return 0; };
+  const clearing = h.store.clearCache('webview');
+  await h.store.clearCache();
+  assert.equal(h.store.isClearingCache, true);
+  assert.equal(discoveryCalls, 0);
+  finish();
+  await clearing;
+  assert.equal(h.store.isClearingCache, false);
+  assert.equal(h.store.storageUsage.totalBytes, 71);
+});
+
 test('unfinished onboarding defers runtime work, even with a saved folder', async () => {
   const h = await harness({ onboardingCompleted: false, midiFolder: 'C:/Music', autoScanMidiFolder: true });
   const hotkeys = [];

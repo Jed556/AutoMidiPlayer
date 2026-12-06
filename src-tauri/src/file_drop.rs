@@ -5,7 +5,7 @@ use std::ptr;
 
 use tauri::{AppHandle, Emitter, Manager};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller4;
-use windows::core::Interface;
+use webview2_windows_core::Interface;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Security::{
     GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
@@ -167,7 +167,7 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
                 let _ = controller4.SetAllowExternalDrop(false);
             }
             revoke_drop_targets(main_hwnd);
-            let mut parent_hwnd = windows::Win32::Foundation::HWND::default();
+            let mut parent_hwnd = Default::default();
             if controller.ParentWindow(&mut parent_hwnd).is_ok() {
                 let parent = parent_hwnd.0 as HWND;
                 if !parent.is_null() && parent != main_hwnd {

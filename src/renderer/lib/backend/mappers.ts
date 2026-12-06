@@ -131,11 +131,20 @@ function parseKeyMarkers(keyChanges?: string): KeyChangeMarker[] {
   }
 }
 
-export function songRecordToMidiFile(record: RawSongRecord): MidiFile {
+export function songRecordToMidiFile(
+  record: RawSongRecord,
+  convertFileSrc?: (filePath: string) => string,
+): MidiFile {
   const durationMs = record.cachedDurationMs ?? 0;
   const bpm = record.bpm ?? record.cachedNativeBpm ?? 120;
   const fileName = record.path.split(/[/\\]/).pop()?.replace(/\.midi?$/i, '') || 'Unknown Song';
   const keyMarkers = parseKeyMarkers(record.keyChanges);
+  const rawImagePath = record.imagePath?.trim();
+  const coverArtUrl = rawImagePath
+    ? (/^(https?:|data:|asset:|blob:)/i.test(rawImagePath)
+      ? rawImagePath
+      : (convertFileSrc ? convertFileSrc(rawImagePath) : undefined))
+    : undefined;
 
   return {
     id: record.id,
@@ -162,6 +171,7 @@ export function songRecordToMidiFile(record: RawSongRecord): MidiFile {
     enableKeyChangeMarkers: record.enableKeyChangeMarkers ?? DEFAULT_APP_SETTINGS.defaultEnableKeyChangeMarkers,
     dateAdded: record.dateAdded || new Date().toISOString(),
     filePath: record.path,
+    coverArtUrl,
     isMissing: record.isMissing,
     isFavorite: false,
     tracks: [],

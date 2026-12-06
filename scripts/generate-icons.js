@@ -25,6 +25,10 @@ function parseSvg(svgContent) {
 // Size preference order: 24 -> 20 -> 16 -> 28 -> 32 -> 12 -> 48
 const FLUENT_ICONS = [
   { symbol: 'Add', base: 'add' },
+  { symbol: 'AddSquare24', base: 'add_square', size: 24 },
+  { symbol: 'PlugConnected24', base: 'plug_connected', size: 24 },
+  { symbol: 'PlugDisconnected24', base: 'plug_disconnected', size: 24 },
+  { symbol: 'ShieldTask16', base: 'shield_task', size: 16 },
   { symbol: 'AppsListDetail', base: 'apps_list_detail' },
   { symbol: 'ArrowAutofitContent', base: 'arrow_autofit_content' },
   { symbol: 'ArrowAutofitHeight', base: 'arrow_autofit_height' },

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { loadUiPreferences, saveUiPreferences } from '../../backend/preferences.js';
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick, type Snippet } from 'svelte';
   import { playbackStore, type AutoplayQueueItem } from '../../state/playbackStore.svelte';
   import { libraryStore, LIKED_SONGS_PLAYLIST_ID, type PlaylistInfo } from '../../state/libraryStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
@@ -18,6 +18,7 @@
   import type { MidiFile } from '$shared/types/midi';
 
   interface Props {
+    emptyContent?: Snippet;
     songs: MidiFile[];
     autoplayItems?: AutoplayQueueItem[];
     autoplayDividerLabel?: string;
@@ -45,6 +46,7 @@
   }
 
   let {
+    emptyContent,
     songs = [],
     autoplayItems = [],
     autoplayDividerLabel = '',
@@ -72,6 +74,7 @@
   }: Props = $props();
 
   // Root container ref
+  const showCustomEmpty = $derived(!!emptyContent && songs.length === 0 && autoplayItems.length === 0);
   let containerEl = $state<HTMLElement | null>(null);
   let tableBodyEl = $state<HTMLElement | null>(null);
   let internalScrollEl = $state<HTMLDivElement>();
@@ -1558,10 +1561,14 @@
   <!-- Virtualized Rows List Snippet -->
   {#snippet virtualizedRows()}
     {#if songs.length === 0 && autoplayItems.length === 0}
+      {#if emptyContent}
+        {@render emptyContent()}
+      {:else}
       <div class="empty-state">
         <FluentIcon name="MusicNote2" size={32} class="empty-icon" />
         <span class="empty-msg">{t('songs.noTracks')}</span>
       </div>
+      {/if}
     {:else}
       <!-- Top virtual spacer to preserve total scroll height -->
       {#if topSpacerHeight > 0}
@@ -1712,12 +1719,12 @@
       contentClass="table-body"
       bind:scrollContainer={internalScrollEl}
       onclick={handleTableBodyClick}
-      padding="4px 16px 16px 16px"
+      padding={showCustomEmpty ? '4px 16px' : '4px 16px 16px 16px'}
       gap="2px"
       fadeHeight={32}
       fadeRampDistance={28}
     >
-      <div bind:this={tableBodyEl} class="table-body-inner">
+      <div bind:this={tableBodyEl} class="table-body-inner" class:fill-empty={showCustomEmpty}>
         {@render virtualizedRows()}
       </div>
     </CustomScrollViewer>
@@ -2129,6 +2136,7 @@
     position: relative;
     width: 100%;
   }
+  .table-body-inner.fill-empty { flex: 1; }
 
   .virtual-spacer {
     width: 100%;

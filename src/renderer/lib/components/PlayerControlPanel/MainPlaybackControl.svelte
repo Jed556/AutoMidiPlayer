@@ -1,5 +1,9 @@
 <script lang="ts">
+  import type { TransitionConfig } from 'svelte/transition';
+  import { animationStore } from '../../state/animationStore.svelte';
+  import { discoveryPreviewStore } from '../../state/discoveryPreviewStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
+  import { uiStore } from '../../state/uiStore.svelte';
   import { t } from '../../i18n';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import PlayPauseIcon from '../Icons/PlayPauseIcon.svelte';
@@ -8,12 +12,78 @@
 
   let previewValue = $state(0);
   let isPreviewActive = $state(false);
+  let shouldShowPreviewBubble = $derived(
+    discoveryPreviewStore.isPlaying || (uiStore.activeTab === 'discover' && discoveryPreviewStore.hasPreview)
+  );
+  let previewBubbleVisible = $state(false);
+  // The seekbar follows the preview while a Discovery preview is actively playing.
+  let seekingPreview = $derived(discoveryPreviewStore.isPlaying);
+  let seekValue = $derived(seekingPreview ? discoveryPreviewStore.position : playbackStore.currentTimeSeconds);
+  let seekMax = $derived(seekingPreview ? discoveryPreviewStore.duration : playbackStore.durationSeconds);
+  let seekKey = $derived(
+    seekingPreview
+      ? `preview:${discoveryPreviewStore.sourceId}:${discoveryPreviewStore.item?.id ?? ''}`
+      : playbackStore.activeSong?.id
+  );
+
+  function handleSeek(value: number, options?: { immediate?: boolean }) {
+    if (seekingPreview) discoveryPreviewStore.seek(value);
+    else playbackStore.seek(value, options);
+  }
+
+  $effect(() => {
+    previewBubbleVisible = shouldShowPreviewBubble;
+  });
+
+  $effect(() => {
+    if (playbackStore.isPlaying && discoveryPreviewStore.hasPreview) {
+      discoveryPreviewStore.stop();
+    }
+  });
+
+  function previewBubble(_node: Element): TransitionConfig {
+    const duration = Math.round(animationStore.durationMs * 2);
+    if (
+      animationStore.isOff ||
+      duration <= 0 ||
+      (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    ) {
+      return { duration: 0 };
+    }
+    return {
+      duration,
+      easing: (t) => t,
+      css: (t) => {
+        const s = Math.sin(t * Math.PI * 0.5);
+        const inv = 1 - s;
+        const w0 = inv * inv * inv;
+        const w1 = 3 * inv * inv * s;
+        const w2 = 3 * inv * s * s;
+        const w3 = s * s * s;
+        const x = w0 * -3 + w1 * 24 + w2 * 32 + w3 * 13;
+        const y = w0 * -6 + w1 * -10 + w2 * 32 + w3 * 11;
+        const dx = x - 13;
+        const dy = y - 11;
+        const scale = 0.52 + 0.48 * s + 0.1 * Math.sin(Math.PI * Math.pow(s, 2.2));
+        const opacity = Math.min(1, s / 0.22);
+        const zIndex = s < 0.7 ? 1 : 3;
+        return `
+          transform: translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px) scale(${scale.toFixed(3)});
+          opacity: ${opacity.toFixed(3)};
+          z-index: ${zIndex};
+        `;
+      },
+    };
+  }
 
   function toggleAutoplay() {
     playbackStore.toggleAutoplay();
   }
 
   function togglePlay() {
+    if (!playbackStore.isPlaying && discoveryPreviewStore.hasPreview) {
+      discoveryPreviewStore.stop();
+    }
     playbackStore.togglePlay();
   }
 
@@ -88,15 +158,34 @@
     </div>
 
     <!-- Center Play/Pause Circle Button -->
-    <button
-      class="play-main-btn"
-      class:playing={playbackStore.isPlaying}
-      onclick={togglePlay}
-      disabled={!playbackStore.hasPlayableSong}
-      title={playbackStore.isPlaying ? t('player.pause') : t('player.play')}
-    >
-      <PlayPauseIcon playing={playbackStore.isPlaying} size={16} />
-    </button>
+    <div class="play-main-wrap">
+      <button
+        class="play-main-btn"
+        class:playing={playbackStore.isPlaying}
+        onclick={togglePlay}
+        disabled={!playbackStore.hasPlayableSong}
+        title={playbackStore.isPlaying ? t('player.pause') : t('player.play')}
+      >
+        <PlayPauseIcon playing={playbackStore.isPlaying} size={16} />
+      </button>
+      {#if previewBubbleVisible}
+        <button
+          type="button"
+          class="preview-bubble-btn"
+          class:playing={discoveryPreviewStore.isPlaying}
+          onclick={() => discoveryPreviewStore.togglePlayPause()}
+          title={discoveryPreviewStore.isPlaying ? t('discover.pausePreview') : t('discover.playPreview')}
+          aria-label={discoveryPreviewStore.isPlaying ? t('discover.pausePreview') : t('discover.playPreview')}
+          transition:previewBubble
+        >
+          <PlayPauseIcon
+            playing={discoveryPreviewStore.isPlaying}
+            size={10}
+            duration={animationStore.isOff ? 0 : animationStore.timing * 1.4}
+          />
+        </button>
+      {/if}
+    </div>
 
     <!-- Right transport side: Next, Loop, Listen Mode (Headphones) -->
     <div class="transport-group">
@@ -135,22 +224,23 @@
   <!-- Progress Bar (Grid MinWidth 400 with current, seekbar, total) -->
   <div class="seekbar-row">
     <span class="time-label current">
-      {formatTime(isPreviewActive ? previewValue : playbackStore.currentTimeSeconds)}
+      {formatTime(isPreviewActive ? previewValue : seekValue)}
     </span>
 
     <div class="seek-slider-wrap">
       <Seekbar
-        songId={playbackStore.activeSong?.id}
-        value={playbackStore.currentTimeSeconds}
-        max={playbackStore.durationSeconds || 100}
-        disabled={!playbackStore.activeSong}
+        songId={seekKey}
+        value={seekValue}
+        max={seekMax || 100}
+        disabled={seekingPreview ? !discoveryPreviewStore.duration : !playbackStore.activeSong}
+        tinted={seekingPreview}
         bind:previewValue
         bind:isPreviewActive
-        onseek={(val, opts) => playbackStore.seek(val, opts)}
+        onseek={handleSeek}
       />
     </div>
 
-    <span class="time-label total">{formatTime(playbackStore.durationSeconds)}</span>
+    <span class="time-label total">{formatTime(seekMax)}</span>
   </div>
 </div>
 
@@ -228,8 +318,21 @@
     opacity: 1;
   }
 
+  .play-main-wrap {
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    margin: 0 4px;
+  }
+
   /* Spotify-style PlayPauseButton: 32x32 circular button */
   .play-main-btn {
+    position: relative;
+    z-index: 2;
     width: 32px;
     height: 32px;
     border-radius: 50%;
@@ -240,7 +343,6 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    margin: 0 4px;
     transition: transform var(--transition-fast, 0.14s ease), background var(--transition-fast, 0.14s ease);
   }
 
@@ -256,6 +358,40 @@
   .play-main-btn:disabled {
     opacity: 0.35;
     cursor: not-allowed;
+  }
+
+  .preview-bubble-btn {
+    position: absolute;
+    right: -7px;
+    bottom: -5px;
+    z-index: 3;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border-radius: 50%;
+    border: none;
+    background: var(--accent-color, var(--accent, #1DB954));
+    color: var(--bg-app, #000000);
+    box-shadow: 0 0 0 2px var(--bg-app, #000000);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform var(--transition-fast, 0.14s ease), filter var(--transition-fast, 0.14s ease);
+  }
+
+  .preview-bubble-btn:is(:hover, :focus-visible) {
+    transform: scale(1.08);
+    filter: brightness(1.08);
+  }
+
+  .preview-bubble-btn:active {
+    transform: scale(0.94);
+  }
+
+  .preview-bubble-btn:focus-visible {
+    outline: 2px solid var(--accent-color, #1DB954);
+    outline-offset: 2px;
   }
 
   .seekbar-row {

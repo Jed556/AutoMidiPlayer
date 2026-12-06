@@ -120,6 +120,8 @@ pub struct SongMetadataUpdate {
     pub album: Option<String>,
     pub album_id: Option<String>,
     pub bpm: Option<f64>,
+    #[serde(default)]
+    pub image_path: Option<String>,
 }
 
 /// All fields edited together by the song details dialog.

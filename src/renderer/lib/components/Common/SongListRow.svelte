@@ -95,6 +95,7 @@
 
   let isActivelyPlaying = $derived(isCurrentSong && isPlaying);
   let menuBtnEl = $state<HTMLButtonElement | null>(null);
+  let brokenArtUrl = $state<string | null>(null);
 
   function applyRowMenuLayout(node: HTMLElement) {
     if (!menuBtnEl) return;
@@ -236,8 +237,16 @@
   <!-- Title Column: 40x40 thumbnail box + Title + Artist stacked -->
   <div class="col-title">
     <div class="art-box">
-      {#if song.coverArtUrl}
-        <img src={song.coverArtUrl} alt={song.title} class="art-img" draggable="false" loading="lazy" />
+      {#if song.coverArtUrl && song.coverArtUrl !== brokenArtUrl}
+        <img
+          src={song.coverArtUrl}
+          alt={song.title}
+          class="art-img"
+          decoding="async"
+          draggable="false"
+          loading="lazy"
+          onerror={() => (brokenArtUrl = song.coverArtUrl ?? null)}
+        />
       {:else}
         <FluentIcon name="MusicNote2" size={18} class="art-fallback-icon" />
       {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
   import { playbackStore } from '../state/playbackStore.svelte';
   import { gameStore } from '../state/gameStore.svelte';
   import { settingsStore } from '../state/settingsStore.svelte';
@@ -183,10 +184,7 @@
         label={t('sheet.sheetTitle', { title: playbackStore.activeSong.title })}
       />
     {:else}
-      <div class="no-song-container">
-        <FluentIcon name="Document" size={48} class="empty-icon" />
-        <span class="empty-msg">{t('sheet.noSongToGenerate')}</span>
-      </div>
+      <ViewEmptyState icon="Document" title={t('tracks.noSongLoaded')} description={t('sheet.noSongToGenerate')} />
     {/if}
   </div>
 </div>
@@ -387,21 +385,4 @@
     font-size: 12px;
   }
 
-  .no-song-container {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    height: 100%;
-    color: var(--text-tertiary);
-    gap: 12px;
-  }
-
-  .no-song-container :global(.empty-icon) {
-    opacity: 0.3;
-  }
-
-  .empty-msg {
-    font-size: 13px;
-  }
 </style>

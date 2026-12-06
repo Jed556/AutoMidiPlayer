@@ -235,12 +235,17 @@ class SettingsStore {
   private save() {
     try {
       // UI preferences and active-game selection are owned by their respective stores.
-      const { ui, activeGameId, selectedInstrumentIds, selectedLayoutIds, midiInputPortId, ...settings } = this.settings;
+      const { ui, activeGameId, selectedInstrumentIds, selectedLayoutIds, midiInputPortId, midiSources, ...settings } = this.settings;
       api.settings.updateSettings(settings).catch((error) => console.error('[SettingsStore] Save failed:', error));
       this.syncSongDefaults();
     } catch (e) {
       console.warn('[SettingsService] Save failed:', e);
     }
+  }
+
+  async saveMidiSources(midiSources: AppSettings['midiSources']) {
+    await api.settings.updateSettings({ midiSources });
+    this.settings.midiSources = midiSources;
   }
 
   private async saveOverlapSettings(patch: Partial<OverlapSettings>) {
@@ -444,14 +449,19 @@ class SettingsStore {
     }
   }
 
-  async clearCache() {
+  async clearCache(kind: 'discovery' | 'webview' = 'discovery') {
     if (this.isClearingCache) return;
     this.isClearingCache = true;
     ++this.storageRequest; // Ignore any scan started before this cleanup.
     try {
-      const bytes = await api.settings.clearDiscoverCache();
-      notificationCenter.success(t('settings.toastTitleCache'),
-        t('settings.toastCacheCleared', { size: (bytes / (1024 * 1024)).toFixed(2) }));
+      if (kind === 'webview') {
+        await api.settings.clearWebViewCache();
+        notificationCenter.success(t('settings.toastTitleCache'), t('settings.webViewCacheCleared'));
+      } else {
+        const bytes = await api.settings.clearDiscoverCache();
+        notificationCenter.success(t('settings.toastTitleCache'),
+          t('settings.toastCacheCleared', { size: (bytes / (1024 * 1024)).toFixed(2) }));
+      }
     } catch (error) {
       notificationCenter.error(t('common.error'), String(error));
     } finally {
@@ -507,6 +517,15 @@ class SettingsStore {
     this.settings = { ...createDefaultSettings(), onboardingCompleted: this.settings.onboardingCompleted };
     this.settings.autoCorrectThreshold = getDefaultAutoCorrectThreshold(this.autoCorrectThresholdTicks);
     api.settings.resetSettings()
+      .then(() => {
+        void api.settings.getSettings()
+          .then((saved) => {
+            if (Array.isArray(saved?.midiSources)) {
+              this.settings.midiSources = saved.midiSources;
+            }
+          })
+          .catch(() => {});
+      })
       .catch((error) => console.error('[SettingsStore] Failed to reset persisted settings:', error))
       .finally(() => this.save());
     this.syncHotkeys();

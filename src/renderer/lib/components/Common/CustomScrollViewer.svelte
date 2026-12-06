@@ -19,6 +19,7 @@
     overlayScrollbar?: boolean; // Draw the scrollbar over content without reserving a gutter.
     scrollContainer?: HTMLDivElement; // Bindable ref to the scrollable element
     persistenceKey?: string;
+    restoreScroll?: boolean;
     tabIndex?: number;
     ariaLabel?: string;
     onscroll?: (e: Event) => void;
@@ -47,6 +48,7 @@
     overlayScrollbar = false,
     scrollContainer = $bindable(),
     persistenceKey,
+    restoreScroll = true,
     tabIndex = -1,
     ariaLabel,
     onscroll: externalOnScroll,
@@ -113,7 +115,7 @@
   });
 
   $effect(() => {
-    if (internalScrollEl && persistenceKey) return attachScrollPersistence(internalScrollEl, persistenceKey);
+    if (internalScrollEl && persistenceKey) return attachScrollPersistence(internalScrollEl, persistenceKey, undefined, restoreScroll);
   });
 
   export function updateScrollFade() {

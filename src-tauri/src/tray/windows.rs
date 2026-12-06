@@ -4,7 +4,7 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{ChangeWindowMessageFilterEx, MSGFLT_ALLOW},
 };
 
-// tray-icon 0.25.1 uses this message for mouse events on its hidden window.
+// tray-icon 0.27.0 uses this message for mouse events on its hidden window.
 // Keep this in sync when upgrading tray-icon: it is not a public constant.
 const WM_USER_TRAYICON: u32 = 6002;
 

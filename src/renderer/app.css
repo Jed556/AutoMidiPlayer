@@ -60,6 +60,12 @@
   initial-value: #000000;
 }
 
+@property --preview-mask-bottom {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
 :root {
   --accent-color: #1DB954;
   --accent-glow: rgba(29, 185, 84, 0.25);
