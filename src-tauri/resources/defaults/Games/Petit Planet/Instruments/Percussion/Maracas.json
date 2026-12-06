@@ -1,0 +1,13 @@
+{
+  "id": "petitplanet-maracas",
+  "name": "Melody Maracas",
+  "category": "Percussion",
+  "type": "drum2",
+  "layoutStyle": "drums",
+  "keys": [
+    [60, 67]
+  ],
+  "keyboardLayouts": ["PetitPlanet_QWERTY_Percussion"],
+  "chordLayouts": [],
+  "fretLayouts": []
+}

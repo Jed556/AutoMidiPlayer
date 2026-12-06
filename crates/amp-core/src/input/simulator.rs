@@ -126,6 +126,35 @@ struct EnigoOutput {
     enigo: Enigo,
     #[cfg(windows)]
     wheel_window: Option<usize>,
+    /// Left/right/middle buttons pressed through mouse note bindings.
+    #[cfg(windows)]
+    mouse_held: [bool; 3],
+}
+
+/// Note bindings may name a mouse button (`mouseLeft`, ...); they parse to the
+/// Windows button virtual keys, which SendInput cannot press as keyboard input.
+#[cfg(windows)]
+fn mouse_binding(key: Key) -> Option<(usize, Button)> {
+    match key {
+        Key::LButton => Some((0, Button::Left)),
+        Key::RButton => Some((1, Button::Right)),
+        Key::MButton => Some((2, Button::Middle)),
+        _ => None,
+    }
+}
+
+/// Clicks must never land on Auto MIDI Player itself (e.g. while previewing).
+#[cfg(windows)]
+fn own_window_focused() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    // SAFETY: the foreground HWND is only queried for its owning process id.
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.is_null() { return false; }
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, &mut pid);
+        pid == std::process::id()
+    }
 }
 #[cfg(target_os = "macos")]
 #[link(name = "ApplicationServices", kind = "framework")]
@@ -138,6 +167,21 @@ impl KeyboardOutput for EnigoOutput {
         ServiceState::Unavailable
     }
     fn key(&mut self, key: Key, up: bool) -> Result<(), String> {
+        #[cfg(windows)]
+        if let Some((index, button)) = mouse_binding(key) {
+            // Release only buttons this backend pressed, so panic/cleanup releases
+            // never inject stray mouse-ups; skip presses while the app is focused.
+            if up {
+                if !self.mouse_held[index] { return Ok(()); }
+                self.enigo.button(button, Direction::Release).map_err(|e| e.to_string())?;
+                self.mouse_held[index] = false;
+                return Ok(());
+            }
+            if own_window_focused() { return Ok(()); }
+            self.enigo.button(button, Direction::Press).map_err(|e| e.to_string())?;
+            self.mouse_held[index] = true;
+            return Ok(());
+        }
         self.enigo.key(key, if up { Direction::Release } else { Direction::Press }).map_err(|e| e.to_string())
     }
     #[cfg(windows)]
@@ -245,7 +289,7 @@ impl KeySimulator {
             { format!("Keyboard output is unavailable: {error}. Enable Auto MIDI Player in System Settings > Privacy & Security > Accessibility, then press Start again.") }
             #[cfg(not(target_os = "macos"))]
             { error.to_string() }
-        })?, #[cfg(windows)] wheel_window: None }));
+        })?, #[cfg(windows)] wheel_window: None, #[cfg(windows)] mouse_held: [false; 3] }));
         self.observation = ServiceStatus::new(ServiceState::Ready);
         Ok(())
     }

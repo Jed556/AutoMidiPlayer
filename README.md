@@ -36,6 +36,7 @@
 | **Heartopia** | Piano variations, plus string, wind, and percussion instruments in two-row and three-row layouts |
 | **Core Keeper** | Pocket Piano, Drumkit, Cello, Harp, Flute, and Ocarina |
 | **Harry Potter: Magic Awakened (HPMA)** | Piano (14-key and 36-key) |
+| **Petit Planet** | Melody Recorder, Melody Mini Guitar (Keyboard and pad-only Chords modes), Melody Maracas, and Melody Mini Snare Drum (F and J) |
 
 See the [Support wiki page][wiki-support] for details on supported games, instruments, and keyboard layouts.
 
@@ -199,8 +200,15 @@ Special thanks to **[Lunaferlone](https://github.com/Lunaferlone)** for helping 
 * This project’s source code is licensed under the [GNU General Public License v3.0](LICENSE).
 * This project is based on [sabihoshi/GenshinLyreMidiPlayer][GenshinLyreMidiPlayer]. Original attribution and upstream notices are preserved in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
 * "**Auto MIDI Player**" and its logo are trademarks of Jed556. Trademark and branding use are governed by [TRADEMARK.md](TRADEMARK.md).
-* This project is not affiliated with or endorsed by miHoYo, KURO GAMES, XD, thatgamecompany, Roblox Corporation, Hotta Studio, Pugstorm, Everstone Studio, or any other rights holder. Genshin Impact™, Wuthering Waves™, Heartopia™, Sky: Children of the Light™, Roblox™, Neverness to Everness™, Core Keeper™, Where Winds Meet™, and other game titles and properties belong to their respective owners.
+* This project is not affiliated with or endorsed by miHoYo, KURO GAMES, XD, thatgamecompany, Roblox Corporation, Hotta Studio, Pugstorm, Everstone Studio, or any other rights holder. Genshin Impact™, Wuthering Waves™, Heartopia™, Sky: Children of the Light™, Roblox™, Neverness to Everness™, Core Keeper™, Where Winds Meet™, Petit Planet™, and other game titles and properties belong to their respective owners.
 * Third-party libraries and other resources used by this project may be distributed under different licenses and are listed in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
+
+## MIDI Source Add-ons & Takedowns (DMCA)
+
+* Only MIDI Source add-ons explicitly marked as **Official** in Auto MIDI Player are made and maintained by Jed556. All other add-ons (including **Custom** sources added by URL and third-party add-ons) are independent services created, hosted, and operated by their respective owners and are not made, hosted, or endorsed by Auto MIDI Player or Jed556.
+* Auto MIDI Player does not host or distribute third-party MIDI catalogs. Add-on owners are solely responsible for the catalogs, MIDI files, artwork, and metadata they serve.
+* For copyright, DMCA, or content takedown requests, please contact the respective add-on owner (or the upstream catalog host serving the files) directly. For requests specifically regarding an **Official** add-on maintained by Jed556, contact Jed556 through this repository.
+* See the [MIDI Source Add-ons & DMCA Disclaimer](https://github.com/Jed556/AutoMidiPlayer/wiki/Disclaimer#addons-dmca) for additional details.
 
 <br/>
 

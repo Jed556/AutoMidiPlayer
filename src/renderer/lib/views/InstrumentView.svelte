@@ -24,7 +24,7 @@
   import GameIcon from '../components/Common/GameIcon.svelte';
   import { toastOffset } from '../actions/toastOffset';
   import { createDropdownState } from '../ui/dropdownState.svelte';
-  import { chordPadPitches, InstrumentInput, keyboardPitches, resolveGuitarKeyAction, resolveKeyPageAction } from '../utils/instrumentInput';
+  import { chordPadPitches, InstrumentInput, keyboardPitches, mouseBindingI18nKey, resolveGuitarKeyAction, resolveKeyPageAction } from '../utils/instrumentInput';
   import { PressHighlights } from '../utils/pressHighlights';
   import type { ArrangementState } from '../../../shared/types/ipc';
   import { createPianoRows, createPianoSlots, hasInGameInstrumentLayout, pianoRange, type PianoSlot } from '../utils/instrumentKeyboard';
@@ -111,6 +111,7 @@
       instrumentId?: string;
       layoutId?: string;
       inputMode?: string;
+      paged?: boolean;
     },
   ) {
     const content = viewport.querySelector('.inst-stage') as HTMLDivElement;
@@ -129,6 +130,7 @@
     let naturalGameWidth = 0;
     let naturalGameHeight = 0;
     let naturalPianoHeight = 0;
+    let naturalPageBarHeight = 0;
     let wheelOverhead = 0;
     let hasWheel = false;
     let current: StageReveal | null = null;
@@ -138,6 +140,7 @@
     function syncGameDomMetrics() {
       const wrap = game.querySelector('.wheel-canvas-wrap') as HTMLElement | null;
       const inner = game.firstElementChild as HTMLElement | null;
+      const pageBar = content.querySelector('.key-page-slot') as HTMLElement | null;
       hasWheel = Boolean(wrap);
       if (wrap && game.offsetHeight > 0) {
         wheelOverhead = Math.max(0, game.offsetHeight - wrap.offsetHeight);
@@ -148,10 +151,11 @@
       if (!hasWheel && game.offsetHeight > 0) {
         naturalGameHeight = game.offsetHeight;
       }
+      naturalPageBarHeight = pageBar && pageBar.offsetHeight > 0 ? pageBar.offsetHeight + 10 : 0;
     }
 
     function resolveGameMetrics(pianoReveal: number, gapReveal: number): { height: number; scale: number } {
-      const reservedBelow = pianoReveal * naturalPianoHeight + gapReveal * 24;
+      const reservedBelow = pianoReveal * naturalPianoHeight + gapReveal * 24 + naturalPageBarHeight;
       if (hasWheel) {
         const verticalPad = pianoReveal > 0.01 ? 28 : 70;
         const freeHeight = (availableHeight - reservedBelow - wheelOverhead - verticalPad) * 0.88;
@@ -184,7 +188,7 @@
       const gameHeight = gameReveal * effectiveGameHeight;
       const pianoHeight = pianoReveal * naturalPianoHeight;
       const gap = gapReveal * 24;
-      const height = Math.max(1, gameHeight + pianoHeight + gap);
+      const height = Math.max(1, gameHeight + pianoHeight + gap + naturalPageBarHeight);
       const scale = Math.min(1, availableWidth / stageWidth, availableHeight / height);
       gameSlot.style.height = `${gameHeight}px`;
       pianoSlot.style.height = `${pianoHeight}px`;
@@ -220,7 +224,7 @@
       pianoStageWidth = stageWidth;
       const widthScale = Math.min(1, availableWidth / stageWidth);
       const baseGameHeight = hasWheel ? BASE_WHEEL_SIZE + wheelOverhead : naturalGameHeight;
-      compactStage = options.hasGame && availableHeight < (baseGameHeight + naturalPianoHeight + 24) * widthScale * 0.85;
+      compactStage = options.hasGame && availableHeight < (baseGameHeight + naturalPianoHeight + naturalPageBarHeight + 24) * widthScale * 0.85;
       uiStore.instrumentCompactStage = compactStage;
       const next: StageReveal = [showGame ? 1 : 0, showPiano ? 1 : 0, showGame && showPiano ? 1 : 0];
       const duration = reducedMotion.matches ? 0 : options.duration;
@@ -581,10 +585,16 @@
   const resolvedKeyPage = $derived(
     activeKeyPage ?? selectedInstrument?.defaultPage ?? 0,
   );
-  const activePagePitches = $derived(
+  const activePageRows = $derived(
     isPagedKeyboard && selectedInstrument
+      ? instrumentPageKeyRows(selectedInstrument, selectedGameLayout, resolvedKeyPage)
+      : null,
+  );
+  const inGameRows = $derived(activePageRows ?? mappedRows);
+  const activePagePitches = $derived(
+    activePageRows
       ? new Set(
-          instrumentPageKeyRows(selectedInstrument, selectedGameLayout, resolvedKeyPage)
+          activePageRows
             .flat()
             .filter((key): key is NonNullable<typeof key> => key !== null)
             .map(key => key.pitch),
@@ -603,7 +613,10 @@
   const pianoRowColumns = $derived(Math.max(1, ...pianoRows.map(row => row.length)));
   const pianoRangeLabel = $derived(pianoRange(instrumentNotes));
   const stageMaxWidth = $derived(isGuitarStage ? 1440 : Math.max(1280, Math.min(1680, pianoSlots.length * 56 + 26)));
-  const gameBindings = $derived(new Map(mappedKeys.map(key => [key.pitch, key.label])));
+  const gameBindings = $derived(new Map(mappedKeys.map(key => {
+    const mouseKey = mouseBindingI18nKey(key.label);
+    return [key.pitch, mouseKey ? t(`instrument.${mouseKey}`) : key.label];
+  })));
 
   let manuallyActivePitches = $state(new Set<number>());
   const litPitches = $derived(new Set([...activePitches, ...manuallyActivePitches]));
@@ -720,6 +733,7 @@
         pageSlots: selectedInstrument.pages.map((page, idx) => page.slot ?? idx),
         directKeys: selectedGameLayout.keyPages.directKeys,
         pageKeys: selectedGameLayout.keyPages.pageKeys,
+        cycleKey: selectedGameLayout.keyPages.cycleKey,
       });
       if (pageAction) {
         event.preventDefault();
@@ -959,6 +973,7 @@
       instrumentId: selectedInstrumentId,
       layoutId: selectedLayoutId,
       inputMode: gameStore.activeInputMode,
+      paged: isPagedKeyboard,
     }}
   >
     <div class="inst-stage" style:--stage-max-width={`${stageMaxWidth}px`}>
@@ -992,7 +1007,7 @@
           }}
         />
       {:else if !isGuitarStage}
-        <InstrumentLayout {layoutStyle} rows={mappedRows} activePitches={highlightedPitches} onplay={triggerKey} />
+        <InstrumentLayout {layoutStyle} rows={inGameRows} activePitches={highlightedPitches} onplay={triggerKey} />
       {/if}
     {/if}
 
@@ -1028,20 +1043,21 @@
             {@render pianoKeyboard(row, !hasInGameLayout)}
           {/each}
         </div>
-
-        {#if isPagedKeyboard && selectedInstrument?.pages && selectedGameLayout?.keyPages}
-          <KeyPageControls
-            bind:this={keyPageControlsRef}
-            instrumentId={selectedInstrument.id}
-            pages={selectedInstrument.pages}
-            defaultPage={selectedInstrument.defaultPage}
-            keyPages={selectedGameLayout.keyPages}
-            bind:activePage={activeKeyPage}
-          />
-        {/if}
       {/if}
     </div>
     </div>
+    {#if isPagedKeyboard && selectedInstrument?.pages && selectedGameLayout?.keyPages}
+      <div class="key-page-slot">
+        <KeyPageControls
+          bind:this={keyPageControlsRef}
+          instrumentId={selectedInstrument.id}
+          pages={selectedInstrument.pages}
+          defaultPage={selectedInstrument.defaultPage}
+          keyPages={selectedGameLayout.keyPages}
+          bind:activePage={activeKeyPage}
+        />
+      </div>
+    {/if}
     </div>
   </div>
 
@@ -1600,6 +1616,7 @@
     flex-direction: column;
   }
   .game-slot { justify-content: center; }
+  .key-page-slot { width: 100%; flex-shrink: 0; margin-top: 10px; display: flex; justify-content: center; }
   .game-stage, .piano-strip-section { flex-shrink: 0; }
   .game-stage { width: 100%; display: flex; justify-content: center; transform-origin: center center; }
   .stage-selector {

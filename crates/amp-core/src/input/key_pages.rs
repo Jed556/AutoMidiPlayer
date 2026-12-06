@@ -22,6 +22,7 @@ pub struct ResolvedKeyPages {
     pub mode: KeyPageMode,
     pub direct_keys: Vec<Option<KeyStroke>>,
     pub page_keys: Option<[KeyStroke; 2]>,
+    pub cycle_key: Option<KeyStroke>,
     pub wrap: bool,
     pub page_hold_ms: u16,
     pub page_wait_ms: u16,
@@ -53,6 +54,7 @@ impl ResolvedKeyPages {
         let page_keys = config.page_keys.as_ref().and_then(|pair| {
             Some([parse_key_stroke(&pair[0])?, parse_key_stroke(&pair[1])?])
         });
+        let cycle_key = config.cycle_key.as_deref().and_then(parse_key_stroke);
         let page_count = pages.len();
         let default_page = default_page.filter(|&p| p < page_count).unwrap_or(0);
         Some(Self {
@@ -62,6 +64,7 @@ impl ResolvedKeyPages {
             mode: config.mode,
             direct_keys,
             page_keys,
+            cycle_key,
             wrap: config.wrap,
             page_hold_ms: config.page_hold_ms,
             page_wait_ms: config.page_wait_ms,
@@ -80,18 +83,24 @@ impl ResolvedKeyPages {
         if current == target {
             return Some((0, 0));
         }
-        self.page_keys?;
-        if !self.wrap {
-            let delta = if target > current { 1 } else { -1 };
-            return Some((delta, target.abs_diff(current)));
+        if self.page_keys.is_some() {
+            if !self.wrap {
+                let delta = if target > current { 1 } else { -1 };
+                return Some((delta, target.abs_diff(current)));
+            }
+            let forward = (target + self.page_count - current) % self.page_count;
+            let backward = (current + self.page_count - target) % self.page_count;
+            return if forward <= backward {
+                Some((1, forward))
+            } else {
+                Some((-1, backward))
+            };
         }
-        let forward = (target + self.page_count - current) % self.page_count;
-        let backward = (current + self.page_count - target) % self.page_count;
-        if forward <= backward {
-            Some((1, forward))
-        } else {
-            Some((-1, backward))
+        if self.cycle_key.is_some() {
+            let forward = (target + self.page_count - current) % self.page_count;
+            return Some((1, forward));
         }
+        None
     }
 
     pub fn transition_ms(&self, current: Option<usize>, target: usize, force_direct: bool) -> u64 {
@@ -118,6 +127,7 @@ impl ResolvedKeyPages {
             .flatten()
             .copied()
             .chain(self.page_keys.into_iter().flatten())
+            .chain(self.cycle_key)
     }
 }
 
@@ -247,12 +257,15 @@ impl KeyPageOutput {
                             .config
                             .relative_step(page, t.target_page)
                             .ok_or("Page key navigation is unavailable.")?;
-                        let keys = t
-                            .config
-                            .page_keys
-                            .ok_or("Page key navigation is unavailable.")?;
+                        let stroke = if let Some(keys) = t.config.page_keys {
+                            keys[usize::from(delta > 0)]
+                        } else {
+                            t.config
+                                .cycle_key
+                                .ok_or("Page key navigation is unavailable.")?
+                        };
                         t.step_delta = delta;
-                        keys[usize::from(delta > 0)]
+                        stroke
                     };
                     self.held_key = Some(stroke);
                     for (key, up) in stroke.press_events() {
@@ -351,6 +364,7 @@ mod tests {
             mode,
             direct_keys: vec!["F1".into(), "F2".into(), "F3".into()],
             page_keys: Some([",".into(), ".".into()]),
+            cycle_key: None,
             wrap,
             page_hold_ms: 20,
             page_wait_ms: 25,
@@ -458,6 +472,7 @@ mod tests {
             mode: KeyPageMode::Direct,
             direct_keys: vec!["F1".into(), "F2".into(), "F3".into()],
             page_keys: Some([",".into(), ".".into()]),
+            cycle_key: None,
             wrap: false,
             page_hold_ms: 20,
             page_wait_ms: 25,
@@ -466,5 +481,92 @@ mod tests {
         assert_eq!(cfg.direct_keys[0].unwrap().key, Key::F2);
         assert_eq!(cfg.direct_keys[1].unwrap().key, Key::F3);
         assert_eq!(cfg.default_page, 0);
+    }
+
+    #[test]
+    fn cycle_key_toggles_two_pages_and_wraps_forward_across_three_pages() {
+        let two_pages = vec![
+            InstrumentPageJson { id: "s1".into(), name: "Style 1".into(), slot: Some(0), keys: vec![vec![Some(60)]] },
+            InstrumentPageJson { id: "s2".into(), name: "Style 2".into(), slot: Some(1), keys: vec![vec![Some(65)]] },
+        ];
+        let cycle_cfg = KeyPagesConfigJson {
+            mode: KeyPageMode::Relative,
+            direct_keys: Vec::new(),
+            page_keys: None,
+            cycle_key: Some("t".into()),
+            wrap: true,
+            page_hold_ms: 20,
+            page_wait_ms: 25,
+        };
+        assert!(cycle_cfg.is_valid());
+        let resolved_two = ResolvedKeyPages::from_config(&two_pages, Some(0), &cycle_cfg).unwrap();
+        assert_eq!(resolved_two.relative_step(0, 1), Some((1, 1)));
+        assert_eq!(resolved_two.relative_step(1, 0), Some((1, 1)));
+        assert_eq!(resolved_two.all_key_strokes().collect::<Vec<_>>(), vec![parse_key_stroke("t").unwrap()]);
+
+        let mut out = RecordingOutput::new();
+        let mut pager = KeyPageOutput::default();
+        pager.assume_page(0);
+        let t0 = Instant::now();
+        pager.begin(&mut out, &resolved_two, 1, false, t0).unwrap();
+        pager.tick(&mut out, t0 + Duration::from_millis(20)).unwrap();
+        pager.tick(&mut out, t0 + Duration::from_millis(45)).unwrap();
+        assert_eq!(pager.state().page, Some(1));
+        assert_eq!(out.events, [(key("t"), false), (key("t"), true)]);
+
+        let t1 = t0 + Duration::from_millis(50);
+        pager.begin(&mut out, &resolved_two, 0, false, t1).unwrap();
+        pager.tick(&mut out, t1 + Duration::from_millis(20)).unwrap();
+        pager.tick(&mut out, t1 + Duration::from_millis(45)).unwrap();
+        assert_eq!(pager.state().page, Some(0));
+        assert_eq!(out.events, [(key("t"), false), (key("t"), true), (key("t"), false), (key("t"), true)]);
+
+        let three_pages = vec![
+            InstrumentPageJson { id: "s1".into(), name: "Style 1".into(), slot: Some(0), keys: vec![vec![Some(60)]] },
+            InstrumentPageJson { id: "s2".into(), name: "Style 2".into(), slot: Some(1), keys: vec![vec![Some(65)]] },
+            InstrumentPageJson { id: "s3".into(), name: "Style 3".into(), slot: Some(2), keys: vec![vec![Some(70)]] },
+        ];
+        let resolved_three = ResolvedKeyPages::from_config(&three_pages, Some(0), &cycle_cfg).unwrap();
+        assert_eq!(resolved_three.relative_step(0, 2), Some((1, 2)));
+        assert_eq!(resolved_three.relative_step(2, 0), Some((1, 1)));
+        assert_eq!(resolved_three.transition_ms(Some(0), 2, false), 90);
+        assert_eq!(resolved_three.transition_ms(Some(2), 0, false), 45);
+
+        let mut out3 = RecordingOutput::new();
+        let mut pager3 = KeyPageOutput::default();
+        pager3.assume_page(0);
+        pager3.begin(&mut out3, &resolved_three, 2, false, t0).unwrap();
+        pager3.tick(&mut out3, t0 + Duration::from_millis(20)).unwrap();
+        pager3.tick(&mut out3, t0 + Duration::from_millis(45)).unwrap();
+        pager3.tick(&mut out3, t0 + Duration::from_millis(65)).unwrap();
+        pager3.tick(&mut out3, t0 + Duration::from_millis(90)).unwrap();
+        assert_eq!(pager3.state().page, Some(2));
+        assert_eq!(out3.events, [(key("t"), false), (key("t"), true), (key("t"), false), (key("t"), true)]);
+    }
+
+    #[test]
+    fn key_pages_validation_accepts_cycle_key_only_and_rejects_invalid_cycle_key() {
+        let valid = KeyPagesConfigJson {
+            mode: KeyPageMode::Relative,
+            direct_keys: Vec::new(),
+            page_keys: None,
+            cycle_key: Some("t".into()),
+            wrap: true,
+            page_hold_ms: 20,
+            page_wait_ms: 25,
+        };
+        assert!(valid.is_valid());
+
+        let invalid = KeyPagesConfigJson {
+            cycle_key: Some("NotARealKey".into()),
+            ..valid.clone()
+        };
+        assert!(!invalid.is_valid());
+
+        let empty = KeyPagesConfigJson {
+            cycle_key: None,
+            ..valid
+        };
+        assert!(!empty.is_valid());
     }
 }

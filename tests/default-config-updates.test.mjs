@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { compileModule } from 'svelte/compiler';
-import { changedConfigFields, configReviewHeading, formatConfigJson } from '../src/renderer/lib/utils/configUpdateReview.ts';
+import { changedConfigFields, configReviewHeading, configReviewItems, formatConfigJson, resolveConfigReplacements } from '../src/renderer/lib/utils/configUpdateReview.ts';
 import { prepareConfigurationStartup } from '../src/renderer/lib/backend/configurationStartup.ts';
 import { fadeConfigurationSurface } from '../src/renderer/lib/utils/configurationReviewFade.ts';
 
@@ -127,6 +127,43 @@ test('duplicate deletion choices are explicit and include their reviewed tokens'
   await store.load();
   await store.apply(new Set(['duplicate/layout/keys']));
   assert.deepEqual(duplicateChoices[0], [{ id: 'duplicate/layout/keys', token: 'duplicate-review', action: 'replace' }]);
+});
+
+test('review selection defaults every conflict and duplicate to replace unless explicitly kept', async () => {
+  const { store, choices, duplicateChoices } = await harness({
+    read: async () => ({
+      ...pending(),
+      duplicates: [
+        {
+          id: 'duplicate/layout/keys',
+          token: 'duplicate-review',
+          configId: 'keys',
+          kind: 'layout',
+          keep: { path: 'KeyboardLayouts/new.json', json: '{}', modifiedMs: 2000 },
+          olderFiles: [{ path: 'KeyboardLayouts/old.json', json: '{}', modifiedMs: 1000 }],
+        },
+      ],
+    }),
+  });
+  await store.load();
+  const items = configReviewItems(store.report);
+  const defaultReplaceIds = resolveConfigReplacements(items, new Set());
+  assert.deepEqual([...defaultReplaceIds], [
+    'KeyboardLayouts/keys.json',
+    'Games/Test/Instruments/Ukulele.json',
+    'duplicate/layout/keys',
+  ]);
+  await store.apply(defaultReplaceIds);
+  assert.deepEqual(choices[0], [
+    { id: 'KeyboardLayouts/keys.json', token: 'reviewed-layout', action: 'replace' },
+    { id: 'Games/Test/Instruments/Ukulele.json', token: 'reviewed-instrument', action: 'replace' },
+  ]);
+  assert.deepEqual(duplicateChoices[0], [
+    { id: 'duplicate/layout/keys', token: 'duplicate-review', action: 'replace' },
+  ]);
+
+  const partiallyKept = resolveConfigReplacements(items, new Set(['Games/Test/Instruments/Ukulele.json']));
+  assert.deepEqual([...partiallyKept], ['KeyboardLayouts/keys.json', 'duplicate/layout/keys']);
 });
 
 test('comparison names actual changed fields and retains invalid JSON for review', () => {

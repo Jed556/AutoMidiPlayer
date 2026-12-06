@@ -193,6 +193,8 @@ pub struct KeyPagesConfigJson {
     pub direct_keys: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_keys: Option<[String; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycle_key: Option<String>,
     #[serde(default)]
     pub wrap: bool,
     #[serde(default = "default_key_page_hold_ms")]
@@ -203,7 +205,7 @@ pub struct KeyPagesConfigJson {
 
 impl KeyPagesConfigJson {
     pub fn is_valid(&self) -> bool {
-        (!self.direct_keys.is_empty() || self.page_keys.is_some())
+        (!self.direct_keys.is_empty() || self.page_keys.is_some() || self.cycle_key.is_some())
             && self
                 .direct_keys
                 .iter()
@@ -212,6 +214,10 @@ impl KeyPagesConfigJson {
                 .page_keys
                 .as_ref()
                 .is_none_or(|keys| keys.iter().all(|key| super::mapping::parse_key_stroke(key).is_some()))
+            && self
+                .cycle_key
+                .as_ref()
+                .is_none_or(|key| super::mapping::parse_key_stroke(key).is_some())
             && self.page_hold_ms <= 1000
             && self.page_wait_ms <= 1000
     }

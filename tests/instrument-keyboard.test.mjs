@@ -207,3 +207,26 @@ test('height-aware wrapping preserves every note and C boundaries while resizing
     }
   }
 });
+
+test('Petit Planet instruments support Recorder, Guitar chords, and 2-pad stage percussion', () => {
+  const recorder = instrument('Petit Planet/Instruments/Winds/Recorder.json');
+  const guitar = instrument('Petit Planet/Instruments/Strings/Guitar.json');
+  const qwerty = layout('PetitPlanet_QWERTY');
+  const chords = layout('PetitPlanet_QWERTY_Chords');
+
+  assert.equal(hasInGameInstrumentLayout(recorder), true);
+  assert.deepEqual(instrumentKeyPairs(recorder, qwerty), [
+    [60, 'a'], [62, 's'], [64, 'd'], [65, 'f'], [67, 'j'], [69, 'k'], [71, 'l'],
+  ]);
+  assert.equal(instrumentChordMode(guitar, chords), 'pads');
+  assert.deepEqual(guitar.chords.map(chord => chord.name), ['C', 'Dm', 'Em', 'F', 'G', 'Am', 'G7']);
+
+  const percussion = layout('PetitPlanet_QWERTY_Percussion');
+  for (const file of ['Maracas.json', 'SnareDrum.json']) {
+    const drum = instrument(`Petit Planet/Instruments/Percussion/${file}`);
+    assert.equal(hasInGameInstrumentLayout(drum), true);
+    assert.equal(instrumentLayoutStyle(drum), 'drums');
+    assert.ok(!drum.pages?.length);
+    assert.deepEqual(instrumentKeyPairs(drum, percussion), [[60, 'f'], [67, 'j']]);
+  }
+});

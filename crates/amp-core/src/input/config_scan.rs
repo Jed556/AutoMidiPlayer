@@ -83,7 +83,7 @@ pub fn scan_layouts_checked(dir: &Path) -> (HashMap<String, KeyboardLayoutJson>,
             continue;
         }
         if layout.key_pages.as_ref().is_some_and(|kp| !kp.is_valid()) {
-            issue(&mut issues, &path, "Key pages require directKeys or pageKeys with valid key bindings and delays between 0 and 1000 ms");
+            issue(&mut issues, &path, "Key pages require directKeys, pageKeys, or cycleKey with valid key bindings and delays between 0 and 1000 ms");
             continue;
         }
         let id = layout.id.to_lowercase();

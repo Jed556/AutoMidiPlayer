@@ -1,0 +1,13 @@
+{
+  "id": "petitplanet-recorder",
+  "name": "Melody Recorder",
+  "category": "Winds",
+  "type": "diatonic7",
+  "layoutStyle": "genshin",
+  "keys": [
+    [60, 62, 64, 65, 67, 69, 71]
+  ],
+  "keyboardLayouts": ["PetitPlanet_QWERTY"],
+  "chordLayouts": [],
+  "fretLayouts": []
+}

@@ -10,7 +10,9 @@ const {
   isMouseBinding,
   keyboardPitches,
   matchesKeyBinding,
+  mouseBindingI18nKey,
   resolveGuitarKeyAction,
+  resolveKeyPageAction,
 } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 
 test('keyboard follows the selected bindings, including shifted notes and named keys', () => {
@@ -77,7 +79,12 @@ test('guitar keyboard resolver maps strings, keyboard strums, pages, mode key, a
   };
   assert.equal(isMouseBinding('mouseLeft'), true);
   assert.equal(isMouseBinding('RMB'), true);
+  assert.equal(isMouseBinding('mmb'), true);
   assert.equal(isMouseBinding('r'), false);
+  assert.equal(mouseBindingI18nKey('mouseLeft'), 'mouseLeft');
+  assert.equal(mouseBindingI18nKey('right_click'), 'mouseRight');
+  assert.equal(mouseBindingI18nKey('MMB'), 'mouseMiddle');
+  assert.equal(mouseBindingI18nKey('f'), null);
   assert.equal(matchesKeyBinding(' ', 'space'), true);
   assert.equal(matchesKeyBinding('R', 'r'), true);
   assert.equal(matchesKeyBinding('mouseLeft', 'mouseLeft'), false);
@@ -117,4 +124,20 @@ test('chord pad keyboard lookup resolves string voicings or falls back to pitch 
   assert.deepEqual(chordPadPitches('Q', chords, ['q', 'w']), [64, 60, 55, 52, 48]);
   assert.deepEqual(chordPadPitches('w', chords, ['q', 'w']), [62, 65, 69]);
   assert.deepEqual(chordPadPitches('e', chords, ['q', 'w']), []);
+});
+
+test('key page resolver supports directKeys, pageKeys, and single-key cycleKey', () => {
+  assert.deepEqual(
+    resolveKeyPageAction('F2', { pageCount: 3, directKeys: ['F1', 'F2', 'F3'] }),
+    { type: 'select', page: 1 },
+  );
+  assert.deepEqual(
+    resolveKeyPageAction(',', { pageCount: 3, pageKeys: [',', '.'] }),
+    { type: 'step', delta: -1 },
+  );
+  assert.deepEqual(
+    resolveKeyPageAction('T', { pageCount: 2, cycleKey: 't' }),
+    { type: 'step', delta: 1 },
+  );
+  assert.equal(resolveKeyPageAction('t', { pageCount: 1, cycleKey: 't' }), null);
 });

@@ -332,6 +332,7 @@ export function getBundledGameImage(gameId?: string, shortName?: string): string
   if (normalized.includes('nte') || normalized.includes('neverness')) return 'NTE.png';
   if (normalized.includes('wwm') || normalized.includes('winds')) return 'WWM.png';
   if (normalized.includes('bpsr') || normalized.includes('blueprotocol') || normalized.includes('protocol')) return 'BPSR.png';
+  if (normalized.includes('petitplanet') || normalized.includes('petit')) return 'Petit_Planet.png';
   return 'Genshin_Impact.png';
 }
 

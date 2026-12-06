@@ -290,3 +290,83 @@ fn staccato_cross_page_note_with_early_note_off_still_taps_and_releases() {
     let q_events: Vec<bool> = evs.iter().filter(|e| e.key == key("q")).map(|e| e.up).collect();
     assert_eq!(q_events, vec![false, true]);
 }
+
+#[test]
+fn cycle_key_switches_pages_forward_and_wraps_during_playback() {
+    let _serial = KEY_PAGE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let inst: InstrumentConfigJson = serde_json::from_str(
+        r#"{
+            "id": "paged-cycle-test",
+            "name": "Paged Cycle Test",
+            "defaultPage": 0,
+            "pages": [
+                { "id": "p1", "name": "Page 1", "slot": 0, "keys": [[60]] },
+                { "id": "p2", "name": "Page 2", "slot": 1, "keys": [[65]] }
+            ],
+            "keyboardLayouts": ["paged_cycle_layout"]
+        }"#,
+    )
+    .unwrap();
+    let layout: KeyboardLayoutJson = serde_json::from_str(
+        r#"{
+            "id": "paged_cycle_layout",
+            "name": "Cycle Layout",
+            "keys": ["f"],
+            "keyPages": {
+                "mode": "relative",
+                "cycleKey": "t",
+                "wrap": true,
+                "pageHoldMs": 20,
+                "pageWaitMs": 25
+            }
+        }"#,
+    )
+    .unwrap();
+    let mapping = NoteKeyMapping::new(KeyboardLayout::Diatonic21).with_key_pages(&inst, &layout);
+
+    let mut events = Vec::new();
+    events.extend(note_pair(0, 80_000, 60)); // Page 0: F
+    events.extend(note_pair(200_000, 280_000, 65)); // Page 1: T then F
+    events.extend(note_pair(420_000, 500_000, 60)); // Page 0: T (wraps) then F
+    let song = build_song(events);
+
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let page_states = Arc::new(Mutex::new(Vec::<KeyPageState>::new()));
+    let states_cb = Arc::clone(&page_states);
+    let engine = PlaybackEngine::new(Some(song), mapping, true, None, move |ev| {
+        if let PlayerEvent::KeyPageChanged(state) = ev {
+            states_cb.lock().unwrap().push(state);
+        }
+    });
+    engine.set_keyboard_output(Some(Box::new(RecordingOutput {
+        events: Arc::clone(&recorded),
+    })));
+    engine.set_note_timing(true, 50);
+    engine.set_hold_delay_ms(15);
+    engine.set_repress_gap_ms(15);
+
+    engine
+        .request_play()
+        .recv_timeout(Duration::from_secs(2))
+        .unwrap()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while engine.get_status() == PlaybackStatus::Playing {
+        assert!(Instant::now() < deadline, "timed out waiting for cycle playback");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let evs = recorded.lock().unwrap().clone();
+    let presses: Vec<OutputKey> = evs.iter().filter(|e| !e.up).map(|e| e.key).collect();
+    assert_eq!(presses, vec![key("f"), key("t"), key("f"), key("t"), key("f")]);
+
+    for k in [key("f"), key("t")] {
+        let downs = evs.iter().filter(|e| e.key == k && !e.up).count();
+        let ups = evs.iter().filter(|e| e.key == k && e.up).count();
+        assert_eq!(downs, ups, "unbalanced key events for {k:?}");
+    }
+
+    let pages: Vec<Option<usize>> = page_states.lock().unwrap().iter().map(|s| s.page).collect();
+    assert!(pages.contains(&Some(0)));
+    assert!(pages.contains(&Some(1)));
+}

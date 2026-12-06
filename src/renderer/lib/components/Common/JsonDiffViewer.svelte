@@ -18,7 +18,7 @@
     afterLabel,
     height = '360px',
     showChoiceTabs = false,
-    choice = $bindable<DiffChoice>('keep'),
+    choice = $bindable<DiffChoice>('replace'),
     keepLabel = t('jsonDiff.keep'),
     replaceLabel = t('jsonDiff.replace'),
     keepTitle,

@@ -22,6 +22,7 @@ export interface KeyPagesConfig {
   mode?: 'direct' | 'relative';
   directKeys?: string[];
   pageKeys?: [string, string];
+  cycleKey?: string;
   wrap?: boolean;
   pageHoldMs?: number;
   pageWaitMs?: number;

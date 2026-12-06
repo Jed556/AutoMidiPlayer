@@ -46,6 +46,8 @@
   );
   const prevKey = $derived(keyPages.pageKeys?.[0]?.trim() || '');
   const nextKey = $derived(keyPages.pageKeys?.[1]?.trim() || '');
+  const cycleKey = $derived(keyPages.cycleKey?.trim() || '');
+  const wraps = $derived(Boolean(keyPages.wrap || (!keyPages.pageKeys?.length && cycleKey)));
 
   function receiveState(state: KeyPageState) {
     pageState = state;
@@ -112,7 +114,7 @@
 
   export function stepPage(delta: -1 | 1): boolean {
     if (locked || pages.length <= 1) return false;
-    const next = keyPages.wrap
+    const next = wraps
       ? (effectivePage + delta + pages.length) % pages.length
       : Math.max(0, Math.min(pages.length - 1, effectivePage + delta));
     if (next === effectivePage && currentPage !== null) return false;
@@ -126,7 +128,7 @@
     <button
       type="button"
       class="key-page-nav theme-ghost-button"
-      disabled={locked || (!keyPages.wrap && currentPage !== null && effectivePage <= 0)}
+      disabled={locked || (!wraps && currentPage !== null && effectivePage <= 0)}
       use:tooltip={t('instrument.keyPagePreviousKey', { key: prevKey.toUpperCase() })}
       onclick={() => stepPage(-1)}
     >
@@ -150,7 +152,11 @@
         use:tooltip={t('instrument.keyPageSyncHint')}
         onclick={() => selectPage(index, false)}
       >
-        <kbd class="key-page-cap">{(directKey || page.name).toUpperCase()}</kbd>
+        {#if directKey}
+          <kbd class="key-page-cap">{directKey.toUpperCase()}</kbd>
+        {:else}
+          <span class="key-page-name">{page.name}</span>
+        {/if}
         {#if pageRanges[index]}
           <span class="key-page-range">{pageRanges[index]}</span>
         {/if}
@@ -162,12 +168,23 @@
     <button
       type="button"
       class="key-page-nav theme-ghost-button"
-      disabled={locked || (!keyPages.wrap && currentPage !== null && effectivePage >= pages.length - 1)}
+      disabled={locked || (!wraps && currentPage !== null && effectivePage >= pages.length - 1)}
       use:tooltip={t('instrument.keyPageNextKey', { key: nextKey.toUpperCase() })}
       onclick={() => stepPage(1)}
     >
       <span>{t('instrument.keyPageNext')}</span>
       <kbd class="key-page-cap">{nextKey.toUpperCase()}</kbd>
+    </button>
+  {:else if cycleKey}
+    <button
+      type="button"
+      class="key-page-nav theme-ghost-button"
+      disabled={locked || pages.length <= 1}
+      use:tooltip={t('instrument.keyPageCycleKey', { key: cycleKey.toUpperCase() })}
+      onclick={() => stepPage(1)}
+    >
+      <span>{t('instrument.keyPageCycle')}</span>
+      <kbd class="key-page-cap">{cycleKey.toUpperCase()}</kbd>
     </button>
   {/if}
 
@@ -268,6 +285,12 @@
   .key-page-range {
     font-size: 11.5px;
     letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+
+  .key-page-name {
+    padding-left: 4px;
+    font-weight: 600;
     white-space: nowrap;
   }
 

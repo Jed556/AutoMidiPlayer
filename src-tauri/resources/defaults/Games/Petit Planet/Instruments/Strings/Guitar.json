@@ -1,0 +1,24 @@
+{
+  "id": "petitplanet-guitar",
+  "name": "Melody Mini Guitar",
+  "category": "Strings",
+  "type": "diatonic7",
+  "layoutStyle": "genshin",
+  "keys": [
+    [60, 62, 64, 65, 67, 69, 71]
+  ],
+  "keyboardLayouts": ["PetitPlanet_QWERTY"],
+  "chordLayouts": ["PetitPlanet_QWERTY_Chords"],
+  "fretLayouts": [],
+  "chordMode": "pads",
+  "pluckStrings": false,
+  "chords": [
+    { "name": "C", "pitchClasses": [0, 4, 7] },
+    { "name": "Dm", "pitchClasses": [2, 5, 9] },
+    { "name": "Em", "pitchClasses": [4, 7, 11] },
+    { "name": "F", "pitchClasses": [0, 5, 9] },
+    { "name": "G", "pitchClasses": [2, 7, 11] },
+    { "name": "Am", "pitchClasses": [0, 4, 9] },
+    { "name": "G7", "pitchClasses": [2, 5, 7, 11] }
+  ]
+}

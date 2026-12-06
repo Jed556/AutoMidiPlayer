@@ -1,0 +1,9 @@
+{
+  "id": "Petit Planet",
+  "displayName": "Petit Planet",
+  "shortName": "Petit Planet",
+  "processNames": ["PetitPlanet"],
+  "icon": "icon.png",
+  "defaultInstrument": "Melody Recorder",
+  "defaultLayout": "PetitPlanet_QWERTY"
+}

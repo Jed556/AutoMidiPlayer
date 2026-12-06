@@ -9,12 +9,22 @@ export function keyboardPitches(key: string, bindings: readonly { label: string;
 const MOUSE_BINDINGS = new Set([
   'mouseleft', 'mouse_left', 'mouse-left', 'lmb', 'leftclick', 'left_click',
   'mouseright', 'mouse_right', 'mouse-right', 'rmb', 'rightclick', 'right_click',
+  'mousemiddle', 'mouse_middle', 'mouse-middle', 'mmb', 'middleclick', 'middle_click',
 ]);
 
 /** Return whether a binding string refers to a mouse button rather than a keyboard key. */
 export function isMouseBinding(binding: string | undefined): boolean {
   const normalized = binding?.trim().toLowerCase() ?? '';
   return Boolean(normalized) && MOUSE_BINDINGS.has(normalized);
+}
+
+/** Return the i18n key suffix for a mouse button binding, or null for keyboard keys. */
+export function mouseBindingI18nKey(binding: string | undefined): 'mouseLeft' | 'mouseRight' | 'mouseMiddle' | null {
+  const normalized = binding?.trim().toLowerCase().replace(/[^a-z]/g, '') ?? '';
+  if (normalized === 'mouseleft' || normalized === 'leftclick' || normalized === 'lmb') return 'mouseLeft';
+  if (normalized === 'mouseright' || normalized === 'rightclick' || normalized === 'rmb') return 'mouseRight';
+  if (normalized === 'mousemiddle' || normalized === 'middleclick' || normalized === 'mmb') return 'mouseMiddle';
+  return null;
 }
 
 /** Match a DOM KeyboardEvent.key against a configured key binding string. */
@@ -108,6 +118,7 @@ export function resolveKeyPageAction(
     pageSlots?: readonly number[];
     directKeys?: readonly string[];
     pageKeys?: readonly string[];
+    cycleKey?: string;
   },
 ): KeyPageAction | null {
   if (config.pageCount <= 1) return null;
@@ -123,6 +134,9 @@ export function resolveKeyPageAction(
   if (config.pageKeys?.length) {
     if (matchesKeyBinding(key, config.pageKeys[0])) return { type: 'step', delta: -1 };
     if (config.pageKeys[1] && matchesKeyBinding(key, config.pageKeys[1])) return { type: 'step', delta: 1 };
+  }
+  if (config.cycleKey && matchesKeyBinding(key, config.cycleKey)) {
+    return { type: 'step', delta: 1 };
   }
   return null;
 }

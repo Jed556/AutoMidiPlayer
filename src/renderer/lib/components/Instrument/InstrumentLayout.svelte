@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { InstrumentLayoutStyle } from '../../../../shared/types/games';
   import type { InstrumentKey } from '../../../../shared/utils/instrumentLayout';
+  import { mouseBindingI18nKey } from '../../utils/instrumentInput';
   import { t } from '../../i18n';
 
   let { layoutStyle, rows, activePitches, onplay }: {
@@ -15,6 +16,12 @@
     rows.some(row => row[column] && !row[column]!.sharp) ? 1 : rows.some(row => row[column]?.sharp) ? 0.625 : 1));
   const heartopiaColumns = $derived(columnWeights.map(weight => `${weight}fr`).join(' '));
   const heartopiaWidth = $derived(columnWeights.reduce((sum, weight) => sum + weight * 88, 0) + (columns - 1) * 5);
+
+  // Mouse note bindings (e.g. "mouseLeft") read better as localized click labels.
+  function bindingLabel(label: string): string {
+    const mouseKey = mouseBindingI18nKey(label);
+    return mouseKey ? t(`instrument.${mouseKey}`) : label;
+  }
 </script>
 
 <div class="instrument-layout" class:sky={layoutStyle === 'sky'} class:genshin={layoutStyle === 'genshin'}
@@ -30,14 +37,14 @@
         {#if key}
           <button type="button" class="instrument-key" class:sharp={key.sharp}
             class:active={activePitches.has(key.pitch)} onclick={() => onplay(key.pitch)}
-            aria-label={`${key.note}${key.label ? ` (${key.label})` : ''}`} title={key.note}>
+            aria-label={`${key.note}${key.label ? ` (${bindingLabel(key.label)})` : ''}`} title={key.note}>
             {#if layoutStyle === 'sky'}
-              <span class="key-binding">{key.label}</span>
+              <span class="key-binding">{bindingLabel(key.label)}</span>
               <span class="key-solfege">{key.solfege}</span>
               <span class="key-note">{key.note}</span>
             {:else}
               <span class="key-solfege">{key.solfege}</span>
-              <span class="key-binding">{key.label}</span>
+              <span class="key-binding">{bindingLabel(key.label)}</span>
               {#if layoutStyle !== 'heartopia' || !key.sharp}<span class="key-note">{key.note}</span>{/if}
             {/if}
           </button>

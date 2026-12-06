@@ -63,3 +63,10 @@ export function configReviewItems(report: DefaultConfigUpdates | null): ConfigRe
   }))];
 }
 
+export function resolveConfigReplacements(
+  items: readonly Pick<ConfigReviewItem, 'id'>[],
+  kept: ReadonlySet<string>,
+): Set<string> {
+  return new Set(items.filter(item => !kept.has(item.id)).map(item => item.id));
+}
+

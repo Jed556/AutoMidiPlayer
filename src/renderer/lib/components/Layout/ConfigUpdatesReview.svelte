@@ -1,7 +1,7 @@
 <script lang="ts">
   import { defaultConfigStore as store } from '../../state/defaultConfigStore.svelte';
   import { t } from '../../i18n';
-  import { changedConfigFields, configReviewHeading, configReviewItems } from '../../utils/configUpdateReview';
+  import { changedConfigFields, configReviewHeading, configReviewItems, resolveConfigReplacements } from '../../utils/configUpdateReview';
   import { tooltip } from '../../actions/tooltip';
   import Button from '../Common/Button.svelte';
   import Checkbox from '../Common/Checkbox.svelte';
@@ -11,7 +11,8 @@
   let { oncontinue, onskip }: { oncontinue: () => void; onskip: () => void } = $props();
   const conflicts = $derived(configReviewItems(store.report));
   let selectedId = $state('');
-  let replacements = $state(new Set<string>());
+  let kept = $state(new Set<string>());
+  const replacements = $derived(resolveConfigReplacements(conflicts, kept));
   const selected = $derived(conflicts.find(conflict => conflict.id === selectedId) ?? conflicts[0]);
   const heading = $derived(selected ? configReviewHeading(selected) : '');
   const replaceCount = $derived(conflicts.filter(conflict => replacements.has(conflict.id)).length);
@@ -19,14 +20,14 @@
   const locked = $derived(store.loading || store.saving);
 
   function setReplacement(id: string, replace: boolean) {
-    const next = new Set(replacements);
-    if (replace) next.add(id); else next.delete(id);
-    replacements = next;
+    const next = new Set(kept);
+    if (replace) next.delete(id); else next.add(id);
+    kept = next;
   }
 
   async function apply() {
     if (await store.apply(replacements)) oncontinue();
-    else replacements = new Set();
+    else kept = new Set();
   }
 </script>
 
@@ -40,7 +41,7 @@
   {#if conflicts.length}
     <div class="review-summary">
       <Checkbox label={t('defaultConfigs.replaceAll')} checked={replaceCount === conflicts.length} disabled={locked}
-        onchange={checked => { replacements = new Set(checked ? conflicts.map(conflict => conflict.id) : []); }} />
+        onchange={checked => { kept = new Set(checked ? [] : conflicts.map(conflict => conflict.id)); }} />
       <span>{t('defaultConfigs.selection', { replace: replaceCount, keep: conflicts.length - replaceCount })}</span>
     </div>
     <div class="review-grid">

@@ -735,6 +735,14 @@ pub fn parse_key_str(s: &str) -> Option<Key> {
         "f13" => Some(Key::F13), "f14" => Some(Key::F14), "f15" => Some(Key::F15),
         "f16" => Some(Key::F16), "f17" => Some(Key::F17), "f18" => Some(Key::F18),
         "f19" => Some(Key::F19), "f20" => Some(Key::F20),
+        // Mouse buttons as note bindings (e.g. custom layouts). The
+        // Windows output backend turns these virtual keys into real clicks.
+        #[cfg(target_os = "windows")]
+        "mouseleft" | "mouse_left" | "mouse-left" | "leftclick" | "left_click" | "lmb" => Some(Key::LButton),
+        #[cfg(target_os = "windows")]
+        "mouseright" | "mouse_right" | "mouse-right" | "rightclick" | "right_click" | "rmb" => Some(Key::RButton),
+        #[cfg(target_os = "windows")]
+        "mousemiddle" | "mouse_middle" | "mouse-middle" | "middleclick" | "middle_click" | "mmb" => Some(Key::MButton),
         #[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"))))]
         "f21" => Some(Key::F21),
         #[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"))))]

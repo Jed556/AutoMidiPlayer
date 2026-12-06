@@ -32,8 +32,8 @@ test('shared layouts preserve the original rows, modifiers and pedal defaults', 
     QWERTY_88Keys: [[...['^1', '^2', '^3', '^4', '^5', '^6', '^7', '^8', '^9', '^0', '^q', '^w', '^e', '^r', '^t'],
       ...piano61, ...['^y', '^u', '^i', '^o', '^p', '^a', '^s', '^d', '^f', '^g', '^h', '^j']]],
   };
-  assert.equal(layoutFiles.length, 27);
-  assert.equal(new Set(layouts.map(layout => layout.id)).size, 27);
+  assert.equal(layoutFiles.length, 30);
+  assert.equal(new Set(layouts.map(layout => layout.id)).size, 30);
   for (const [id, keys] of Object.entries(expected)) {
     const piano = id === 'QWERTY_61Keys' || id === 'QWERTY_88Keys';
     assert.deepEqual(read(`KeyboardLayouts/${id}.json`), {
