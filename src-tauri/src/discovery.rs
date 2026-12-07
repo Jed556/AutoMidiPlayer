@@ -138,6 +138,10 @@ fn installed_or_directory_source(
     installed_or_directory_source_from(sources(), &settings.get()?, id)
 }
 
+pub(crate) fn normalize_manifest_url(input: &str) -> Result<Url, String> {
+    custom::manifest_url(input)
+}
+
 #[tauri::command]
 pub async fn discovery_check_connection(manifest_url: String) -> Result<(), String> {
     let url = custom::manifest_url(&manifest_url)?;

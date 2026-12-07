@@ -283,6 +283,8 @@ export interface OnlineMidiApi {
   directory(): Promise<DiscoverySource[]>;
   resolveSource(manifestUrl: string): Promise<MidiSourceInstallation>;
   checkConnection(manifestUrl: string): Promise<void>;
+  takePendingDeepLinks(): Promise<string[]>;
+  onDeepLinkAddSource(callback: () => void): () => void;
   downloads(): Promise<[sourceId: string, itemId: string, path: string][]>;
   sources(): Promise<DiscoverySource[]>;
   page(sourceId: string, query: string, cursor: string | null, filterField?: DiscoveryFilterField): Promise<DiscoveryPage>;

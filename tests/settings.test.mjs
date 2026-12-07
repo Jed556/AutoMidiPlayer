@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { compileModule } from 'svelte/compiler';
+import { compile, compileModule } from 'svelte/compiler';
 import { DEFAULT_APP_SETTINGS, createDefaultSettings } from '../src/shared/defaults/settings.ts';
 import * as autoCorrect from '../src/shared/defaults/autoCorrect.ts';
 import { getAutoCorrectTicks, getDefaultAutoCorrectThreshold, resolveAutoCorrectThreshold } from '../src/shared/defaults/autoCorrect.ts';
@@ -739,5 +739,18 @@ test('Windows hotkey sync keeps its native bindings and does not invoke a portal
   assert.deepEqual(calls.map(call => call[0]), [true, false, true]);
   assert.ok(calls.every(call => call[1] === h.store.settings.hotkeys));
   assert.deepEqual(h.errors, []);
+});
+
+test('SettingsView compiles cleanly without stale requestedSection references and defers clearing until rAF', () => {
+  const settingsSource = readFileSync(new URL('../src/renderer/lib/views/SettingsView.svelte', import.meta.url), 'utf8');
+  const compiled = compile(settingsSource, { filename: 'SettingsView.svelte', generate: 'client' });
+  assert.deepEqual(compiled.warnings, []);
+  assert.doesNotMatch(compiled.js.code, /\brequestedSection\b/);
+  assert.match(settingsSource, /const restoreInitialScroll = !uiStore\.requestedSettingsSection;/);
+  assert.match(settingsSource, /<CustomScrollViewer[\s\S]*?restoreScroll=\{restoreInitialScroll\}/);
+  assert.match(
+    settingsSource,
+    /const frame = requestAnimationFrame\(\(\) => \{\s*if \(uiStore\.requestedSettingsSection === section\) \{\s*uiStore\.requestedSettingsSection = undefined;\s*\}\s*scrollToSection\(section\);\s*\}\);/,
+  );
 });
 

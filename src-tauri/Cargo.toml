@@ -1,6 +1,6 @@
 [package]
 name = "auto-midi-player"
-version = "8.26.1"
+version = "8.27.0"
 description = "MIDI auto player for games"
 authors = ["Jed556 <jguiriba11@gmail.com>"]
 license = "GPL-3.0-or-later"
@@ -50,7 +50,7 @@ windows = { version = "0.101.0", features = ["Win32_System_Com", "Win32_UI_Shell
 webview2-com = "0.39.1"
 # Match the Interface trait implemented by webview2-com's generated types.
 webview2-windows-core = { package = "windows-core", version = "0.62" }
-windows-sys = { version = "0.101", features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_Security", "Win32_System_Memory"] }
+windows-sys = { version = "0.101", features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_Security", "Win32_System_Memory", "Win32_System_Registry"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

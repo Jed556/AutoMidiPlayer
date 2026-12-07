@@ -157,6 +157,40 @@
   });
 
   $effect(() => {
+    if (!isTauri || !startupReady || showStartup || showOnboarding || clearingAppData || updateStore.isApplyingUpdate) return;
+    let disposed = false;
+    let draining = false;
+
+    const drainPendingDeepLinks = async () => {
+      if (disposed || draining) return;
+      draining = true;
+      try {
+        const urls = await api.onlineMidi.takePendingDeepLinks();
+        if (disposed || !urls.length) return;
+        if (uiStore.activeDialog) uiStore.closeDialog();
+        uiStore.gameSelectorOpen = false;
+        for (const url of urls) {
+          uiStore.requestAddMidiSource(url);
+        }
+      } catch (error) {
+        console.error('Unable to process deep link:', error);
+      } finally {
+        draining = false;
+      }
+    };
+
+    const stopListening = api.onlineMidi.onDeepLinkAddSource(() => {
+      void drainPendingDeepLinks();
+    });
+    void drainPendingDeepLinks();
+
+    return () => {
+      disposed = true;
+      stopListening();
+    };
+  });
+
+  $effect(() => {
     if (showOnboarding && settingsStore.settings.onboardingCompleted) {
       libraryStore.selectedPlaylistId = 'songs';
       uiStore.activeTab = 'songs';

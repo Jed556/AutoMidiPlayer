@@ -4,11 +4,13 @@
   import { tooltip } from '../../actions/tooltip';
   import FluentIcon from '../Icons/FluentIcon.svelte';
 
-  let { url }: { url: string } = $props();
-  let connected = $state<boolean | null>(null);
+  let { url, enabled = true }: { url: string; enabled?: boolean } = $props();
+  let connected = $state(false);
+  const label = $derived(t(connected ? 'settings.sourceConnected' : 'settings.sourceDisconnected'));
   $effect(() => {
     let current = true;
-    connected = null;
+    connected = false;
+    if (!enabled) return;
     api.onlineMidi.checkConnection(url).then(
       () => { if (current) connected = true; },
       () => { if (current) connected = false; },
@@ -17,15 +19,12 @@
   });
 </script>
 
-{#if connected !== null}
-  {@const label = t(connected ? 'settings.sourceConnected' : 'settings.sourceDisconnected')}
-  <span class="connection" use:tooltip={label}>
-    <FluentIcon name={connected ? 'PlugConnected24' : 'PlugDisconnected24'} size={13} />
-    <span class="tag-label">{t(connected ? 'systemInfo.connected' : 'systemInfo.disconnected')}</span>
-  </span>
-{/if}
+<span class="connection" use:tooltip={label}>
+  <FluentIcon name={connected ? 'PlugConnected24' : 'PlugDisconnected24'} size={13} />
+  <span class="tag-label">{t(connected ? 'systemInfo.connected' : 'systemInfo.disconnected')}</span>
+</span>
 
 <style>
-  .connection { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 1; }
-  .tag-label { text-box: trim-both cap alphabetic; }
+  .connection { display: inline-flex; width: fit-content; align-items: center; gap: 4px; font-size: 12px; line-height: 1; }
+  .tag-label { line-height: 1; }
 </style>

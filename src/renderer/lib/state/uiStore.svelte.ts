@@ -150,11 +150,30 @@ class UiStore {
     this.setStudioSidebarCollapsed(!this.studioSidebarCollapsed);
   };
 
-  requestedSettingsSection: string | undefined;
+  requestedSettingsSection = $state<string | undefined>(undefined);
+  settingsSectionNonce = $state<number>(0);
+  pendingMidiSourceUrls = $state<string[]>([]);
 
   openMidiSourceSettings() {
     this.requestedSettingsSection = 'section-midi-sources';
+    this.settingsSectionNonce += 1;
     this.activeTab = 'settings';
+  }
+
+  requestAddMidiSource(manifestUrl: string) {
+    const trimmed = manifestUrl.trim();
+    if (!trimmed) return;
+    if (!this.pendingMidiSourceUrls.includes(trimmed)) {
+      this.pendingMidiSourceUrls = [...this.pendingMidiSourceUrls, trimmed];
+    }
+    this.openMidiSourceSettings();
+  }
+
+  shiftPendingMidiSource(): string | undefined {
+    if (this.pendingMidiSourceUrls.length === 0) return undefined;
+    const [next, ...rest] = this.pendingMidiSourceUrls;
+    this.pendingMidiSourceUrls = rest;
+    return next;
   }
 
   private handleTabTransition(fromTab: string, toTab: string) {

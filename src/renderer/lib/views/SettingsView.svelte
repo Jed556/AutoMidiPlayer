@@ -36,7 +36,8 @@
   import type { TransposeMode } from '$shared/types/midi';
 
   let rightContainerRef = $state<HTMLDivElement>();
-  const requestedSection = uiStore.requestedSettingsSection;
+  let cardsColumnRef = $state<HTMLDivElement>();
+  const restoreInitialScroll = !uiStore.requestedSettingsSection;
   let themeControlRef: HTMLDivElement;
   let activeSectionId = $state('section-player');
   let pageWidth = $state(0);
@@ -208,6 +209,7 @@
   });
 
   let isProgrammaticScroll = false;
+  let programmaticTargetSectionId: string | null = null;
   let scrollReleaseTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Smooth scroll click handler respecting animation setting and locking scroll tracking to prevent flicker
@@ -217,11 +219,12 @@
     if (!el || !rightContainerRef) return;
 
     isProgrammaticScroll = true;
+    programmaticTargetSectionId = id;
     if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
 
     const containerRect = rightContainerRef.getBoundingClientRect();
     const elRect = el.getBoundingClientRect();
-    const targetTop = rightContainerRef.scrollTop + (elRect.top - containerRect.top) - 16;
+    const targetTop = Math.max(0, rightContainerRef.scrollTop + (elRect.top - containerRect.top) - 16);
 
     const behavior = animationStore.isOff ? 'auto' : 'smooth';
     rightContainerRef.scrollTo({ top: targetTop, behavior });
@@ -230,8 +233,23 @@
     const releaseDelay = animationStore.isOff ? 40 : Math.max(500, animationStore.durationMs + 250);
     scrollReleaseTimer = setTimeout(() => {
       isProgrammaticScroll = false;
+      programmaticTargetSectionId = null;
     }, releaseDelay);
   }
+
+  $effect(() => {
+    const container = rightContainerRef;
+    const section = uiStore.requestedSettingsSection;
+    void uiStore.settingsSectionNonce;
+    if (!container || !section) return;
+    const frame = requestAnimationFrame(() => {
+      if (uiStore.requestedSettingsSection === section) {
+        uiStore.requestedSettingsSection = undefined;
+      }
+      scrollToSection(section);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
 
   // Scroll listener to update active section in TOC only during manual user scrolling
   function handleContainerScroll() {
@@ -271,6 +289,7 @@
   function handleUserScrollInteraction() {
     if (isProgrammaticScroll) {
       isProgrammaticScroll = false;
+      programmaticTargetSectionId = null;
       if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
     }
   }
@@ -310,18 +329,30 @@
 
   onMount(() => {
     logger.pageVisit('Settings', 'view-mount');
-    const sectionFrame = requestAnimationFrame(() => {
-      if (requestedSection) {
-        uiStore.requestedSettingsSection = undefined;
-        scrollToSection(requestedSection);
-      }
-    });
     const container = rightContainerRef;
     const handleScrollEnd = () => {
       isProgrammaticScroll = false;
+      programmaticTargetSectionId = null;
       if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
     };
     container?.addEventListener('scrollend', handleScrollEnd);
+
+    let layoutObserver: ResizeObserver | undefined;
+    if (cardsColumnRef && typeof ResizeObserver !== 'undefined') {
+      layoutObserver = new ResizeObserver(() => {
+        if (!isProgrammaticScroll || !programmaticTargetSectionId || !rightContainerRef) return;
+        const targetEl = document.getElementById(programmaticTargetSectionId);
+        if (!targetEl) return;
+        const containerRect = rightContainerRef.getBoundingClientRect();
+        const elRect = targetEl.getBoundingClientRect();
+        const delta = (elRect.top - containerRect.top) - 16;
+        if (Math.abs(delta) > 2) {
+          const behavior = animationStore.isOff ? 'auto' : 'smooth';
+          rightContainerRef.scrollTo({ top: Math.max(0, rightContainerRef.scrollTop + delta), behavior });
+        }
+      });
+      layoutObserver.observe(cardsColumnRef);
+    }
 
     // Sync initial active game locations if games are present
     if (gameStore.games.length > 0) {
@@ -336,7 +367,7 @@
 
     return () => {
       container?.removeEventListener('scrollend', handleScrollEnd);
-      cancelAnimationFrame(sectionFrame);
+      layoutObserver?.disconnect();
       if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
     };
   });
@@ -358,22 +389,22 @@
   <div class="settings-center-container">
     <!-- Left Column: Table of Contents (~1/3) -->
     <aside class="settings-toc-sidebar" aria-label={t('settings.tableOfContents')}>
+      <div class="toc-header">
+        <div class="toc-title-row">
+          <FluentIcon name="Settings" size={20} class="toc-title-icon" />
+          <h2 class="toc-title">{t('nav.settings')}</h2>
+        </div>
+        <span class="toc-subtext">{t('settings.quickNav')}</span>
+      </div>
+
       <CustomScrollViewer
         persistenceKey="settings:navigation"
         class="toc-scroll-viewer"
         contentClass="toc-scroll-content"
-        gap="12px"
+        showScrollbar={false}
         fadeHeight={24}
         fadeRampDistance={20}
       >
-        <div class="toc-header">
-          <div class="toc-title-row">
-            <FluentIcon name="Settings" size={20} class="toc-title-icon" />
-            <h2 class="toc-title">{t('nav.settings')}</h2>
-          </div>
-          <span class="toc-subtext">{t('settings.quickNav')}</span>
-        </div>
-
         <nav class="toc-nav-list">
           {#each TOC_ITEMS as item}
             {@const isActive = activeSectionId === item.id}
@@ -399,7 +430,7 @@
   <!-- Right Column: Cards Container (~2/3) -->
   <CustomScrollViewer
     persistenceKey="settings:content"
-    restoreScroll={!requestedSection}
+    restoreScroll={restoreInitialScroll}
     class="settings-cards-viewer"
     contentClass="settings-cards-viewport"
     bind:scrollContainer={rightContainerRef}
@@ -409,7 +440,7 @@
     padding="16px 28px 24px 24px"
     fadeHeight={36}
   >
-    <div class="cards-column">
+    <div class="cards-column" bind:this={cardsColumnRef}>
       <!-- 1. Player Section -->
       <section id="section-player" class="settings-card">
         <div class="card-header">
@@ -1551,6 +1582,7 @@
     padding: 16px 14px 28px 16px;
     display: flex;
     flex-direction: column;
+    gap: 12px;
     box-sizing: border-box;
     transition: margin-left var(--transition-normal, 0.22s cubic-bezier(0, 0, 0.2, 1)),
                 opacity var(--transition-normal, 0.22s cubic-bezier(0, 0, 0.2, 1)),
@@ -1577,6 +1609,7 @@
   }
 
   .toc-header {
+    flex-shrink: 0;
     padding: 4px 6px 10px 6px;
     border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
     display: flex;

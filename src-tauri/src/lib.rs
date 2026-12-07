@@ -18,6 +18,7 @@ mod process_monitor;
 mod updates;
 const PORTABLE_BUILD: bool = cfg!(all(windows, feature = "portable"));
 mod discovery;
+mod deep_link;
 mod storage;
 #[cfg(windows)]
 mod webview_data;
@@ -2453,11 +2454,13 @@ pub fn run() {
     };
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .manage(deep_link::DeepLinkState::default())
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // The first plugin runs before startup services or a second webview.
             if let Err(error) = tray::show(app) {
                 log::warn!("Unable to restore the existing application window: {error}");
             }
+            deep_link::handle_args(app, &args);
         }))
         .setup(|app| {
             // Local logging is available even before setup; diagnostics wait.
@@ -2512,6 +2515,10 @@ pub fn run() {
             if let Err(error) = tray::install(app.handle()) {
                 log::warn!("Unable to initialize system tray: {error}");
             }
+
+            deep_link::register_current_executable_in_background();
+            let startup_args: Vec<String> = std::env::args().collect();
+            deep_link::handle_args(app.handle(), &startup_args);
 
             // Return from setup immediately so the webview can display the splash.
             // App commands are gated by get_startup_status until AppState is managed.
@@ -2935,6 +2942,7 @@ pub fn run() {
             discovery::discovery_preview_read,
             discovery::discovery_preview_seek,
             discovery::discovery_preview_close,
+            deep_link::take_pending_deep_links,
             import_midi_files,
             update_song_defaults,
             get_app_settings,
@@ -3028,6 +3036,13 @@ pub fn run() {
                 if let Err(error) = tray::show(app) {
                     log::warn!("Unable to restore the application from the Dock: {error}");
                 }
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                if let Err(error) = tray::show(app) {
+                    log::warn!("Unable to restore the application for a deep link: {error}");
+                }
+                deep_link::enqueue_urls(app, urls.iter().map(|u| u.as_str()));
             }
             if matches!(event, tauri::RunEvent::Exit) {
                 #[cfg(target_os = "linux")]

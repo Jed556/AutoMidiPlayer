@@ -415,6 +415,8 @@ export function createAppApi(): AppWindowApi {
       directory: () => invokeTauri('Discovery', 'discovery_directory', undefined),
       resolveSource: manifestUrl => invokeTauri('Discovery', 'discovery_resolve_source', { manifestUrl }),
       checkConnection: manifestUrl => invokeTauri('Discovery', 'discovery_check_connection', { manifestUrl }),
+      takePendingDeepLinks: () => invokeTauri<string[]>('Discovery', 'take_pending_deep_links', undefined),
+      onDeepLinkAddSource: callback => listenTauri('deep-link:add-source', () => callback()),
       sources: async () => {
         await settingsWrites;
         return invokeTauri('Discovery', 'discovery_sources', undefined);

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import type { TransitionConfig } from 'svelte/transition';
   import type { DiscoverySource } from '$shared/types/onlineMidi';
@@ -7,6 +7,7 @@
   import { t } from '../../i18n';
   import { animationStore } from '../../state/animationStore.svelte';
   import { settingsStore } from '../../state/settingsStore.svelte';
+  import { uiStore } from '../../state/uiStore.svelte';
   import Button from '../Common/Button.svelte';
   import Dropdown from '../Common/Dropdown.svelte';
   import GradientSweep from '../Common/GradientSweep.svelte';
@@ -21,9 +22,12 @@
   let manifest = $state('');
   let selectedPreset = $state('');
   let busy = $state(false);
+  let directoryLoaded = $state(false);
   let directoryFailed = $state(false);
   let copiedSourceId = $state<string | null>(null);
+  let highlightedSourceId = $state<string | null>(null);
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+  let highlightResetTimer: ReturnType<typeof setTimeout> | null = null;
   const installed = $derived(settingsStore.settings.midiSources);
   const availablePresets = $derived(
     directory.filter((s) => !installed.some((entry) => entry.id === s.id))
@@ -53,6 +57,7 @@
       });
     } finally {
       busy = false;
+      directoryLoaded = true;
     }
   }
   onMount(() => { void loadDirectory(); });
@@ -60,6 +65,10 @@
     if (copyResetTimer) {
       clearTimeout(copyResetTimer);
       copyResetTimer = null;
+    }
+    if (highlightResetTimer) {
+      clearTimeout(highlightResetTimer);
+      highlightResetTimer = null;
     }
   });
 
@@ -112,6 +121,76 @@
     }
     await settingsStore.saveMidiSources([...installed, { id: preset.id, enabled: true }]);
   }
+
+  function highlightSource(id: string) {
+    highlightedSourceId = id;
+    if (highlightResetTimer) clearTimeout(highlightResetTimer);
+    highlightResetTimer = setTimeout(() => {
+      highlightedSourceId = null;
+      highlightResetTimer = null;
+    }, 2600);
+    void tick().then(() => {
+      if (typeof document === 'undefined') return;
+      const items = document.querySelectorAll<HTMLElement>('[data-source-id]');
+      for (const el of items) {
+        if (el.dataset.sourceId === id) {
+          const scrollContainer = el.closest<HTMLElement>('.scroll-content');
+          const section = el.closest<HTMLElement>('#section-midi-sources');
+          const behavior: ScrollBehavior = isMotionReduced() ? 'auto' : 'smooth';
+          if (scrollContainer && section) {
+            const containerRect = scrollContainer.getBoundingClientRect();
+            const sectionRect = section.getBoundingClientRect();
+            const elRect = el.getBoundingClientRect();
+            const elBottomWhenSectionAtTop = (elRect.bottom - sectionRect.top) + 16;
+            const toastSafeHeight = Math.max(120, scrollContainer.clientHeight - 96);
+            const anchorRect = elBottomWhenSectionAtTop <= toastSafeHeight ? sectionRect : elRect;
+            const targetTop = Math.max(0, scrollContainer.scrollTop + (anchorRect.top - containerRect.top) - 16);
+            scrollContainer.scrollTo({ top: targetTop, behavior });
+          } else {
+            el.scrollIntoView({ block: 'start', behavior });
+          }
+          break;
+        }
+      }
+    });
+  }
+
+  async function installFromDeepLink(url: string) {
+    manifest = url;
+    const source = await api.onlineMidi.resolveSource(url);
+    const preset = source.custom ? undefined : directory.find(s => s.id === source.id);
+    const existing = installed.find(entry => entry.id === source.id);
+    const name = source.custom?.manifest.name ?? preset?.name ?? existing?.custom?.manifest.name ?? source.id;
+
+    if (!existing) {
+      await settingsStore.saveMidiSources([...installed, source]);
+      manifest = '';
+      highlightSource(source.id);
+      notificationCenter.success(t('settings.midiSources'), t('settings.midiSourceAdded', { name }));
+      return;
+    }
+
+    if (!existing.enabled) {
+      await settingsStore.saveMidiSources(
+        installed.map(s => s.id === existing.id ? { ...s, enabled: true } : s),
+      );
+      manifest = '';
+      highlightSource(existing.id);
+      notificationCenter.success(t('settings.midiSources'), t('settings.midiSourceEnabled', { name }));
+      return;
+    }
+
+    manifest = '';
+    highlightSource(existing.id);
+    notificationCenter.info(t('settings.midiSources'), t('settings.midiSourceAlreadyInstalled', { name }));
+  }
+
+  $effect(() => {
+    if (!directoryLoaded || busy || uiStore.pendingMidiSourceUrls.length === 0) return;
+    const nextUrl = uiStore.shiftPendingMidiSource();
+    if (!nextUrl) return;
+    void change(() => installFromDeepLink(nextUrl));
+  });
 
   const ROW_SWEEP_MASK =
     'linear-gradient(to bottom, #000 0%, #000 42%, transparent 62%, transparent 100%)';
@@ -223,7 +302,12 @@
     {@const available = !!(entry.custom || preset)}
     {@const sourceUrl = entry.custom ? displayUrl(entry.custom.manifestUrl) : preset?.origin}
     {@const isCopied = copiedSourceId === entry.id}
-    <li class="source-item" transition:sourceRowReveal>
+    <li
+      class="source-item"
+      class:highlighted={highlightedSourceId === entry.id}
+      data-source-id={entry.id}
+      transition:sourceRowReveal
+    >
       <div class="source-row">
         <DiscoverySourceIcon
           sourceId={entry.id}
@@ -268,9 +352,7 @@
                 <FluentIcon name={preset ? 'ShieldTask16' : 'AddSquare24'} size={13} />
                 <span class="tag-label">{t(preset ? 'settings.sourceOfficial' : 'settings.sourceCustom')}</span>
               </small>
-              {#if entry.enabled}
-                <SourceConnection url={entry.custom?.manifestUrl ?? manifestUrl(preset!)} />
-              {/if}
+              <SourceConnection url={entry.custom?.manifestUrl ?? manifestUrl(preset!)} enabled={entry.enabled} />
             </div>
           {/if}
         </div>
@@ -292,11 +374,23 @@
   form { display: flex; align-items: center; gap: 0; }
   .add-source-slot { display: inline-flex; flex-shrink: 0; margin-left: 8px; }
   .sources-body { display: flex; flex-direction: column; }
-  ul { display: flex; flex-direction: column; gap: 0; padding: 0; margin: 0; list-style: none; }
+  ul { display: flex; flex-direction: column; gap: 0; padding: 0; margin: 0 -10px; list-style: none; }
   .source-item { list-style: none; }
+  .source-item::before {
+    content: '';
+    display: block;
+    height: 1px;
+    margin: 0 10px;
+    background: var(--border-subtle);
+    transition: opacity var(--transition-normal);
+  }
+  .source-item.highlighted::before,
+  .source-item.highlighted + .source-item::before {
+    opacity: 0;
+  }
   .source-tags { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--text-secondary); }
   .trust { display: inline-flex; width: fit-content; align-items: center; gap: 4px; line-height: 1; }
-  .tag-label { text-box: trim-both cap alphabetic; }
+  .tag-label { line-height: 1; }
   input {
     flex: 1;
     min-width: 0;
@@ -355,8 +449,12 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    border-top: 1px solid var(--border-subtle);
-    padding: 10px 0;
+    padding: 10px;
+    border-radius: var(--radius-md, 8px);
+    transition: background var(--transition-normal);
+  }
+  .source-item.highlighted .source-row {
+    background: color-mix(in srgb, var(--accent, var(--accent-color)) 14%, transparent);
   }
   .source-actions {
     display: flex;
@@ -432,11 +530,15 @@
   small, p { font-size: 12px; color: var(--text-secondary); margin: 0; overflow-wrap: anywhere; }
   @media (prefers-reduced-motion: reduce) {
     input,
+    .source-item::before,
+    .source-row,
     .source-link,
     .copy-link-btn { transition: none; }
     .copy-link-btn:active { transform: none; }
   }
   :global(.no-animations) input,
+  :global(.no-animations) .source-item::before,
+  :global(.no-animations) .source-row,
   :global(.no-animations) .source-link,
   :global(.no-animations) .copy-link-btn { transition: none; }
   :global(.no-animations) .copy-link-btn:active { transform: none; }
