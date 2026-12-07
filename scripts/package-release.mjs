@@ -1,14 +1,31 @@
 import { readFile, writeFile, mkdir, mkdtemp, cp, readdir, stat, rm } from 'node:fs/promises';
 import { resolve, join, basename } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { documents, releaseVersion, mergeManifests, sha256, verifyUpdaterSignature } from './release-lib.mjs';
 import { detachDmg } from './build-native-packages.mjs';
 
-const [command, input, target] = process.argv.slice(2);
-const version = releaseVersion(input);
-const repo = process.env.GITHUB_REPOSITORY || 'Jed556/AutoMidiPlayer';
-const destination = resolve('dist/release-assets');
-await mkdir(destination, { recursive: true });
+export function bundleTargets(target) {
+  if (target.includes('windows')) return [{ directory: 'nsis', suffix: '-setup.exe' }];
+  if (target.includes('linux')) return [{ directory: 'appimage', suffix: '.AppImage' }, { directory: 'deb', suffix: '.deb' }];
+  return [{ directory: 'dmg', suffix: '.dmg' }, { directory: 'macos', suffix: '.app.tar.gz' }];
+}
+
+export async function findBundlePackage(bundleRoot, directory, suffix) {
+  const folder = join(bundleRoot, directory);
+  let entries;
+  try {
+    entries = await readdir(folder, { withFileTypes: true });
+  } catch (error) {
+    if (error?.code === 'ENOENT') throw new Error(`Expected one ${suffix} package in ${folder}, found 0`);
+    throw error;
+  }
+  const matches = entries
+    .filter(entry => entry.isFile() && entry.name.endsWith(suffix))
+    .map(entry => join(folder, entry.name));
+  if (matches.length !== 1) throw new Error(`Expected one ${suffix} package in ${folder}, found ${matches.length}`);
+  return matches[0];
+}
 
 async function files(root) {
   const result = [];
@@ -51,84 +68,94 @@ async function inspectPackage(path, suffix) {
   await verifyDocuments(inspection);
 }
 
-if (command === 'stage') {
-  const root = resolve('target', target, 'release');
-  const platformName = target.includes('windows') ? 'windows-x64' : target.includes('linux') ? 'linux-x64' : `macos-${target.startsWith('aarch64') ? 'arm64' : 'x64'}`;
-  const bundleFiles = await files(join(root, 'bundle'));
-  const suffixes = target.includes('windows') ? ['-setup.exe'] : target.includes('linux') ? ['.AppImage', '.deb'] : ['.dmg', '.app.tar.gz'];
-  for (const suffix of suffixes) {
-    const matches = bundleFiles.filter(path => path.endsWith(suffix));
-    if (matches.length !== 1) throw new Error(`Expected one ${suffix} package, found ${matches.length}`);
-    const path = matches[0];
-    await inspectPackage(path, suffix);
-    // macOS updater tarballs have identical source names for Intel and ARM.
-    const assetName = `AutoMidiPlayer_v${version}_${platformName}${suffix}`;
-    const asset = join(destination, assetName);
-    await cp(path, asset);
-    if (suffix !== '.deb' && suffix !== '.dmg') {
-      const signature = (await readFile(`${path}.sig`, 'utf8')).trim();
-      if (!signature) throw new Error(`Missing updater signature for ${path}`);
-      await cp(`${path}.sig`, `${asset}.sig`);
-      const platform = target.includes('windows') ? 'windows-x86_64' : target.includes('linux') ? 'linux-x86_64' : `darwin-${target.startsWith('aarch64') ? 'aarch64' : 'x86_64'}`;
-      await writeFile(join(destination, `manifest-${platform}.json`), `${JSON.stringify({ version, platforms: {
-        [platform]: { signature, url: `https://github.com/${repo}/releases/download/v${version}/${encodeURIComponent(assetName)}` },
+async function main() {
+  const [command, input, target] = process.argv.slice(2);
+  const version = releaseVersion(input);
+  const repo = process.env.GITHUB_REPOSITORY || 'Jed556/AutoMidiPlayer';
+  const destination = resolve('dist/release-assets');
+  await mkdir(destination, { recursive: true });
+
+  if (command === 'stage') {
+    if (!target) throw new Error('Usage: node scripts/package-release.mjs stage <version> <rust-target>');
+    const root = resolve('target', target, 'release');
+    const platformName = target.includes('windows') ? 'windows-x64' : target.includes('linux') ? 'linux-x64' : `macos-${target.startsWith('aarch64') ? 'arm64' : 'x64'}`;
+    const bundleRoot = join(root, 'bundle');
+    for (const { directory, suffix } of bundleTargets(target)) {
+      const path = await findBundlePackage(bundleRoot, directory, suffix);
+      await inspectPackage(path, suffix);
+      // macOS updater tarballs have identical source names for Intel and ARM.
+      const assetName = `AutoMidiPlayer_v${version}_${platformName}${suffix}`;
+      const asset = join(destination, assetName);
+      await cp(path, asset);
+      if (suffix !== '.deb' && suffix !== '.dmg') {
+        const signature = (await readFile(`${path}.sig`, 'utf8')).trim();
+        if (!signature) throw new Error(`Missing updater signature for ${path}`);
+        await cp(`${path}.sig`, `${asset}.sig`);
+        const platform = target.includes('windows') ? 'windows-x86_64' : target.includes('linux') ? 'linux-x86_64' : `darwin-${target.startsWith('aarch64') ? 'aarch64' : 'x86_64'}`;
+        await writeFile(join(destination, `manifest-${platform}.json`), `${JSON.stringify({ version, platforms: {
+          [platform]: { signature, url: `https://github.com/${repo}/releases/download/v${version}/${encodeURIComponent(assetName)}` },
+        } }, null, 2)}\n`);
+      }
+    }
+    if (target.includes('windows')) {
+      const portable = resolve('dist/portable');
+      await rm(portable, { recursive: true, force: true });
+      await mkdir(portable, { recursive: true });
+      await cp(join(root, 'Auto MIDI Player Portable.exe'), join(portable, 'Auto MIDI Player.exe'));
+      await cp('src-tauri/resources', join(portable, 'resources'), { recursive: true });
+      const portableAssetName = `AutoMidiPlayer_v${version}_windows-x64-portable.zip`;
+      const archive = join(destination, portableAssetName);
+      await rm(archive, { force: true });
+      await rm(`${archive}.sig`, { force: true });
+      execFileSync('7z', ['a', '-tzip', '-mm=Deflate', archive, './*', '-mx=9'], { cwd: portable, stdio: 'inherit' });
+      const listing = execFileSync('7z', ['l', '-slt', archive], { encoding: 'utf8' });
+      const soundfonts = ['GeneralUser GS.sf2', 'GeneralUser GS-LICENSE.txt', 'Roland GM.sf2']
+        .map(name => `resources/soundfonts/${name}`);
+      for (const name of [...documents, ...soundfonts, 'Auto MIDI Player.exe']) {
+        if (!listing.replaceAll('\\', '/').includes(name)) throw new Error(`Portable ZIP missing ${name}`);
+      }
+      if (!process.env.TAURI_SIGNING_PRIVATE_KEY) throw new Error('Missing TAURI_SIGNING_PRIVATE_KEY');
+      const tauriCli = resolve('node_modules/@tauri-apps/cli/tauri.js');
+      execFileSync(process.execPath, [tauriCli, 'signer', 'sign', '--app-version', version, archive], { stdio: 'inherit' });
+      const portableSignature = (await readFile(`${archive}.sig`, 'utf8')).trim();
+      if (!portableSignature) throw new Error(`Missing updater signature for ${archive}`);
+      await writeFile(join(destination, 'manifest-windows-x86_64-portable.json'), `${JSON.stringify({ version, platforms: {
+        'windows-x86_64-portable': { signature: portableSignature, url: `https://github.com/${repo}/releases/download/v${version}/${encodeURIComponent(portableAssetName)}` },
       } }, null, 2)}\n`);
     }
-  }
-  if (target.includes('windows')) {
-    const portable = resolve('dist/portable');
-    await rm(portable, { recursive: true, force: true });
-    await mkdir(portable, { recursive: true });
-    await cp(join(root, 'Auto MIDI Player Portable.exe'), join(portable, 'Auto MIDI Player.exe'));
-    await cp('src-tauri/resources', join(portable, 'resources'), { recursive: true });
-    const portableAssetName = `AutoMidiPlayer_v${version}_windows-x64-portable.zip`;
-    const archive = join(destination, portableAssetName);
-    await rm(archive, { force: true });
-    await rm(`${archive}.sig`, { force: true });
-    execFileSync('7z', ['a', '-tzip', '-mm=Deflate', archive, './*', '-mx=9'], { cwd: portable, stdio: 'inherit' });
-    const listing = execFileSync('7z', ['l', '-slt', archive], { encoding: 'utf8' });
-    const soundfonts = ['GeneralUser GS.sf2', 'GeneralUser GS-LICENSE.txt', 'Roland GM.sf2']
-      .map(name => `resources/soundfonts/${name}`);
-    for (const name of [...documents, ...soundfonts, 'Auto MIDI Player.exe']) {
-      if (!listing.replaceAll('\\', '/').includes(name)) throw new Error(`Portable ZIP missing ${name}`);
+  } else if (command === 'collect') {
+    const all = await files(resolve('dist/downloaded'));
+    const manifestPaths = all.filter(path => /^manifest-.*\.json$/.test(basename(path)));
+    const names = new Set();
+    for (const path of all.filter(path => !manifestPaths.includes(path))) {
+      const name = basename(path);
+      if (names.has(name)) throw new Error(`Duplicate release asset: ${name}`);
+      if (!(await stat(path)).size) throw new Error(`Empty asset: ${name}`);
+      names.add(name);
+      await cp(path, join(destination, name));
     }
-    if (!process.env.TAURI_SIGNING_PRIVATE_KEY) throw new Error('Missing TAURI_SIGNING_PRIVATE_KEY');
-    const tauriCli = resolve('node_modules/@tauri-apps/cli/tauri.js');
-    execFileSync(process.execPath, [tauriCli, 'signer', 'sign', '--app-version', version, archive], { stdio: 'inherit' });
-    const portableSignature = (await readFile(`${archive}.sig`, 'utf8')).trim();
-    if (!portableSignature) throw new Error(`Missing updater signature for ${archive}`);
-    await writeFile(join(destination, 'manifest-windows-x86_64-portable.json'), `${JSON.stringify({ version, platforms: {
-      'windows-x86_64-portable': { signature: portableSignature, url: `https://github.com/${repo}/releases/download/v${version}/${encodeURIComponent(portableAssetName)}` },
-    } }, null, 2)}\n`);
-  }
-} else if (command === 'collect') {
-  const all = await files(resolve('dist/downloaded'));
-  const manifestPaths = all.filter(path => /^manifest-.*\.json$/.test(basename(path)));
-  const names = new Set();
-  for (const path of all.filter(path => !manifestPaths.includes(path))) {
-    const name = basename(path);
-    if (names.has(name)) throw new Error(`Duplicate release asset: ${name}`);
-    if (!(await stat(path)).size) throw new Error(`Empty asset: ${name}`);
-    names.add(name);
-    await cp(path, join(destination, name));
-  }
-  if (![...names].some(name => name.endsWith('-portable.zip'))) throw new Error('Missing portable package');
-  if (![...names].some(name => name.endsWith('-portable.zip.sig'))) throw new Error('Missing portable updater signature');
-  if ([...names].filter(name => name.endsWith('.dmg')).length !== 2
-    || ![...names].some(name => name.endsWith('.deb'))) throw new Error('Missing platform packages');
-  const manifests = await Promise.all(manifestPaths.map(async path => JSON.parse(await readFile(path, 'utf8'))));
-  const merged = mergeManifests(manifests, version, repo, names);
-  if (!process.env.AMP_UPDATER_PUBLIC_KEY) throw new Error('Missing updater public key');
-  for (const entry of Object.values(merged.platforms)) {
-    const name = decodeURIComponent(new URL(entry.url).pathname.split('/').at(-1));
-    verifyUpdaterSignature(await readFile(join(destination, name)), entry.signature, process.env.AMP_UPDATER_PUBLIC_KEY);
-  }
-  merged.notes = await readFile('RELEASE.md', 'utf8');
-  await writeFile(join(destination, 'latest.json'), `${JSON.stringify(merged, null, 2)}\n`);
-  await cp('RELEASE.md', join(destination, 'RELEASE.md'));
-  const checksums = [];
-  for (const name of (await readdir(destination)).sort()) {
-    if (name !== 'checksums.txt') checksums.push(`${sha256(await readFile(join(destination, name)))}  ${name}`);
-  }
-  await writeFile(join(destination, 'checksums.txt'), `${checksums.join('\n')}\n`);
-} else throw new Error('Usage: node scripts/package-release.mjs <stage|collect> <version> [rust-target]');
+    if (![...names].some(name => name.endsWith('-portable.zip'))) throw new Error('Missing portable package');
+    if (![...names].some(name => name.endsWith('-portable.zip.sig'))) throw new Error('Missing portable updater signature');
+    if ([...names].filter(name => name.endsWith('.dmg')).length !== 2
+      || ![...names].some(name => name.endsWith('.deb'))) throw new Error('Missing platform packages');
+    const manifests = await Promise.all(manifestPaths.map(async path => JSON.parse(await readFile(path, 'utf8'))));
+    const merged = mergeManifests(manifests, version, repo, names);
+    if (!process.env.AMP_UPDATER_PUBLIC_KEY) throw new Error('Missing updater public key');
+    for (const entry of Object.values(merged.platforms)) {
+      const name = decodeURIComponent(new URL(entry.url).pathname.split('/').at(-1));
+      verifyUpdaterSignature(await readFile(join(destination, name)), entry.signature, process.env.AMP_UPDATER_PUBLIC_KEY);
+    }
+    merged.notes = await readFile('RELEASE.md', 'utf8');
+    await writeFile(join(destination, 'latest.json'), `${JSON.stringify(merged, null, 2)}\n`);
+    await cp('RELEASE.md', join(destination, 'RELEASE.md'));
+    const checksums = [];
+    for (const name of (await readdir(destination)).sort()) {
+      if (name !== 'checksums.txt') checksums.push(`${sha256(await readFile(join(destination, name)))}  ${name}`);
+    }
+    await writeFile(join(destination, 'checksums.txt'), `${checksums.join('\n')}\n`);
+  } else throw new Error('Usage: node scripts/package-release.mjs <stage|collect> <version> [rust-target]');
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  await main();
+}

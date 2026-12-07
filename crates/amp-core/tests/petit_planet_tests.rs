@@ -1,7 +1,6 @@
 use amp_core::{
     input::config_scan::{scan_games_checked, scan_layouts_checked},
     parse_key_stroke, InstrumentConfigJson, KeyboardLayout, KeyboardLayoutJson, NoteKeyMapping,
-    OutputKey,
 };
 use std::{
     fs,
@@ -112,13 +111,13 @@ fn percussion_maps_f_and_j_stage_pads() {
         assert_eq!(instrument.notes, [60, 67]);
         let mapped = mapping(&instrument, &percussion);
         assert_eq!(mapped.playable_notes(), [60, 67]);
-        assert_eq!(mapped.get_key(60), Some(OutputKey::F));
-        assert_eq!(mapped.get_key(67), Some(OutputKey::J));
+        assert_eq!(mapped.get_key(60), Some(parse_key_stroke("f").unwrap().key));
+        assert_eq!(mapped.get_key(67), Some(parse_key_stroke("j").unwrap().key));
     }
 
     #[cfg(windows)]
     assert_eq!(
         parse_key_stroke("mouseLeft").map(|stroke| stroke.key),
-        Some(OutputKey::LButton)
+        Some(amp_core::OutputKey::LButton)
     );
 }

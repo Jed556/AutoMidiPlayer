@@ -15,7 +15,7 @@ pub fn prevent_reimport() -> io::Result<()> {
     fs::write(root.join(COMPLETED), b"complete")
 }
 
-fn is_complete_at(root: &Path) -> bool {
+pub(crate) fn is_complete_at(root: &Path) -> bool {
     root.join(COMPLETED).is_file()
         || fs::read(root.join("settings.json"))
             .ok()

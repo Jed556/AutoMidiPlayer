@@ -87,6 +87,7 @@ fn test_library_schema_and_crud() {
         album: Some("Soundtrack Vol. 1".to_string()),
         album_id: Some(album_id.clone()),
         bpm: Some(128.0),
+        image_path: None,
     };
     db.update_song_metadata("test-song-1", &meta).expect("Failed to update metadata");
 
@@ -210,6 +211,7 @@ fn test_legacy_database_migration() {
         album: Some("Legacy Album".to_string()),
         album_id: Some(album_id.clone()),
         bpm: None,
+        image_path: None,
     };
     db.update_song_metadata("legacy-1", &meta).unwrap();
     let updated = db.get_song_by_id("legacy-1").unwrap().unwrap();

@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { buildNativePackages, cleanupDmgImages, detachDmg } from '../scripts/build-native-packages.mjs';
+import { bundleTargets, findBundlePackage } from '../scripts/package-release.mjs';
 
 const busy = "failed to run bundle_dmg.sh: hdiutil: couldn't eject \"disk2\" - Resource busy";
 const target = 'x86_64-apple-darwin';
@@ -272,4 +275,69 @@ test('cleanup permits a packaging retry when no images remain mounted', async ()
   const { calls, run } = diskCommands([]);
   await cleanupDmgImages(cwd, target, run, async () => assert.fail('No files belong to a mounted image'));
   assert.equal(calls.length, 2);
+});
+
+test('bundleTargets returns the expected direct subdirectories and suffixes per target', () => {
+  assert.deepEqual(bundleTargets('x86_64-pc-windows-msvc'), [{ directory: 'nsis', suffix: '-setup.exe' }]);
+  assert.deepEqual(bundleTargets('x86_64-unknown-linux-gnu'), [
+    { directory: 'appimage', suffix: '.AppImage' },
+    { directory: 'deb', suffix: '.deb' },
+  ]);
+  for (const appleTarget of ['aarch64-apple-darwin', 'x86_64-apple-darwin']) {
+    assert.deepEqual(bundleTargets(appleTarget), [
+      { directory: 'dmg', suffix: '.dmg' },
+      { directory: 'macos', suffix: '.app.tar.gz' },
+    ]);
+  }
+});
+
+test('findBundlePackage selects only top-level packages and ignores nested bundler tools', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'amp-bundle-discovery-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const bundleRoot = join(root, 'bundle');
+  for (const relative of [
+    'appimage/tools',
+    'appimage/Auto MIDI Player.AppDir',
+    'deb',
+    'dmg',
+    'macos',
+    'nsis/x64',
+  ]) {
+    mkdirSync(join(bundleRoot, relative), { recursive: true });
+  }
+
+  const appImage = join(bundleRoot, 'appimage', 'Auto MIDI Player_8.26.0-beta_amd64.AppImage');
+  const deb = join(bundleRoot, 'deb', 'Auto MIDI Player_8.26.0-beta_amd64.deb');
+  const dmg = join(bundleRoot, 'dmg', 'Auto MIDI Player_8.26.0-beta_aarch64.dmg');
+  const macosTarball = join(bundleRoot, 'macos', 'Auto MIDI Player.app.tar.gz');
+  const nsis = join(bundleRoot, 'nsis', 'Auto MIDI Player_8.26.0-beta_x64-setup.exe');
+
+  for (const file of [
+    appImage,
+    join(bundleRoot, 'appimage', 'tools', 'linuxdeploy-07333c6-x86_64.AppImage'),
+    join(bundleRoot, 'appimage', 'tools', 'linuxdeploy-plugin-appimage.AppImage'),
+    join(bundleRoot, 'appimage', 'Auto MIDI Player.AppDir', 'nested.AppImage'),
+    deb,
+    dmg,
+    join(bundleRoot, 'macos', 'rw.123.Auto MIDI Player.dmg'),
+    macosTarball,
+    nsis,
+    join(bundleRoot, 'nsis', 'x64', 'nested-setup.exe'),
+  ]) {
+    writeFileSync(file, 'fixture');
+  }
+
+  assert.equal(await findBundlePackage(bundleRoot, 'appimage', '.AppImage'), appImage);
+  assert.equal(await findBundlePackage(bundleRoot, 'deb', '.deb'), deb);
+  assert.equal(await findBundlePackage(bundleRoot, 'dmg', '.dmg'), dmg);
+  assert.equal(await findBundlePackage(bundleRoot, 'macos', '.app.tar.gz'), macosTarball);
+  assert.equal(await findBundlePackage(bundleRoot, 'nsis', '-setup.exe'), nsis);
+
+  await assert.rejects(findBundlePackage(bundleRoot, 'missing', '.AppImage'), /found 0/);
+  mkdirSync(join(bundleRoot, 'empty'), { recursive: true });
+  await assert.rejects(findBundlePackage(bundleRoot, 'empty', '.deb'), /found 0/);
+
+  writeFileSync(join(bundleRoot, 'deb', 'duplicate.deb'), 'fixture');
+  await assert.rejects(findBundlePackage(bundleRoot, 'deb', '.deb'), /found 2/);
 });
