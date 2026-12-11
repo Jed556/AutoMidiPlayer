@@ -42,3 +42,15 @@ test('attack easing follows wall-clock note duration and caps very short or held
   assert.equal(sheetAttackMs({ ...part('a'), presses: [press(20)] }, 1), 12);
   assert.equal(sheetAttackMs({ ...part('a'), presses: [press(2000)] }, 1), 60);
 });
+
+test('playhead parts map to their first visual row after soft and hard breaks', () => {
+  const parts = [part('Header\n\n'), part('abcd'), part('ef'), part('g')];
+  const partRows = new Int32Array(parts.length);
+  const range = { min: 0, max: 0 };
+  const rows = layoutSheetRows(parts, 4.5, undefined, partRows, range);
+  assert.deepEqual([...partRows], [0, 3, 4, 4]);
+  assert.deepEqual(range, { min: 4, max: 5 });
+  assert.deepEqual(layoutSheetRows(parts, 4.99), rows);
+  assert.notDeepEqual(layoutSheetRows(parts, 5, undefined, partRows), rows);
+  assert.deepEqual([...partRows], [0, 3, 3, 4]);
+});

@@ -169,3 +169,13 @@ test('playback indexing never changes sheet text or highlights delimiters and he
   assert.ok([...active].every(i => !parts[i].delimiter && parts[i].presses?.length));
   assert.equal(parts.map(part => part.text).join(''), text);
 });
+
+test('row following holds the last onset through rests and seeks back to the opening chord glyph', () => {
+  const { parts, index } = playback(song([note(64, 500), note(62, 500), note(60, 2000)]));
+  assert.equal(index.playheadPart(499), 0);
+  const chord = index.playheadPart(500);
+  assert.equal(parts[chord].text, '[');
+  assert.equal(index.playheadPart(1999), chord);
+  assert.equal(parts[index.playheadPart(2000)].text, 'a');
+  assert.equal(index.playheadPart(700), chord);
+});

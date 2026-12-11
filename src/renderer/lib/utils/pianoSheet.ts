@@ -140,6 +140,11 @@ export function createSheetPlaybackIndex(parts: readonly SheetPart[]) {
     lengthMs: press.endMs - press.startMs,
   })));
   return {
+    playheadPart(timeMs: number): number {
+      const note = index.lastStartedAt(timeMs / 1000);
+      // Follow the opening glyph of a chord, including during the rest after it.
+      return note ? owners.get(presses[Number(note.id)])![0] : 0;
+    },
     startedParts(fromMs: number, toMs: number): Set<number> {
       const started = new Set<number>();
       if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs) return started;

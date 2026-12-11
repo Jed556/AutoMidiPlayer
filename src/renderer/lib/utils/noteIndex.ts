@@ -14,16 +14,23 @@ export function createNoteIndex(notes: readonly RollNote[]) {
     const block = Math.floor(i / blockSize);
     blockEnds[block] = Math.max(blockEnds[block] ?? -Infinity, ends[i]);
   }
+  function firstStartAfter(time: number) {
+    let lo = 0;
+    let hi = starts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (starts[mid] <= time) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
   return {
     notes: sorted,
+    lastStartedAt(time: number): RollNote | undefined {
+      return sorted[firstStartAfter(time) - 1];
+    },
     *between(start: number, end: number): Generator<RollNote> {
-      let lo = 0;
-      let hi = sorted.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
-        if (starts[mid] <= end) lo = mid + 1;
-        else hi = mid;
-      }
+      const lo = firstStartAfter(end);
       // Skip expired blocks independently: one sustained note must not force a
       // scan of every intervening note in a dense song.
       for (let block = 0; block * blockSize < lo; block++) {

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { Tween, prefersReducedMotion } from 'svelte/motion';
+  import { cubicOut } from 'svelte/easing';
+  import { animationStore } from '../state/animationStore.svelte';
   import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
   import { playbackStore } from '../state/playbackStore.svelte';
   import { gameStore } from '../state/gameStore.svelte';
@@ -20,6 +23,26 @@
   let bars = $state(4);
   let beats = $state(4);
   let shorten = $state(1);
+  const minZoom = 75;
+  const maxZoom = 250;
+  const zoom = new Tween(100, { easing: cubicOut });
+  let followRow = $state(true);
+  let output = $state<ReturnType<typeof PianoSheetOutput>>();
+  const motionDuration = $derived(prefersReducedMotion.current ? 0 : animationStore.durationMs);
+
+  function zoomTo(percent: number) {
+    if (percent !== zoom.target) void zoom.set(percent, { duration: motionDuration });
+  }
+
+  function fitWidth() {
+    const percent = output?.fitWidthPercent();
+    if (percent !== undefined) zoomTo(Math.min(maxZoom, percent));
+  }
+
+  function adjustZoom(direction: number) {
+    zoomTo(Math.max(minZoom, Math.min(maxZoom, zoom.target + direction * 25)));
+  }
+
   let isCopied = $state(false);
   const layoutOptions = $derived(gameStore.getInstrumentLayouts(gameStore.activeInstrument).map(layout => ({
     value: layout.id,
@@ -86,6 +109,8 @@
     bars = 4;
     beats = 4;
     shorten = 1;
+    zoomTo(100);
+    followRow = true;
     notificationCenter.info(t('sheet.resetDefaultsToastTitle'), t('sheet.resetDefaultsToastMsg'));
     setTimeout(() => {
       isResetting = false;
@@ -126,36 +151,40 @@
 
     <div class="vertical-divider" aria-hidden="true"></div>
 
-    <div class="split-size-group" role="group" aria-label={t('sheet.splitSize')} title={t('sheet.splitSizeTooltip')}>
-      <span class="split-size-label" aria-hidden="true">{t('sheet.splitSize')}</span>
-      <div class="split-size-inputs">
-        <div class="control-field number-field">
-          <span class="control-label">{t('sheet.bars')}</span>
-          <NumberBox min={1} max={32} bind:value={bars} label={t('sheet.bars')} />
-        </div>
-        <div class="control-field number-field">
-          <span class="control-label">{t('sheet.beats')}</span>
-          <NumberBox min={1} max={16} bind:value={beats} label={t('sheet.beats')} />
-        </div>
-        <div class="control-field number-field" title={t('sheet.shortenTooltip')}>
-          <span class="control-label">{t('sheet.shortenEvery')}</span>
-          <NumberBox min={1} max={16} bind:value={shorten} label={t('sheet.shortenEvery')} />
+    <div class="step-controls-row">
+      <div class="split-size-group" role="group" aria-label={t('sheet.splitSize')} title={t('sheet.splitSizeTooltip')}>
+        <span class="split-size-label" aria-hidden="true">{t('sheet.splitSize')}</span>
+        <div class="split-size-inputs">
+          <div class="control-field number-field">
+            <span class="control-label">{t('sheet.bars')}</span>
+            <NumberBox min={1} max={32} bind:value={bars} label={t('sheet.bars')} />
+          </div>
+          <div class="control-field number-field">
+            <span class="control-label">{t('sheet.beats')}</span>
+            <NumberBox min={1} max={16} bind:value={beats} label={t('sheet.beats')} />
+          </div>
+          <div class="control-field number-field" title={t('sheet.shortenTooltip')}>
+            <span class="control-label">{t('sheet.shortenEvery')}</span>
+            <NumberBox min={1} max={16} bind:value={shorten} label={t('sheet.shortenEvery')} />
+          </div>
         </div>
       </div>
-    </div>
 
-    <div class="vertical-divider" aria-hidden="true"></div>
+      <div class="vertical-divider" aria-hidden="true"></div>
 
-    <div class="actions-stack">
-      <Button variant="ghost" size="sm" onclick={showLegend} class="sheet-action-btn">
-        <FluentIcon name="Info" size={15} />
-        <span>{t('sheet.legend')}</span>
-      </Button>
+      <div class="actions-stack">
+        <Button variant="ghost" size="sm" onclick={showLegend} class="sheet-action-btn"
+          ariaLabel={t('sheet.legend')} title={t('sheet.legend')}>
+          <FluentIcon name="Info" size={15} />
+          <span class="action-label">{t('sheet.legend')}</span>
+        </Button>
 
-      <Button variant="ghost" size="sm" colorMode="danger" onclick={resetDefaults} class="sheet-action-btn">
-        <FluentIcon name="ArrowClockwise" loading={isResetting} size={15} />
-        <span>{t('sheet.resetDefaults')}</span>
-      </Button>
+        <Button variant="ghost" size="sm" colorMode="danger" onclick={resetDefaults} class="sheet-action-btn"
+          ariaLabel={t('sheet.resetDefaults')} title={t('sheet.resetDefaults')}>
+          <FluentIcon name="ArrowClockwise" loading={isResetting} size={15} />
+          <span class="action-label">{t('sheet.resetDefaults')}</span>
+        </Button>
+      </div>
     </div>
   </div>
 
@@ -163,18 +192,37 @@
     {#if playbackStore.activeSong}
       <div class="editor-header">
         <span class="sheet-title">{t('sheet.sheetTitle', { title: playbackStore.activeSong.title })}</span>
-        <Button variant="ghost" class="copy-btn" onclick={copySheet} title={t('sheet.copySheet')}>
-          {#if isCopied}
-            <FluentIcon name="Checkmark" size={14} />
-            <span>{t('sheet.copied')}</span>
-          {:else}
-            <FluentIcon name="Copy" size={14} />
-            <span>{t('sheet.copySheet')}</span>
-          {/if}
-        </Button>
+        <div class="sheet-actions">
+          <Button variant="ghost" size="icon" icon={followRow ? 'LockClosed' : 'LockOpen'}
+            active={followRow} pressed={followRow} colorMode={followRow ? 'accent' : 'default'}
+            title={t('sheet.followRow')} onclick={() => followRow = !followRow} />
+          <Button variant="ghost" size="icon" icon="ArrowBidirectionalLeftRight"
+            title={t('sheet.fitWidth')} onclick={fitWidth} />
+          <Button variant="ghost" size="icon" icon="ZoomOut" title={t('sheet.zoomOut')}
+            disabled={zoom.target <= minZoom} onclick={() => adjustZoom(-1)} />
+          <span class="zoom-value">{Math.round(zoom.current)}%</span>
+          <Button variant="ghost" size="icon" icon="ZoomIn" title={t('sheet.zoomIn')}
+            disabled={zoom.target >= maxZoom} onclick={() => adjustZoom(1)} />
+          <Button variant="ghost" class="copy-btn" onclick={copySheet} title={t('sheet.copySheet')}>
+            {#if isCopied}
+              <FluentIcon name="Checkmark" size={14} />
+              <span>{t('sheet.copied')}</span>
+            {:else}
+              <FluentIcon name="Copy" size={14} />
+              <span>{t('sheet.copySheet')}</span>
+            {/if}
+          </Button>
+        </div>
       </div>
 
       <PianoSheetOutput
+        bind:this={output}
+        fontSize={13 * zoom.current / 100}
+        zooming={zoom.current !== zoom.target}
+        followedPart={followRow && playing ? playbackIndex.playheadPart(playbackStore.currentTimeSeconds * 1000) : null}
+        {motionDuration}
+        onManualScroll={() => { if (playing) followRow = false; }}
+        onZoom={adjustZoom}
         parts={sheetParts}
         {activeParts}
         {strikeParts}
@@ -321,6 +369,15 @@
     color: var(--text-primary);
   }
 
+  .step-controls-row {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px 18px;
+    min-width: 0;
+  }
+
   .split-size-group {
     display: flex;
     align-items: center;
@@ -343,7 +400,11 @@
   }
 
   .actions-stack {
+    container: sheet-actions / inline-size;
+    flex: 1 1 26px;
+    min-width: 26px;
     display: flex;
+    align-items: flex-start;
     flex-direction: column;
     gap: 4px;
   }
@@ -353,6 +414,18 @@
     padding: 0 8px;
     height: 26px;
     font-size: 12px;
+  }
+
+  @container sheet-actions (max-width: 108px) {
+    .actions-stack :global(.sheet-action-btn) {
+      width: 26px;
+      padding: 0;
+      justify-content: center;
+    }
+
+    .action-label {
+      display: none;
+    }
   }
 
   .sheet-editor-box {
@@ -369,13 +442,32 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     padding: 8px 14px;
     background: var(--control-fill);
   }
 
   .sheet-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 12.5px;
     font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .sheet-actions {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 2px;
+  }
+
+  .zoom-value {
+    min-width: 4ch;
+    text-align: center;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
     color: var(--text-secondary);
   }
 
