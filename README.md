@@ -121,14 +121,15 @@ Live input works with Listen Mode or game output, including note velocity and su
 
 ### Discover online MIDI
 
-Browse or search online MIDI catalogs, open a card for source-provided **Details** (or click an Artist, Arranger, or Uploader to filter), and stream a seekable SoundFont audio preview right inside the app without interrupting your main queue selection. Recent previews stay playable from local cache under **Recents**.
+Discover combines songs from your connected MIDI catalogs. Hover over the icon beside a card’s download count to see its source. Open a card for **Details**, select an artist, arranger, or uploader to filter, or play a seekable SoundFont preview. Public previews are cached under **Recents**. Previews from sources that use accounts stay in memory.
 
 * **Manage add-ons in Settings** - Enable an official preset or import any compatible custom catalog by its public HTTPS `manifest.json` URL under **Settings → MIDI Sources**. See [MIDI Sources setup][wiki-midi-sources] and [Discover guide][wiki-discover].
+* **Connect a source account** - Use the green plug to disconnect a source or the unplugged icon to reconnect. Sources that offer sign-in have an account icon beside the trash button. You can enter a source-issued app cookie or sign in on the source’s website when supported. The app keeps the session in your operating system’s credential store. Open the account dialog to check its status or remove it.
 * **Auto-populated metadata & album art** - Downloads save directly to your MIDI library folder (or the `MIDIs` folder in app data when unset/disabled), store cover art in an adjacent `Album Art` folder, and fill in the song title and artist automatically.
 * **Conflict handling & durability** - On a filename conflict, choose **Overwrite**, **Keep both** (adds a number), or **Cancel**. Downloaded songs stay intact across cache cleanup and app data resets and can be re-imported anytime.
-* **Build your own add-on** - Want to connect your own repository or MIDI catalog? Start from **[AMP Discovery Source Template][amp-source-template]**.
+* **Build your own add-on** - Start with the [AMP Discovery Source Template][amp-source-template]. See [source account support](CONTRIBUTING.md#source-account-support) to add sign-in.
 
-![Annotated Discover page showing source switching, search, preview and download actions, and song details](https://raw.githubusercontent.com/wiki/Jed556/AutoMidiPlayer/Assets/Screenshots/rewrite-discover-annotated.svg)
+![Annotated Discover page showing search, previews, downloads, and song details](https://raw.githubusercontent.com/wiki/Jed556/AutoMidiPlayer/Assets/Screenshots/rewrite-discover-annotated.svg)
 
 ## About
 

@@ -1,5 +1,8 @@
 //! Bundled presets and locally installed manifests share the catalog API. Only presets are verified.
+pub(crate) mod auth;
+mod compatibility;
 mod custom;
+use compatibility::{Versions, Warning as SourceWarning};
 use amp_core::audio::{AudioSynth, MidiPreview};
 use custom::CustomSource;
 use reqwest::{Client, Url};
@@ -12,10 +15,34 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    sync::OnceLock,
-    time::Duration,
+    sync::{Arc, OnceLock},
+    time::{Duration, Instant},
 };
 use tauri::{Manager, ResourceId};
+
+type Endpoints = BTreeMap<String, String>;
+
+#[derive(Clone)]
+struct ManifestAccess {
+    paths: Endpoints,
+    warning: Option<SourceWarning>,
+    use_credentials: bool,
+}
+
+struct PublishedManifest {
+    access: ManifestAccess,
+    fetched_at: Instant,
+}
+
+impl ManifestAccess {
+    async fn fetch_api(&self, source: &Source, url: Url, limit: usize) -> Result<Vec<u8>, String> {
+        if self.use_credentials {
+            auth::fetch_api(source, url, limit).await
+        } else {
+            source.fetch(url, limit).await
+        }
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,15 +50,25 @@ pub struct Source {
     id: String,
     name: String,
     protocol_version: u32,
+    #[serde(flatten)]
+    versions: Versions,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unsupported_auth: bool,
     origin: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     icon: Option<String>,
-    endpoints: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auth: Option<auth::AuthConfig>,
+    endpoints: Endpoints,
     media_origins: Vec<String>,
     #[serde(default)]
     shared_midi: bool,
     #[serde(default, skip_deserializing)]
     verified: bool,
+    #[serde(skip)]
+    custom_manifest: Option<(Url, String)>,
+    #[serde(skip)]
+    published: Arc<tokio::sync::Mutex<Option<PublishedManifest>>>,
 }
 
 fn sources() -> &'static [Source] {
@@ -90,7 +127,11 @@ fn enabled_sources(directory: &[Source], settings: &Value) -> Vec<Source> {
 
 #[tauri::command]
 pub fn discovery_sources(state: tauri::State<'_, super::AppState>) -> Result<Vec<Source>, String> {
-    Ok(enabled_sources(sources(), &state.settings.get()?))
+    let mut active = enabled_sources(sources(), &state.settings.get()?);
+    for s in &mut active {
+        s.endpoints = s.known_endpoints();
+    }
+    Ok(active)
 }
 
 fn source(settings: &amp_core::settings::SettingsStore, id: &str) -> Result<Source, String> {
@@ -143,14 +184,46 @@ pub(crate) fn normalize_manifest_url(input: &str) -> Result<Url, String> {
 }
 
 #[tauri::command]
-pub async fn discovery_check_connection(manifest_url: String) -> Result<(), String> {
+pub async fn discovery_check_connection(
+    state: tauri::State<'_, super::AppState>,
+    manifest_url: String,
+    source_id: Option<String>,
+    local_only: Option<bool>,
+) -> Result<Option<SourceWarning>, String> {
     let url = custom::manifest_url(&manifest_url)?;
-    if sources().iter().any(|s| url.as_str() == format!("{}/manifest.json", s.origin)) {
-        fetch(url, 64 * 1024).await?;
+    let installed = if let Some(id) = source_id {
+        let source = installed_or_directory_source(&state.settings, &id)?;
+        if source.manifest_url()? != url {
+            return Err("The manifest URL does not match the installed MIDI source.".into());
+        }
+        Some(source)
     } else {
-        custom::fetch(url, 64 * 1024).await?;
+        sources()
+            .iter()
+            .find(|s| s.manifest_url().ok().as_ref() == Some(&url))
+            .cloned()
+    };
+    if let Some(source) = installed {
+        if local_only == Some(true) {
+            let cache = source.published.lock().await;
+            return Ok(cache
+                .as_ref()
+                .map_or_else(|| source.installed_access().warning, |m| m.access.warning));
+        }
+        return Ok(source.current_manifest(true).await?.warning);
     }
-    Ok(())
+    if local_only == Some(true) {
+        return Err("Missing source ID".into());
+    }
+    let bytes = custom::fetch(url.clone(), 64 * 1024).await?;
+    let document = serde_json::from_slice(&bytes).map_err(|_| "Invalid MIDI source manifest")?;
+    let manifest = custom::Manifest::parse(&document, &url.origin().ascii_serialization())?;
+    let current = CustomSource {
+        manifest_url: url.to_string(),
+        manifest,
+    }
+    .descriptor()?;
+    Ok(current.installed_access().warning)
 }
 
 #[tauri::command]
@@ -160,7 +233,7 @@ pub async fn discovery_resolve_source(manifest_url: String) -> Result<Installati
         .iter()
         .find(|s| url.as_str() == format!("{}/manifest.json", s.origin))
     {
-        verify_manifest(s).await?;
+        s.current_manifest(false).await?;
         return Ok(Installation {
             id: s.id.clone(),
             enabled: true,
@@ -168,11 +241,16 @@ pub async fn discovery_resolve_source(manifest_url: String) -> Result<Installati
         });
     }
     let bytes = custom::fetch(url.clone(), 64 * 1024).await?;
+    let document = serde_json::from_slice(&bytes).map_err(|_| "Invalid MIDI source manifest")?;
     let custom = CustomSource {
         manifest_url: url.to_string(),
-        manifest: serde_json::from_slice(&bytes).map_err(|_| "Invalid MIDI source manifest")?,
+        manifest: custom::Manifest::parse(&document, &url.origin().ascii_serialization())?,
     };
     let source = custom.descriptor()?;
+    *source.published.lock().await = Some(PublishedManifest {
+        access: published_manifest(&source, &document)?,
+        fetched_at: Instant::now(),
+    });
     Ok(Installation {
         id: source.id,
         enabled: true,
@@ -181,6 +259,62 @@ pub async fn discovery_resolve_source(manifest_url: String) -> Result<Installati
 }
 
 impl Source {
+    fn manifest_url(&self) -> Result<Url, String> {
+        if let Some((url, _)) = &self.custom_manifest {
+            return Ok(url.clone());
+        }
+        locked_url(
+            &self.origin,
+            "/manifest.json",
+            std::slice::from_ref(&self.origin),
+        )
+    }
+
+    fn installed_access(&self) -> ManifestAccess {
+        let compatibility = self
+            .versions
+            .check(self.protocol_version.into(), self.unsupported_auth);
+        ManifestAccess {
+            paths: self.endpoints.clone(),
+            warning: compatibility.warning,
+            use_credentials: self.auth.is_some() && compatibility.accounts_supported,
+        }
+    }
+
+    fn known_endpoints(&self) -> Endpoints {
+        self.published
+            .try_lock()
+            .ok()
+            .and_then(|cache| cache.as_ref().map(|c| c.access.paths.clone()))
+            .unwrap_or_else(|| self.endpoints.clone())
+    }
+
+    async fn current_manifest(&self, refresh: bool) -> Result<ManifestAccess, String> {
+        if !self.verified && self.custom_manifest.is_none() {
+            return Ok(self.installed_access());
+        }
+        // All callers for one installed source share its fetch, independently of other sources.
+        let mut cache = self.published.lock().await;
+        if let Some(fresh) = cache
+            .as_ref()
+            .filter(|c| !refresh && c.fetched_at.elapsed() < Duration::from_secs(300))
+        {
+            return Ok(fresh.access.clone());
+        }
+        if !refresh && self.custom_manifest.is_some() && self.auth.is_none() {
+            return Ok(self.installed_access());
+        }
+        let bytes = self.fetch(self.manifest_url()?, 64 * 1024).await?;
+        *cache = None;
+        let manifest = serde_json::from_slice(&bytes).map_err(|_| "Invalid source manifest")?;
+        let access = published_manifest(self, &manifest)?;
+        *cache = Some(PublishedManifest {
+            access: access.clone(),
+            fetched_at: Instant::now(),
+        });
+        Ok(access)
+    }
+
     async fn fetch(&self, url: Url, limit: usize) -> Result<Vec<u8>, String> {
         if self.verified {
             fetch(url, limit).await
@@ -203,12 +337,13 @@ fn locked_url(base: &str, path: &str, allowed: &[String]) -> Result<Url, String>
     }
     Ok(url)
 }
-fn endpoint(s: &Source, action: &str, id: &str) -> Result<Url, String> {
-    let path = s.endpoints.get(action).ok_or("Action unavailable")?;
-    let escaped = urlencoding::encode(id);
+fn endpoint(s: &Source, paths: &Endpoints, action: &str, id: &str) -> Result<Url, String> {
+    let path = paths.get(action).ok_or_else(|| {
+        format!("This MIDI source has no usable {action} endpoint on its HTTPS origin.")
+    })?;
     locked_url(
         &s.origin,
-        &path.replace("{id}", &escaped),
+        &path.replace("{id}", &urlencoding::encode(id)),
         std::slice::from_ref(&s.origin),
     )
 }
@@ -224,7 +359,7 @@ async fn fetch(url: Url, limit: usize) -> Result<Vec<u8>, String> {
     fetch_with(client, url, limit).await
 }
 async fn fetch_with(client: &Client, url: Url, limit: usize) -> Result<Vec<u8>, String> {
-    let mut res = client
+    let res = client
         .get(url)
         .send()
         .await
@@ -232,6 +367,9 @@ async fn fetch_with(client: &Client, url: Url, limit: usize) -> Result<Vec<u8>, 
     if !res.status().is_success() {
         return Err(format!("Source returned HTTP {}", res.status()));
     }
+    read_limited(res, limit).await
+}
+async fn read_limited(mut res: reqwest::Response, limit: usize) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
         if bytes.len() + chunk.len() > limit {
@@ -241,43 +379,56 @@ async fn fetch_with(client: &Client, url: Url, limit: usize) -> Result<Vec<u8>, 
     }
     Ok(bytes)
 }
-fn matches_review(s: &Source, manifest: &Value) -> bool {
-    manifest["protocolVersion"] == s.protocol_version
-        && manifest["id"] == s.id
-        && manifest["name"] == s.name
-        && manifest["endpoints"] == serde_json::json!(s.endpoints)
-        && manifest
-            .get("icon")
-            .and_then(Value::as_str)
-            .is_none_or(|icon| s.icon.as_deref() == Some(icon))
+fn published_manifest(s: &Source, manifest: &Value) -> Result<ManifestAccess, String> {
+    let expected_id = s.custom_manifest.as_ref().map_or(&s.id, |(_, id)| id);
+    if manifest["id"].as_str() != Some(expected_id.as_str()) {
+        return Err("The manifest identifies a different MIDI source.".into());
+    }
+    let protocol = manifest["protocolVersion"].as_u64().unwrap_or(0);
+    let declared_auth = manifest.get("auth").filter(|value| !value.is_null());
+    let auth_matches = match declared_auth {
+        None => s.auth.is_none(),
+        Some(value) => {
+            serde_json::from_value::<auth::AuthConfig>(value.clone()).is_ok_and(|config| {
+                config.validate(&s.origin).is_ok() && Some(&config) == s.auth.as_ref()
+            })
+        }
+    };
+    let compatibility =
+        Versions::from_manifest(manifest).check(protocol, declared_auth.is_some() && !auth_matches);
+    let published_paths = supported_paths(&s.origin, manifest)?;
+    let paths = if s.custom_manifest.is_some() {
+        // User-installed sources keep the API paths accepted at installation.
+        s.endpoints.clone()
+    } else {
+        published_paths
+    };
+    Ok(ManifestAccess {
+        paths,
+        warning: compatibility.warning,
+        use_credentials: s.auth.is_some() && auth_matches && compatibility.accounts_supported,
+    })
 }
-async fn verify_manifest(s: &Source) -> Result<(), String> {
-    if !s.verified {
-        return Ok(());
-    } // Custom endpoints were pinned at installation.
-    use std::sync::Mutex;
-    use std::time::Instant;
-    static VERIFIED: OnceLock<Mutex<BTreeMap<String, Instant>>> = OnceLock::new();
-    let verified = VERIFIED.get_or_init(Mutex::default);
-    if verified
-        .lock()
-        .unwrap()
-        .get(&s.id)
-        .is_some_and(|seen| seen.elapsed() < Duration::from_secs(300))
-    {
-        return Ok(());
+
+fn supported_paths(origin: &str, manifest: &Value) -> Result<Endpoints, String> {
+    let published = manifest["endpoints"]
+        .as_object()
+        .ok_or("Missing MIDI source endpoints")?;
+    let allowed = [origin.to_owned()];
+    let mut paths = Endpoints::new();
+    for action in ["browse", "search", "details", "preview", "download"] {
+        let Some(path) = published.get(action).and_then(Value::as_str) else {
+            continue;
+        };
+        if path.trim().is_empty() || path.len() > 2048 {
+            continue;
+        }
+        let sample = path.replace("{id}", "item");
+        if locked_url(origin, &sample, &allowed).is_ok_and(|url| url.fragment().is_none()) {
+            paths.insert(action.to_owned(), path.to_owned());
+        }
     }
-    let url = locked_url(&s.origin, "/manifest.json", std::slice::from_ref(&s.origin))?;
-    let bytes = fetch(url, 64 * 1024).await?;
-    let manifest = serde_json::from_slice(&bytes).map_err(|_| "Invalid source manifest")?;
-    if !matches_review(s, &manifest) {
-        return Err("Source manifest differs from the reviewed version".into());
-    }
-    verified
-        .lock()
-        .unwrap()
-        .insert(s.id.clone(), Instant::now());
-    Ok(())
+    Ok(paths)
 }
 fn digest(s: &str) -> String {
     Sha256::digest(s.as_bytes())
@@ -325,23 +476,39 @@ pub async fn discovery_catalog(
     } else {
         "search"
     };
-    let mut url = endpoint(&s, action, item_id.as_deref().unwrap_or(""))?;
-    if action != "details" {
-        if !query.is_empty() {
-            url.query_pairs_mut().append_pair("q", &query);
-            if let Some(field) = filter_field.as_deref() {
-                url.query_pairs_mut().append_pair("field", field);
+    let catalog_url = |paths: &Endpoints| -> Result<Url, String> {
+        let mut url = endpoint(&s, paths, action, item_id.as_deref().unwrap_or(""))?;
+        if action != "details" {
+            if !query.is_empty() {
+                url.query_pairs_mut().append_pair("q", &query);
+                if let Some(field) = filter_field.as_deref() {
+                    url.query_pairs_mut().append_pair("field", field);
+                }
+            }
+            if let Some(cursor) = cursor.as_deref() {
+                url.query_pairs_mut().append_pair("cursor", cursor);
             }
         }
-        if let Some(cursor) = cursor {
-            url.query_pairs_mut().append_pair("cursor", &cursor);
-        }
+        Ok(url)
+    };
+    // Authenticated catalogs can contain private metadata and account-specific links.
+    if s.auth.is_some() || s.unsupported_auth {
+        let access = s.current_manifest(false).await?;
+        let url = catalog_url(&access.paths)?;
+        let bytes = access.fetch_api(&s, url, 2 * 1024 * 1024).await?;
+        let data: Value = serde_json::from_slice(&bytes).map_err(|_| "Invalid catalog JSON")?;
+        return Ok(json!({"data":data,"stale":false,"endpoints":access.paths}));
     }
+    // Keep existing offline pages usable across route moves. A new action has no bundled URL.
+    let cache_key = match catalog_url(&s.endpoints) {
+        Ok(original) => digest(original.as_str()),
+        Err(_) => digest(&json!([action, item_id, query, cursor, filter_field]).to_string()),
+    };
     let path = amp_core::paths::app_data_dir()
         .join("cache/discover")
         .join(&s.id)
         .join("catalog")
-        .join(digest(url.as_str()));
+        .join(cache_key);
     let cache_path = path.clone();
     let (fresh, cached) = tauri::async_runtime::spawn_blocking(move || {
         let fresh = fs::metadata(&cache_path)
@@ -358,26 +525,29 @@ pub async fn discovery_catalog(
     .map_err(|e| e.to_string())?;
     if fresh {
         if let Some(data) = &cached {
-            return Ok(json!({"data":data,"stale":false}));
+            return Ok(json!({"data":data,"stale":false,"endpoints":s.known_endpoints()}));
         }
     }
-    // Catalog caches are isolated by installation ID and endpoint URL.
     let refresh = async {
-        verify_manifest(&s).await?;
-        let bytes = s.fetch(url, 2 * 1024 * 1024).await?;
+        let access = s.current_manifest(false).await?;
+        let bytes = s
+            .fetch(catalog_url(&access.paths)?, 2 * 1024 * 1024)
+            .await?;
         tauri::async_runtime::spawn_blocking(move || {
             let data: Value =
                 serde_json::from_slice(&bytes).map_err(|_| "Invalid catalog JSON".to_owned())?;
             let _ = write_atomic(&path, &bytes);
-            Ok::<_, String>(data)
+            Ok::<_, String>((data, access.paths))
         })
         .await
         .map_err(|e| e.to_string())?
     }
     .await;
     match (refresh, cached) {
-        (Ok(data), _) => Ok(json!({"data":data,"stale":false})),
-        (Err(_), Some(data)) => Ok(json!({"data":data,"stale":true})),
+        (Ok((data, paths)), _) => Ok(json!({"data":data,"stale":false,"endpoints":paths})),
+        (Err(_), Some(data)) => {
+            Ok(json!({"data":data,"stale":true,"endpoints":s.known_endpoints()}))
+        }
         (Err(error), None) => Err(error),
     }
 }
@@ -513,7 +683,7 @@ async fn download_media(
     title: &str,
     choice: Option<&CollisionChoice>,
 ) -> Result<DownloadResult, String> {
-    let cache = media_cache(root, s, id, "download")?;
+    let cache = media_cache(root, s, id, "download").await?;
     let default_folder = root.join("MIDIs");
     if let Some(path) = db
         .discovery_download(&default_folder, &s.id, id)
@@ -534,7 +704,7 @@ async fn download_media(
     if let Some(conflict) = download_conflict(&target, action)? {
         return Ok(conflict);
     }
-    let bytes = if s.shared_midi && cache.is_file() {
+    let bytes = if s.auth.is_none() && s.shared_midi && cache.is_file() {
         let bytes = fs::read(cache).map_err(|e| e.to_string())?;
         amp_core::parse_midi_bytes(&bytes).map_err(|_| "Invalid cached MIDI")?;
         bytes
@@ -544,11 +714,13 @@ async fn download_media(
     store_download(db, &default_folder, &target, &s.id, id, &bytes, action)
 }
 
-fn media_cache(root: &Path, s: &Source, id: &str, action: &str) -> Result<PathBuf, String> {
+async fn media_cache(root: &Path, s: &Source, id: &str, action: &str) -> Result<PathBuf, String> {
     if id.is_empty() || id.len() > 512 {
         return Err("Invalid item ID".into());
     }
-    if !s.endpoints.contains_key(action) {
+    if !s.known_endpoints().contains_key(action)
+        && !s.current_manifest(false).await?.paths.contains_key(action)
+    {
         return Err("Media unavailable".into());
     }
     Ok(root
@@ -564,7 +736,7 @@ async fn preview_media(
     s: &Source,
     id: &str,
 ) -> Result<PathBuf, String> {
-    let cache = media_cache(root, s, id, "preview")?;
+    let cache = media_cache(root, s, id, "preview").await?;
     if cache.is_file() {
         return Ok(cache);
     }
@@ -581,8 +753,9 @@ async fn preview_media(
 }
 
 async fn fetch_midi(s: &Source, id: &str, action: &str) -> Result<Vec<u8>, String> {
-    verify_manifest(s).await?;
-    let data = s.fetch(endpoint(s, action, id)?, 64 * 1024).await?;
+    let access = s.current_manifest(false).await?;
+    let url = endpoint(s, &access.paths, action, id)?;
+    let data = access.fetch_api(s, url, 64 * 1024).await?;
     let link: Value = serde_json::from_slice(&data).map_err(|_| "Invalid media response")?;
     let link = link["url"].as_str().ok_or("Missing media URL")?;
     let url = if s.verified {
@@ -757,13 +930,15 @@ pub async fn discovery_preview(
     source_id: String,
     id: String,
 ) -> Result<PreviewHandle, String> {
-    let path = preview_media(
-        &amp_core::paths::app_data_dir(),
-        &state.db,
-        &source(&state.settings, &source_id)?,
-        &id,
-    )
-    .await?;
+    let s = source(&state.settings, &source_id)?;
+    let bytes = if s.auth.is_some() {
+        if id.is_empty() || id.len() > 512 { return Err("Invalid item ID".into()); }
+        fetch_midi(&s, &id, "preview").await?
+    } else {
+        let path = preview_media(&amp_core::paths::app_data_dir(), &state.db, &s, &id).await?;
+        tauri::async_runtime::spawn_blocking(move || fs::read(path)).await
+            .map_err(|e| e.to_string())?.map_err(|e| e.to_string())?
+    };
     let playback = state
         .audio_synth
         .lock()
@@ -771,7 +946,6 @@ pub async fn discovery_preview(
         .clone()
         .ok_or("Audio synthesizer unavailable")?;
     let (preview, duration) = tauri::async_runtime::spawn_blocking(move || {
-        let bytes = fs::read(path).map_err(|e| e.to_string())?;
         let renderer = playback.open_midi_preview(&bytes)?;
         let duration = renderer.duration_seconds();
         Ok::<_, String>((
@@ -1009,7 +1183,7 @@ mod tests {
         assert!(!active[0].verified);
         assert!(active[1].verified);
         assert_eq!(
-            endpoint(&active[0], "browse", "").unwrap().as_str(),
+            endpoint(&active[0], &active[0].endpoints, "browse", "").unwrap().as_str(),
             "https://a.example/api/browse"
         );
     }
@@ -1030,7 +1204,7 @@ mod tests {
         ] {
             assert!(custom::manifest_url(url).is_err());
         }
-        for (version, browse) in [(2, "/browse"), (1, "//other.example/browse"), (1, "")] {
+        for (version, browse) in [(1, "//other.example/browse"), (1, "")] {
             let custom: CustomSource = serde_json::from_value(json!({"manifestUrl":"https://host.example/addon.json",
                 "manifest":{"protocolVersion":version,"id":"source","name":"Source","endpoints":{"browse":browse}}})).unwrap();
             assert!(custom.descriptor().is_err());
@@ -1048,23 +1222,197 @@ mod tests {
             assert!(locked_url(&s.origin, path, &s.media_origins).is_err());
         }
         assert_eq!(
-            endpoint(s, "preview", "a #1.mid").unwrap().query(),
+            endpoint(s, &s.endpoints, "preview", "a #1.mid").unwrap().query(),
             Some("id=a%20%231.mid")
         );
     }
     #[test]
-    fn changing_a_reviewed_endpoint_invalidates_the_manifest() {
+    fn official_sources_follow_same_origin_routes_and_ignore_unrelated_additions() {
         let s = &fixture_source();
         let mut manifest = serde_json::to_value(s).unwrap();
-        assert!(matches_review(s, &manifest));
-        manifest["endpoints"]["download"] = serde_json::json!("/different");
-        assert!(!matches_review(s, &manifest));
-        let mut with_icon = fixture_source();
-        with_icon.icon = Some("/icon.webp".into());
-        let mut icon_manifest = serde_json::to_value(&with_icon).unwrap();
-        assert!(matches_review(&with_icon, &icon_manifest));
-        icon_manifest["icon"] = serde_json::json!("/other.png");
-        assert!(!matches_review(&with_icon, &icon_manifest));
+        manifest["endpoints"]["health"] = json!("/api/health");
+        manifest["endpoints"]["preview"] = json!("https://source.example:443/v2/play/{id}");
+        manifest["endpoints"]["search"] = json!("/new-search");
+        manifest["icon"] = json!("/updated-icon.png");
+        let paths = published_manifest(s, &manifest).unwrap().paths;
+        assert_eq!(
+            endpoint(s, &paths, "preview", "Song #4").unwrap().as_str(),
+            "https://source.example/v2/play/Song%20%234"
+        );
+        assert!(paths.contains_key("search"));
+        assert!(!paths.contains_key("health"));
+
+        for invalid in [
+            "http://source.example/preview",
+            "//elsewhere.example/preview",
+            "https://source.example:8443/preview",
+            "https://user@source.example/preview",
+            "/browse#fragment",
+        ] {
+            manifest["endpoints"]["preview"] = json!(invalid);
+            let paths = published_manifest(s, &manifest).unwrap().paths;
+            assert!(endpoint(s, &paths, "preview", "test").is_err());
+            assert!(endpoint(s, &paths, "browse", "").is_ok());
+        }
+        manifest["id"] = json!("different");
+        assert!(published_manifest(s, &manifest).is_err());
+    }
+
+    #[test]
+    fn compatibility_warnings_keep_public_routes_and_protect_credentials() {
+        let mut s = fixture_source();
+        s.auth =
+            serde_json::from_value(json!({"cookieName":"__Host-app","status":"/account"})).unwrap();
+        let mut manifest = json!({
+            "id":s.id, "protocolVersion":1, "templateVersion":"0.3.2", "auth":s.auth,
+            "endpoints":{"browse":"/v2/browse","preview":"/play/{id}","health":"/api/health"}
+        });
+        let access = published_manifest(&s, &manifest).unwrap();
+        assert_eq!(access.warning, None);
+        assert!(access.use_credentials);
+
+        for (template, protocol, min, warning, credentials) in [
+            (json!("0.3.99"), 1, Value::Null, None, true),
+            (json!("0.4.0"), 1, Value::Null, None, true),
+            (
+                Value::Null,
+                1,
+                Value::Null,
+                Some(SourceWarning::OutdatedAddon),
+                true,
+            ),
+            (
+                json!("0.2.9"),
+                1,
+                Value::Null,
+                Some(SourceWarning::OutdatedAddon),
+                true,
+            ),
+            (
+                json!("0.3.2"),
+                0,
+                Value::Null,
+                Some(SourceWarning::OutdatedAddon),
+                false,
+            ),
+            (
+                json!("0.3.2"),
+                2,
+                Value::Null,
+                Some(SourceWarning::OutdatedApp),
+                false,
+            ),
+            (
+                json!("0.3.2"),
+                1,
+                json!("invalid"),
+                Some(SourceWarning::OutdatedAddon),
+                false,
+            ),
+            (
+                Value::Null,
+                1,
+                json!("999.0.0"),
+                Some(SourceWarning::OutdatedApp),
+                false,
+            ),
+        ] {
+            manifest["templateVersion"] = template;
+            manifest["protocolVersion"] = json!(protocol);
+            manifest["minAppVersion"] = min;
+            let access = published_manifest(&s, &manifest).unwrap();
+            assert_eq!(access.warning, warning);
+            assert_eq!(access.use_credentials, credentials);
+            assert_eq!(
+                endpoint(&s, &access.paths, "preview", "1").unwrap().path(),
+                "/play/1"
+            );
+        }
+        manifest["minAppVersion"] = Value::Null;
+        manifest["templateVersion"] = json!("0.3.2");
+        manifest["auth"]["status"] = json!("/new-account");
+        let changed = published_manifest(&s, &manifest).unwrap();
+        assert_eq!(changed.warning, Some(SourceWarning::OutdatedApp));
+        assert!(!changed.use_credentials);
+        assert!(changed.paths.contains_key("browse"));
+    }
+
+    #[test]
+    fn custom_sources_can_use_public_paths_with_a_future_account_format() {
+        let document = json!({
+            "id":"addon","name":"Future Catalog","protocolVersion":2,"templateVersion":"0.3.2",
+            "endpoints":{"browse":"/browse","preview":"/preview/{id}","newFeature":{"format":2}},
+            "auth":{"method":"future"}
+        });
+        let manifest = custom::Manifest::parse(&document, "https://source.example").unwrap();
+        let install = CustomSource {
+            manifest_url: "https://source.example/manifest.json".into(),
+            manifest,
+        };
+        let restored: CustomSource =
+            serde_json::from_value(serde_json::to_value(install).unwrap()).unwrap();
+        let source = restored.descriptor().unwrap();
+        let access = source.installed_access();
+        assert_eq!(access.warning, Some(SourceWarning::OutdatedApp));
+        assert!(!access.use_credentials && source.auth.is_none());
+        assert!(endpoint(&source, &access.paths, "preview", "song").is_ok());
+    }
+
+    #[test]
+    fn installed_custom_accounts_honor_the_latest_version_and_sign_in_contract() {
+        let origin = "https://independent.example";
+        let mut document = json!({
+            "id": "independent", "name": "Independent", "protocolVersion": 1,
+            "templateVersion": "0.3.2",
+            "auth": {"cookieName": "__Host-app", "status": "/account"},
+            "endpoints": {"browse": "/browse", "preview": "/preview/{id}"}
+        });
+        let install = CustomSource {
+            manifest_url: format!("{origin}/catalog/manifest.json"),
+            manifest: custom::Manifest::parse(&document, origin).unwrap(),
+        };
+        let source = install.descriptor().unwrap();
+        assert_eq!(
+            source.manifest_url().unwrap().as_str(),
+            install.manifest_url
+        );
+        document["auth"]["authorize"] = Value::Null;
+        assert!(
+            published_manifest(&source, &document)
+                .unwrap()
+                .use_credentials
+        );
+
+        document["minAppVersion"] = json!("999.0.0");
+        document["endpoints"]["preview"] = json!("/new/{id}");
+        let access = published_manifest(&source, &document).unwrap();
+        assert_eq!(access.warning, Some(SourceWarning::OutdatedApp));
+        assert!(!access.use_credentials);
+        assert_eq!(access.paths["preview"], "/preview/{id}");
+        tauri::async_runtime::block_on(async {
+            *source.published.lock().await = Some(PublishedManifest {
+                access,
+                fetched_at: Instant::now(),
+            });
+            let reopened = install
+                .descriptor()
+                .unwrap()
+                .current_manifest(false)
+                .await
+                .unwrap();
+            assert!(!reopened.use_credentials);
+            assert_eq!(reopened.warning, Some(SourceWarning::OutdatedApp));
+        });
+
+        document["minAppVersion"] = Value::Null;
+        document["auth"]["status"] = json!("/another-account");
+        assert!(
+            !published_manifest(&source, &document)
+                .unwrap()
+                .use_credentials
+        );
+        document["id"] = json!("another-source");
+        assert!(published_manifest(&source, &document).is_err());
     }
 
     #[test]
@@ -1401,8 +1749,8 @@ mod tests {
         let s = &preset;
         let db = amp_core::LibraryDatabase::new(Some(temp.path().join("library.db"))).unwrap();
         tauri::async_runtime::block_on(async {
-            verify_manifest(s).await.unwrap();
-            let bytes = fetch(endpoint(s, "browse", "").unwrap(), 2 * 1024 * 1024)
+            let paths = s.current_manifest(false).await.unwrap().paths;
+            let bytes = fetch(endpoint(s, &paths, "browse", "").unwrap(), 2 * 1024 * 1024)
                 .await
                 .unwrap();
             let page: Value = serde_json::from_slice(&bytes).unwrap();
@@ -1417,9 +1765,18 @@ mod tests {
             let preview = preview_media(temp.path(), &db, s, id).await.unwrap();
             let font = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("resources/soundfonts/GeneralUser GS.sf2");
-            let pcm = open_preview(Path::new(&preview), &font).read(1.0, true);
-            assert!(pcm.iter().any(|v| *v != 0.0));
-            assert!(pcm.len() <= MidiPreview::CHUNK_FRAMES * 2);
+            let mut renderer = open_preview(&preview, &font);
+            // Live songs can begin with silence. Check for audible PCM in the first minute.
+            let chunks =
+                (MidiPreview::SAMPLE_RATE as usize * 60).div_ceil(MidiPreview::CHUNK_FRAMES);
+            let audible = (0..chunks)
+                .map(|_| renderer.read(1.0, true))
+                .take_while(|pcm| !pcm.is_empty())
+                .any(|pcm| {
+                    assert!(pcm.len() <= MidiPreview::CHUNK_FRAMES * 2);
+                    pcm.iter().any(|sample| *sample != 0.0)
+                });
+            assert!(audible, "expected audible preview samples for {title}");
             let DownloadResult::Saved { path: dest, .. } = download_media(
                 temp.path(),
                 &temp.path().join("MIDIs"),

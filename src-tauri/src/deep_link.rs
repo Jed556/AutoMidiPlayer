@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::VecDeque,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -64,12 +64,13 @@ pub fn parse_add_source_url(raw: &str) -> Option<String> {
     Some(normalized.to_string())
 }
 
+#[cfg(test)]
 pub fn extract_from_args<I, S>(args: I) -> Vec<String>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
-    let mut seen = HashSet::new();
+    let mut seen = std::collections::HashSet::new();
     let mut result = Vec::new();
     for arg in args.into_iter().skip(1) {
         if let Some(manifest_url) = parse_add_source_url(arg.as_ref()) {
@@ -89,6 +90,7 @@ where
     let state = app.state::<DeepLinkState>();
     let mut added = 0;
     for raw in raw_urls {
+        crate::discovery::auth::receive_callback(raw);
         if let Some(manifest_url) = parse_add_source_url(raw) {
             if state.push(manifest_url) {
                 added += 1;
@@ -102,17 +104,7 @@ where
 }
 
 pub fn handle_args<S: AsRef<str>>(app: &AppHandle, args: &[S]) -> usize {
-    let state = app.state::<DeepLinkState>();
-    let mut added = 0;
-    for manifest_url in extract_from_args(args) {
-        if state.push(manifest_url) {
-            added += 1;
-        }
-    }
-    if added > 0 {
-        let _ = app.emit(EVENT_ADD_SOURCE, ());
-    }
-    added
+    enqueue_urls(app, args.iter().skip(1).map(AsRef::as_ref))
 }
 
 pub fn register_current_executable_in_background() {

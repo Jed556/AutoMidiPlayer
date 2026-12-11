@@ -5,6 +5,7 @@ import type { MidiFile } from '$shared/types/midi.js';
 import type { SystemSnapshot } from '$shared/types/system.js';
 import type { MidiInputState } from '$shared/types/midiInput.js';
 import { discoveryPage, discoveryItem } from '$shared/types/onlineMidi.js';
+import type { DiscoverySource } from '$shared/types/onlineMidi.js';
 import type { PlaybackStatus } from '$shared/types/playback.js';
 import type { AppSettings, PedalBindings } from '$shared/types/settings.js';
 import type { UpdateProgress, PreparedUpdate } from '$shared/types/update.js';
@@ -411,10 +412,16 @@ export function createAppApi(): AppWindowApi {
     },
 
     onlineMidi: {
+      account: sourceId => invokeTauri('Discovery', 'discovery_account', { sourceId }),
+      signIn: sourceId => invokeTauri('Discovery', 'discovery_browser_sign_in', { sourceId }),
+      saveCookie: (sourceId, cookie) => invokeTauri('Discovery', 'discovery_save_cookie', { sourceId, cookie }),
+      cancelSignIn: sourceId => invokeTauri('Discovery', 'discovery_cancel_sign_in', { sourceId }),
+      forgetAccount: sourceId => invokeTauri('Discovery', 'discovery_forget_account', { sourceId }),
       downloads: () => invokeTauri('Discovery', 'discovery_downloads', undefined),
       directory: () => invokeTauri('Discovery', 'discovery_directory', undefined),
       resolveSource: manifestUrl => invokeTauri('Discovery', 'discovery_resolve_source', { manifestUrl }),
-      checkConnection: manifestUrl => invokeTauri('Discovery', 'discovery_check_connection', { manifestUrl }),
+      checkConnection: (manifestUrl, sourceId, localOnly = false) =>
+        invokeTauri('Discovery', 'discovery_check_connection', { manifestUrl, sourceId, localOnly }),
       takePendingDeepLinks: () => invokeTauri<string[]>('Discovery', 'take_pending_deep_links', undefined),
       onDeepLinkAddSource: callback => listenTauri('deep-link:add-source', () => callback()),
       sources: async () => {
@@ -425,8 +432,8 @@ export function createAppApi(): AppWindowApi {
         const payload = filterField
           ? { sourceId, query, cursor, filterField }
           : { sourceId, query, cursor };
-        const { data, stale } = await invokeTauri<{ data: unknown; stale: boolean }>('Discovery', 'discovery_catalog', payload);
-        return { ...discoveryPage(data), stale };
+        const { data, stale, endpoints } = await invokeTauri<{ data: unknown; stale: boolean; endpoints?: DiscoverySource['endpoints'] }>('Discovery', 'discovery_catalog', payload);
+        return { ...discoveryPage(data), stale, endpoints };
       },
       details: async (sourceId, id) => discoveryItem((await invokeTauri<{ data: unknown }>('Discovery', 'discovery_catalog', { sourceId, query: '', itemId: id })).data),
       image: async (sourceId, url) => {

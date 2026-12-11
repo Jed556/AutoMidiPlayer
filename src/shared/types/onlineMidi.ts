@@ -1,4 +1,10 @@
 export type DiscoveryFilterField = 'artist' | 'arranger' | 'uploader';
+export type SourceCompatibilityWarning = 'outdatedAddon' | 'outdatedApp';
+
+interface SourceVersions {
+  templateVersion?: string;
+  minAppVersion?: string;
+}
 
 export interface DiscoveryDetail {
   label: string;
@@ -6,13 +12,27 @@ export interface DiscoveryDetail {
   avatar?: string;
 }
 
-export interface DiscoverySource {
+export interface DiscoverySource extends SourceVersions {
   id: string;
   name: string;
   origin: string;
   icon?: string;
   verified: boolean;
+  auth?: SourceAuthentication;
   endpoints: Partial<Record<'browse' | 'search' | 'details' | 'preview' | 'download', string>>;
+}
+
+export interface SourceAuthentication {
+  cookieName: string;
+  status: string;
+  authorize?: string;
+  exchange?: string;
+}
+
+export interface SourceAccount {
+  state: 'signedOut' | 'active' | 'unverified' | 'expired' | 'restricted' | 'banned' | 'rateLimited' | 'unavailable';
+  saved: boolean;
+  username?: string;
 }
 
 export interface MidiSourceInstallation {
@@ -20,7 +40,7 @@ export interface MidiSourceInstallation {
   enabled: boolean;
   custom?: {
     manifestUrl: string;
-    manifest: { id: string; name: string; protocolVersion: number; icon?: string; endpoints: DiscoverySource['endpoints'] };
+    manifest: SourceVersions & { id: string; name: string; protocolVersion: number; icon?: string; auth?: SourceAuthentication; endpoints: DiscoverySource['endpoints'] };
   };
 }
 
@@ -39,6 +59,7 @@ export interface DiscoveryPage {
   items: OnlineMidiItem[];
   nextCursor: string | null;
   stale?: boolean;
+  endpoints?: DiscoverySource['endpoints'];
 }
 
 export const discoverySorts = ['default', 'newest', 'oldest', 'likes', 'views', 'downloads', 'title'] as const;
@@ -58,7 +79,7 @@ export function availableDiscoverySorts(items: OnlineMidiItem[]) {
     items.some(item => sortMetric(item, sort) !== undefined));
 }
 
-export function sortDiscoveryItems(items: OnlineMidiItem[], sort: DiscoverySort, locale: string) {
+export function sortDiscoveryItems<T extends OnlineMidiItem>(items: T[], sort: DiscoverySort, locale: string): T[] {
   if (sort === 'default') return items;
   if (sort === 'title') {
     const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });

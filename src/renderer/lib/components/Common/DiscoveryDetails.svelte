@@ -15,7 +15,7 @@
     item: OnlineMidiItem;
     source: DiscoverySource;
     onfilter?: (field: DiscoveryFilterField, value: string) => void;
-    onloaded?: (detail: OnlineMidiItem) => void;
+    onloaded?: (source: DiscoverySource, detail: OnlineMidiItem) => void;
   } = $props();
   let extra = $state<OnlineMidiItem | null>(null);
   let loading = $state(false);
@@ -37,14 +37,15 @@
   });
 
   async function load() {
-    if (!source.endpoints.details) return;
+    const origin = source;
+    if (!origin.endpoints.details) return;
     loading = true;
     failed = false;
     try {
-      const detail = await api.onlineMidi.details(source.id, item.id);
-      if (!disposed && detail.id === item.id) {
+      const detail = await api.onlineMidi.details(origin.id, item.id);
+      if (!disposed && source.id === origin.id && detail.id === item.id) {
         extra = detail;
-        onloaded?.(detail);
+        onloaded?.(origin, detail);
       }
     } catch {
       if (!disposed) failed = true;

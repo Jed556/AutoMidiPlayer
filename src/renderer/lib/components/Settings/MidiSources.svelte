@@ -2,13 +2,14 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import type { TransitionConfig } from 'svelte/transition';
-  import type { DiscoverySource } from '$shared/types/onlineMidi';
+  import type { DiscoverySource, SourceCompatibilityWarning } from '$shared/types/onlineMidi';
   import { api } from '../../backend';
   import { t } from '../../i18n';
   import { animationStore } from '../../state/animationStore.svelte';
   import { settingsStore } from '../../state/settingsStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import Button from '../Common/Button.svelte';
+  import OverflowText from '../Common/OverflowText.svelte';
   import Dropdown from '../Common/Dropdown.svelte';
   import GradientSweep from '../Common/GradientSweep.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
@@ -16,9 +17,9 @@
   import SourceConnection from './SourceConnection.svelte';
   import { tooltip } from '../../actions/tooltip';
   import { notificationCenter } from '../../ui/notificationCenter.svelte';
-  import ToggleSwitch from '../Common/ToggleSwitch.svelte';
 
   let directory = $state<DiscoverySource[]>([]);
+  let compatibility = $state<Record<string, SourceCompatibilityWarning | null>>({});
   let manifest = $state('');
   let selectedPreset = $state('');
   let busy = $state(false);
@@ -33,7 +34,13 @@
     directory.filter((s) => !installed.some((entry) => entry.id === s.id))
   );
   const manifestUrl = (source: DiscoverySource) => new URL('/manifest.json', source.origin).href;
-  const displayUrl = (url: string) => url.replace(/\/manifest\.json$/i, '');
+  function displayUrl(url?: string) {
+    if (!url) return;
+    try {
+      const site = new URL(url);
+      if (site.protocol === 'https:' && !site.username && !site.password) return url.replace(/\/manifest\.json$/i, '');
+    } catch { /* An unavailable installation can still be removed. */ }
+  }
 
   function formatError(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
@@ -299,8 +306,10 @@
   {#each installed as entry (entry.id)}
     {@const preset = entry.custom ? undefined : directory.find(s => s.id === entry.id)}
     {@const name = entry.custom?.manifest.name ?? preset?.name ?? entry.id}
+    {@const auth = entry.custom?.manifest.auth ?? preset?.auth}
     {@const available = !!(entry.custom || preset)}
-    {@const sourceUrl = entry.custom ? displayUrl(entry.custom.manifestUrl) : preset?.origin}
+    {@const warning = compatibility[entry.id]}
+    {@const sourceUrl = displayUrl(entry.custom?.manifestUrl ?? preset?.origin)}
     {@const isCopied = copiedSourceId === entry.id}
     <li
       class="source-item"
@@ -327,21 +336,12 @@
                 onclick={() => void openSourceUrl(sourceUrl)}
                 use:tooltip={t('settings.openSourceUrl')}
               >
-                {sourceUrl}
+                <OverflowText text={sourceUrl} hoverBehavior="bounce" hoverTarget=".source-link" showTooltip={false} />
               </button>
-              <button
-                type="button"
-                class="copy-link-btn"
-                class:copied={isCopied}
-                aria-label={t(isCopied ? 'settings.copiedSourceUrl' : 'settings.copySourceUrl')}
-                onclick={() => void copySourceUrl(entry.id, sourceUrl)}
-                use:tooltip={{
-                  text: t(isCopied ? 'settings.copiedSourceUrl' : 'settings.copySourceUrl'),
-                  delay: isCopied ? 0 : 80,
-                }}
-              >
-                <FluentIcon name={isCopied ? 'Checkmark' : 'Copy'} size={13} />
-              </button>
+              <Button variant="ghost" size="icon" class="copy-link-btn" colorMode={isCopied ? 'accent' : 'default'}
+                icon={isCopied ? 'Checkmark' : 'Copy'} iconSize={13}
+                title={t(isCopied ? 'settings.copiedSourceUrl' : 'settings.copySourceUrl')}
+                onclick={() => void copySourceUrl(entry.id, sourceUrl)} />
             </div>
           {:else}
             <small>{t('settings.unavailableMidiSource')}</small>
@@ -352,15 +352,26 @@
                 <FluentIcon name={preset ? 'ShieldTask16' : 'AddSquare24'} size={13} />
                 <span class="tag-label">{t(preset ? 'settings.sourceOfficial' : 'settings.sourceCustom')}</span>
               </small>
-              <SourceConnection url={entry.custom?.manifestUrl ?? manifestUrl(preset!)} enabled={entry.enabled} />
+              {#if warning}
+                <small class="trust compatibility" use:tooltip={t('settings.' + warning + 'Hint')}>
+                  <FluentIcon name="Warning" size={13} />
+                  <span class="tag-label">{t('settings.' + warning)}</span>
+                </small>
+              {/if}
             </div>
           {/if}
         </div>
         <div class="source-actions">
-          <ToggleSwitch bind:checked={() => entry.enabled && available, enabled =>
-            void change(() => settingsStore.saveMidiSources(installed.map(s => s.id === entry.id ? { ...s, enabled } : s)))} disabled={busy || !available}
-            title={t('settings.enableMidiSource', { name })}
-          />
+          <SourceConnection {name} sourceId={entry.id} url={entry.custom?.manifestUrl ?? (preset ? manifestUrl(preset) : '')}
+            enabled={entry.enabled && available} disabled={busy || !available}
+            oncompatibility={value => { compatibility[entry.id] = value; }}
+            ontoggle={() => change(() => settingsStore.saveMidiSources(installed.map(s =>
+              s.id === entry.id ? { ...s, enabled: !entry.enabled } : s)))} />
+          {#if auth && sourceUrl}
+            <Button variant="ghost" size="icon" icon="PersonCircle12" disabled={busy || !entry.enabled}
+              title={t('sourceAccount.manage', { name })}
+              onclick={() => uiStore.openDialog('sourceAccount', { id: entry.id, name, origin: new URL(sourceUrl).origin, auth, needsUpdate: warning === 'outdatedApp' })} />
+          {/if}
           <Button variant="ghost" size="icon" colorMode="danger" icon="Delete" disabled={busy} title={t('settings.removeMidiSource', { name })}
             onclick={() => change(() => settingsStore.saveMidiSources(installed.filter(s => s.id !== entry.id)))} />
         </div>
@@ -388,7 +399,8 @@
   .source-item.highlighted + .source-item::before {
     opacity: 0;
   }
-  .source-tags { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--text-secondary); }
+  .source-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; color: var(--text-secondary); }
+  small.compatibility { color: var(--warning-color, #e6a23b); }
   .trust { display: inline-flex; width: fit-content; align-items: center; gap: 4px; line-height: 1; }
   .tag-label { line-height: 1; }
   input {
@@ -464,7 +476,7 @@
   }
   .identity { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .source-link-row {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: 4px;
     max-width: 100%;
@@ -481,7 +493,7 @@
     color: var(--text-secondary);
     text-align: left;
     min-width: 0;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
     cursor: pointer;
     border-radius: 4px;
     transition: color var(--transition-fast);
@@ -496,34 +508,10 @@
     outline: none;
     box-shadow: 0 0 0 2px var(--accent-glow, rgba(29, 185, 84, 0.35));
   }
-  .copy-link-btn {
-    border: none;
-    background: transparent;
-    padding: 0;
+  .source-link-row :global(.copy-link-btn) {
     width: 20px;
     height: 20px;
-    flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 5px;
-    color: var(--text-secondary);
-    cursor: pointer;
-    transition: color var(--transition-fast), background var(--transition-fast), transform var(--transition-fast);
-  }
-  .copy-link-btn:hover {
-    color: var(--text-primary);
-    background: var(--control-fill-hover);
-  }
-  .copy-link-btn:active {
-    transform: scale(0.92);
-  }
-  .copy-link-btn.copied {
-    color: var(--accent, var(--accent-color));
-  }
-  .copy-link-btn:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--accent-glow, rgba(29, 185, 84, 0.35));
+    flex: none;
   }
   strong, small { display: block; }
   strong { font-size: 13px; font-weight: 600; line-height: 20px; }
@@ -532,14 +520,10 @@
     input,
     .source-item::before,
     .source-row,
-    .source-link,
-    .copy-link-btn { transition: none; }
-    .copy-link-btn:active { transform: none; }
+    .source-link { transition: none; }
   }
   :global(.no-animations) input,
   :global(.no-animations) .source-item::before,
   :global(.no-animations) .source-row,
-  :global(.no-animations) .source-link,
-  :global(.no-animations) .copy-link-btn { transition: none; }
-  :global(.no-animations) .copy-link-btn:active { transform: none; }
+  :global(.no-animations) .source-link { transition: none; }
 </style>

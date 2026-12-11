@@ -1167,7 +1167,11 @@ async fn update_app_settings(
     // File writes and process-monitor locks must not block the window's event
     // loop when settings are changed repeatedly.
     tauri::async_runtime::spawn_blocking(move || {
-        preferences.update(&settings).map_err(|e| e.to_string())?;
+        if let Some(sources) = settings.get("midiSources") {
+            discovery::auth::change_sources(&preferences, sources, || preferences.update(&settings))?;
+        } else {
+            preferences.update(&settings)?;
+        }
         if settings.get("debugModeEnabled").is_some() || settings.get("logPlayedNotes").is_some() {
             engine.set_note_logging(played_note_logging_enabled(&preferences.get().map_err(|e| e.to_string())?));
         }
@@ -1206,9 +1210,12 @@ fn played_note_logging_enabled(settings: &serde_json::Value) -> bool {
 }
 
 #[tauri::command]
-fn reset_app_settings(state: State<AppState>, app: AppHandle) -> Result<bool, String> {
+async fn reset_app_settings(state: State<'_, AppState>, app: AppHandle) -> Result<bool, String> {
     state.midi_input.reset();
-    state.settings.reset().map_err(|e| e.to_string())?;
+    let preferences = Arc::clone(&state.settings);
+    tauri::async_runtime::spawn_blocking(move ||
+        discovery::auth::change_sources(&preferences, &serde_json::Value::Null, || preferences.reset())
+    ).await.map_err(|e| e.to_string())??;
     discovery::seed_default_sources(&state.settings)?;
     tray::refresh(&app, defaults::document());
     *state.song_defaults.write().map_err(|e| e.to_string())? = SongDefaults::default();
@@ -1261,7 +1268,7 @@ async fn clear_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<()
         db.clear_data().map_err(|e| e.to_string())?;
         *song.lock().map_err(|e| e.to_string())? = None;
         *song_defaults.write().map_err(|e| e.to_string())? = SongDefaults::default();
-        settings.clear_data()?;
+        discovery::auth::change_sources(&settings, &serde_json::Value::Null, || settings.clear_data())?;
         discovery::seed_default_sources(&settings)?;
         tray::refresh(&app, defaults::document());
         engine.set_hold_delay_ms(defaults::value("/keyPressDelayMs"));
@@ -2934,6 +2941,11 @@ pub fn run() {
             discovery::discovery_directory,
             discovery::discovery_resolve_source,
             discovery::discovery_check_connection,
+            discovery::auth::discovery_account,
+            discovery::auth::discovery_browser_sign_in,
+            discovery::auth::discovery_save_cookie,
+            discovery::auth::discovery_cancel_sign_in,
+            discovery::auth::discovery_forget_account,
             discovery::discovery_catalog,
             discovery::discovery_media,
             discovery::discovery_image,

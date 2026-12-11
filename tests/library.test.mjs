@@ -1,4 +1,5 @@
 import * as discovery from '../src/shared/types/onlineMidi.ts';
+import { appendDiscoveryPage, createDiscoveryFeeds, interleaveSources } from '../src/renderer/lib/utils/discoveryPool.ts';
 import * as sharedDefaults from '../src/shared/defaults/settings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -116,6 +117,33 @@ test('Discovery sorts loaded pages together and keeps missing metadata last', ()
   assert.deepEqual(ids('likes'), ['2', '10', '3']);
   assert.deepEqual(ids('title'), ['2', '3', '10']);
   assert.deepEqual(ids('default'), ['3', '10', '2']);
+});
+
+test('Discover interleaves sources with colliding song IDs and independent cursors', () => {
+  const sources = [
+    { id: 'a', endpoints: { browse: '/browse', search: '/search' } },
+    { id: 'b', endpoints: { browse: '/browse' } },
+  ];
+  const [a, b] = createDiscoveryFeeds(sources, '');
+  const song = (id, title) => discovery.discoveryItem({ id, title });
+  appendDiscoveryPage(b, { items: [song('1', 'Bravo')], nextCursor: 'next' });
+  appendDiscoveryPage(a, { items: [song('1', 'Alpha'), song('2', 'Another')], nextCursor: 'next' });
+  appendDiscoveryPage(a, { items: [song('1', 'Updated Alpha')], nextCursor: 'next' });
+
+  assert.equal(a.cursor, null);
+  assert.equal(b.cursor, 'next');
+  appendDiscoveryPage(b, { items: [song('2', 'Encore')], nextCursor: null, stale: true });
+  assert.equal(b.stale, true);
+  assert.equal(a.stale, false);
+
+  const pool = interleaveSources([a.items, b.items]);
+  assert.deepEqual(pool.map(item => item.title), ['Updated Alpha', 'Bravo', 'Another', 'Encore']);
+  assert.equal(new Set(pool.map(item => item.key)).size, 4);
+  assert.deepEqual(discovery.sortDiscoveryItems(pool, 'title', 'en-US').map(item => item.source.id), ['a', 'b', 'b', 'a']);
+  assert.deepEqual(createDiscoveryFeeds(sources, 'query').map(feed => feed.source.id), ['a']);
+  appendDiscoveryPage(b, { items: [], nextCursor: null, endpoints: { browse: '/browse', search: '/v2/search', preview: '/v2/preview/{id}' } });
+  assert.deepEqual(createDiscoveryFeeds(sources, 'query').map(feed => feed.source.id), ['a', 'b']);
+  assert.equal(b.items[0].source.endpoints.preview, '/v2/preview/{id}');
 });
 
 let harnessId = 0;

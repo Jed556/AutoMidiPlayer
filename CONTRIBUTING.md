@@ -16,6 +16,38 @@ The main pieces are:
 
 Adding a game, instrument, or keyboard layout? Edit the bundled JSON under `src-tauri/resources/defaults/`. You can try custom mappings in the installed app first; the Wiki explains where to put them.
 
+## Source manifest versions
+
+Set `templateVersion` to the upstream template release your add-on implements, currently `0.3.2`. Update this field when you adopt a newer template. Your add-on can keep its own independent package version.
+
+* `protocolVersion` identifies the API contract. Keep it at `1` for compatible changes such as moving a preview path on the same HTTPS origin or adding `/api/health`. Increment it for a breaking protocol change.
+* Set the optional `minAppVersion` to the first released AMP version that supports a feature your add-on requires, such as its sign-in method. Use a semantic version.
+* AMP shows **Outdated Add-on** for an older protocol or missing, invalid, or pre-`0.3.0` template information. It shows **Outdated App** for a newer required app or protocol, or an unsupported sign-in contract. A newer template with a compatible protocol is accepted. Compatible public API paths remain usable in either case.
+
+Official sources publish their current paths at `/manifest.json` on their registered HTTPS origin. AMP refreshes the manifest on connection and caches it for five minutes during use. The application retains the registered source identity, media origins, and account contract.
+
+User-installed sources keep the API paths accepted at installation. AMP checks their published version and sign-in method before sending a saved session cookie. Updating the template version in a deployed manifest clears the add-on warning on the next compatible connection check.
+
+## Source account support
+
+A version 1 MIDI source can declare an optional `auth` object in its public manifest. Use paths on the manifest’s HTTPS origin and issue a dedicated app session. Public catalogs can omit this object.
+
+```json
+{
+  "auth": {
+    "cookieName": "__Host-amp_session",
+    "status": "/api/account",
+    "authorize": "/account/authorize",
+    "exchange": "/api/account/exchange"
+  }
+}
+```
+
+* The cookie tab accepts one `name=value` pair matching `cookieName`. The app verifies it with a `GET` to `status` before saving an active or unverified session. Return HTTP 200 with `{"username":"Pianist","status":"active"}`. Other supported profile states are `unverified`, `restricted`, and `banned`. HTTP 401 reports an expired session, 403 reports restricted access, and 429 pauses authenticated requests to the origin according to `Retry-After`.
+* To offer website sign-in, supply both `authorize` and `exchange`. AMP opens the system browser with authorization-code parameters, client ID `automidiplayer`, and an S256 PKCE challenge. Register the exact redirect URI `automidiplayer://source-auth/callback`. After sign-in, return a short-lived, single-use `code` and the original `state` to that URI. Bind the code to the client ID, redirect URI, and challenge.
+* At `exchange`, accept a form-encoded POST with `grant_type=authorization_code`, `client_id`, `redirect_uri`, `code`, and `code_verifier`. Validate them and return a successful response with a host-only `Set-Cookie` for the declared `__Host-` name, with `Path=/`, `Secure`, and `HttpOnly`. Set an appropriate lifetime and support server-side revocation.
+* AMP attaches the cookie to the source’s account-status and catalog API requests, including requests for preview and download links. Artwork and MIDI file transfers are anonymous. Return a short-lived signed media URL when the file requires authorization.
+
 ## Pull Request Process
 
 1. Keep the change focused and explain the problem it solves. Include a small example or reproduction steps when useful.

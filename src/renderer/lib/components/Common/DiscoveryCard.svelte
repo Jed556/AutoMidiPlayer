@@ -2,6 +2,7 @@
   import type { OnlineMidiItem, DiscoverySource } from '$shared/types/onlineMidi';
   import { t, i18n } from '../../i18n';
   import DiscoveryArtwork from './DiscoveryArtwork.svelte';
+  import DiscoverySourceIcon from './DiscoverySourceIcon.svelte';
   import OverflowText from './OverflowText.svelte';
   import PlayPauseIcon from '../Icons/PlayPauseIcon.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
@@ -18,7 +19,6 @@
 </script>
 
 <article class:selected>
-  <button class="select" onclick={onselect} aria-label={item.title + ' · ' + t('discover.details')} aria-pressed={selected}></button>
   <svg class="outline" aria-hidden="true"><rect x="1" y="1" pathLength="1" /></svg>
   <div class="card-head">
     <DiscoveryArtwork sourceId={source.id} artwork={item.artwork} size={44} iconSize={18} dataShape="artwork" />
@@ -36,8 +36,14 @@
         </div>
       {/if}
       <div class="stats">
-        {#if bpm}<span data-shape="stat">{bpm} BPM</span>{/if}
+        <button class="select" onclick={onselect} aria-label={[item.title, source.name, t('discover.details')].join(' · ')} aria-pressed={selected}>
+          <span class="source-icon" title={source.name}>
+            <DiscoverySourceIcon sourceId={source.id} icon={source.icon} size={16}
+              fallback={source.verified ? 'ShieldCheckmark' : 'GlobeSearch'} />
+          </span>
+        </button>
         {#if downloads}<span data-shape="stat"><FluentIcon name="ArrowDownload" size={12} />{Number.isFinite(Number(downloads)) ? Number(downloads).toLocaleString(i18n.currentLocale) : downloads}</span>{/if}
+        {#if bpm}<span data-shape="stat">{bpm} BPM</span>{/if}
       </div>
     </div>
     <div class="actions">
@@ -62,8 +68,12 @@
     background: var(--card-bg); border: 1px solid var(--card-stroke); border-radius: var(--radius-lg);
     box-shadow: var(--card-shadow); color: var(--text-primary);
   }
-  .select { position: absolute; inset: 0; width: 100%; border: 0; border-radius: inherit; background: transparent; cursor: pointer; z-index: 1; }
-  .select:hover { background: var(--control-fill); }
+  .select { display: flex; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
+  .select::before { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: var(--radius-lg); }
+  .select:hover::before { background: var(--control-fill); }
+  .select:focus-visible { outline: none; }
+  .select:focus-visible::before { outline: 2px solid var(--accent-color); outline-offset: -2px; }
+  .source-icon { position: relative; z-index: 2; }
   .outline { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); pointer-events: none; z-index: 2; }
   rect {
     width: calc(100% - 2px); height: calc(100% - 2px); rx: var(--radius-lg); fill: none;
@@ -91,7 +101,7 @@
   footer { margin-top: auto; gap: 6px; justify-content: space-between; }
   .meta { flex: 1; min-width: 0; overflow: hidden; }
   .chips, .stats { gap: 5px; white-space: nowrap; overflow: hidden; font-size: 12px; line-height: 16px; color: var(--text-secondary); }
-  .stats { gap: 12px; }
+  .stats { gap: 8px; }
   .chips + .stats:not(:empty) { margin-top: 3px; }
   .chips span, .stats span { gap: 3px; flex: none; }
   .chips span { background: var(--control-fill); border-radius: var(--radius-sm); padding: 2px 5px; }

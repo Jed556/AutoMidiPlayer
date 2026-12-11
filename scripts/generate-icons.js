@@ -95,6 +95,7 @@ const FLUENT_ICONS = [
   { symbol: 'PeopleTeam', base: 'people_team' },
   { symbol: 'Person', base: 'person' },
   { symbol: 'PersonCircle', base: 'person_circle' },
+  { symbol: 'PersonCircle12', base: 'person_circle', size: 12 },
   { symbol: 'Pin', base: 'pin' },
   { symbol: 'PlayCircle', base: 'play_circle' },
   { symbol: 'Pulse', base: 'pulse' },

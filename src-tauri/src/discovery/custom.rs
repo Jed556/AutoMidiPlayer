@@ -1,28 +1,62 @@
-use super::{digest, fetch_with, locked_url, Source};
+use super::{digest, fetch_with, locked_url, Source, Versions};
 use reqwest::{
     dns::{Addrs, Name, Resolve, Resolving},
     Client, Url,
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     net::{IpAddr, ToSocketAddrs},
-    sync::{Arc, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {
+    #[serde(default)]
     protocol_version: u32,
+    #[serde(flatten)]
+    versions: Versions,
     id: String,
     name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<super::auth::AuthConfig>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unsupported_auth: bool,
     endpoints: BTreeMap<String, String>,
 }
 
-#[derive(Serialize, Deserialize)]
+impl Manifest {
+    /// Preserve public operations from a newer add-on without importing an unknown credential format.
+    pub fn parse(document: &serde_json::Value, origin: &str) -> Result<Self, String> {
+        let declared_auth = document.get("auth").filter(|v| !v.is_null());
+        let auth = declared_auth
+            .and_then(|value| serde_json::from_value::<super::auth::AuthConfig>(value.clone()).ok())
+            .filter(|config| config.validate(origin).is_ok());
+        let protocol = document["protocolVersion"].as_u64().unwrap_or(0);
+        Ok(Self {
+            protocol_version: u32::try_from(protocol).unwrap_or(u32::MAX),
+            versions: Versions::from_manifest(document),
+            id: document["id"]
+                .as_str()
+                .ok_or("Missing MIDI source ID")?
+                .to_owned(),
+            name: document["name"]
+                .as_str()
+                .ok_or("Missing MIDI source name")?
+                .to_owned(),
+            icon: document["icon"].as_str().map(str::to_owned),
+            unsupported_auth: declared_auth.is_some() && auth.is_none(),
+            auth,
+            endpoints: super::supported_paths(origin, document)?,
+        })
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomSource {
     pub manifest_url: String,
@@ -31,19 +65,24 @@ pub struct CustomSource {
 
 impl CustomSource {
     pub fn descriptor(&self) -> Result<Source, String> {
+        // Reopening the same installation must share its latest manifest check across commands.
+        // A different installed snapshot gets its own credential decision.
+        static RECENT: Mutex<VecDeque<(CustomSource, Source)>> = Mutex::new(VecDeque::new());
+        let mut recent = RECENT.lock().unwrap();
+        if let Some((_, source)) = recent.iter().find(|(install, _)| install == self) {
+            return Ok(source.clone());
+        }
         let url = manifest_url(&self.manifest_url)?;
         let origin = url.origin().ascii_serialization();
         let m = &self.manifest;
-        if m.protocol_version != 1
-            || m.name.trim().is_empty()
+        if m.name.trim().is_empty()
             || m.name.len() > 200
             || m.id.trim().is_empty()
             || m.id.len() > 200
             || !m.endpoints.contains_key("browse")
         {
             return Err(
-                "Expected a version 1 MIDI source manifest with an ID, name and browse endpoint"
-                    .into(),
+                "Expected a MIDI source manifest with an ID, name and browse endpoint".into(),
             );
         }
         for path in m.endpoints.values() {
@@ -61,17 +100,30 @@ impl CustomSource {
                 .map_err(|_| "Invalid source icon")?;
             check_url(&resolved)?;
         }
-        Ok(Source {
+        if let Some(auth) = &m.auth {
+            auth.validate(&origin)?;
+        }
+        let source = Source {
             id: format!("custom-{}", digest(url.as_str())),
             name: m.name.clone(),
             origin,
-            protocol_version: 1,
+            protocol_version: m.protocol_version,
+            versions: m.versions.clone(),
+            unsupported_auth: m.unsupported_auth,
             icon: m.icon.clone(),
+            auth: m.auth.clone(),
             endpoints: m.endpoints.clone(),
             media_origins: vec![],
             shared_midi: false,
             verified: false,
-        })
+            custom_manifest: Some((url, m.id.clone())),
+            published: Default::default(),
+        };
+        if recent.len() == 64 {
+            recent.pop_front();
+        }
+        recent.push_back((self.clone(), source.clone()));
+        Ok(source)
     }
 }
 
@@ -145,10 +197,10 @@ impl Resolve for PublicDns {
     }
 }
 
-pub async fn fetch(url: Url, limit: usize) -> Result<Vec<u8>, String> {
-    check_url(&url)?;
+pub(super) fn client_for(url: &Url) -> Result<&'static Client, String> {
+    check_url(url)?;
     static CLIENT: OnceLock<Client> = OnceLock::new();
-    let client = CLIENT.get_or_init(|| {
+    Ok(CLIENT.get_or_init(|| {
         Client::builder()
             .no_proxy()
             .dns_resolver(Arc::new(PublicDns))
@@ -156,6 +208,9 @@ pub async fn fetch(url: Url, limit: usize) -> Result<Vec<u8>, String> {
             .timeout(Duration::from_secs(35))
             .build()
             .expect("Custom source HTTP client")
-    });
-    fetch_with(client, url, limit).await
+    }))
+}
+
+pub async fn fetch(url: Url, limit: usize) -> Result<Vec<u8>, String> {
+    fetch_with(client_for(&url)?, url, limit).await
 }

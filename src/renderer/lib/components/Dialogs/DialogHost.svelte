@@ -5,6 +5,7 @@
   import EditDialog from './EditDialog.svelte';
   import UpdateDialog from './UpdateDialog.svelte';
   import FileIssuesDialog from './FileIssuesDialog.svelte';
+  import SourceAccountDialog from './SourceAccountDialog.svelte';
   import ResetConfirmDialog from './ResetConfirmDialog.svelte';
   import ThirdPartyLicensesDialog from './ThirdPartyLicensesDialog.svelte';
   import ActionDialog from './ActionDialog.svelte';
@@ -39,7 +40,7 @@
   >
     <div
       class="dialog-box dialog-{uiStore.activeDialog}"
-      use:easedDialogResize={uiStore.activeDialog === 'fileIssues'}
+      use:easedDialogResize={uiStore.activeDialog === 'fileIssues' || uiStore.activeDialog === 'sourceAccount'}
       style={uiStore.dialogData?.dialogMaxWidth ? `max-width: ${uiStore.dialogData.dialogMaxWidth}px;` : undefined}
       in:dialogScaleIn
       out:dialogScaleOut
@@ -52,6 +53,8 @@
         <UpdateDialog />
       {:else if uiStore.activeDialog === 'fileIssues'}
         <FileIssuesDialog />
+      {:else if uiStore.activeDialog === 'sourceAccount'}
+        {#key uiStore.dialogData.id}<SourceAccountDialog source={uiStore.dialogData} />{/key}
       {:else if uiStore.activeDialog === 'resetConfirm'}
         <ResetConfirmDialog {onreset} />
       {:else if uiStore.activeDialog === 'licenses'}
@@ -124,6 +127,7 @@
   }
 
   .dialog-box.dialog-action,
+  .dialog-box.dialog-sourceAccount,
   .dialog-box.dialog-pedalSettings,
   .dialog-box.dialog-sheetLegend,
   .dialog-box.dialog-playlist {

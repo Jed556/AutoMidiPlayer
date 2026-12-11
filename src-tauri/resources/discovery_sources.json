@@ -3,6 +3,7 @@
     "id": "nanomidi",
     "name": "nanoMIDI",
     "protocolVersion": 1,
+    "templateVersion": "0.3.2",
     "origin": "https://amp-source-nanomidi.vercel.app",
     "icon": "/icon.webp",
     "endpoints": {

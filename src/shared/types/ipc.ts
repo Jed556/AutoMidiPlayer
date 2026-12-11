@@ -3,7 +3,7 @@ import type { PlaybackStatus } from './playback.js';
 import type { MediaControlAction, MediaControlsSnapshot } from './mediaControls.js';
 import type { GameInfo, GameStatus, GameConfigState, GuitarTimbre, GuitarTimbreMode, KeyboardLayoutConfig, DefaultConfigUpdates, DefaultConfigChoice } from './games.js';
 import type { AppSettings, HotkeyBinding, DesktopHotkeyBinding, PedalBindings } from './settings.js';
-import type { DiscoveryFilterField, DiscoveryPage, DiscoverySource, MidiSourceInstallation, OnlineMidiItem } from './onlineMidi.js';
+import type { DiscoveryFilterField, DiscoveryPage, DiscoverySource, MidiSourceInstallation, OnlineMidiItem, SourceAccount, SourceCompatibilityWarning } from './onlineMidi.js';
 
 /** Native Tauri backend API exposed to the renderer. */
 export interface WindowControlApi {
@@ -280,9 +280,14 @@ export interface SettingsApi {
 }
 
 export interface OnlineMidiApi {
+  account(sourceId: string): Promise<SourceAccount>;
+  signIn(sourceId: string): Promise<SourceAccount>;
+  saveCookie(sourceId: string, cookie: string): Promise<SourceAccount>;
+  cancelSignIn(sourceId: string): Promise<void>;
+  forgetAccount(sourceId: string): Promise<void>;
   directory(): Promise<DiscoverySource[]>;
   resolveSource(manifestUrl: string): Promise<MidiSourceInstallation>;
-  checkConnection(manifestUrl: string): Promise<void>;
+  checkConnection(manifestUrl: string, sourceId: string, localOnly?: boolean): Promise<SourceCompatibilityWarning | null>;
   takePendingDeepLinks(): Promise<string[]>;
   onDeepLinkAddSource(callback: () => void): () => void;
   downloads(): Promise<[sourceId: string, itemId: string, path: string][]>;

@@ -60,8 +60,8 @@ class DiscoveryPreviewStore {
     this.context = undefined;
   }
 
-  mergeItem(detail: OnlineMidiItem) {
-    if (this.item?.id === detail.id) {
+  mergeItem(sourceId: string, detail: OnlineMidiItem) {
+    if (this.sourceId === sourceId && this.item?.id === detail.id) {
       this.item = detail;
     }
   }

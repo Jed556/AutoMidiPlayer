@@ -9,12 +9,17 @@
   import { discoveryPreviewStore } from '../state/discoveryPreviewStore.svelte';
   import { notificationCenter } from '../ui/notificationCenter.svelte';
   import { importMidiFilesWithFeedback } from '../utils/playlistActions';
-  import { availableDiscoverySorts, discoveryItem, sortDiscoveryItems, type DiscoveryFilterField, type DiscoverySort, type DiscoverySource, type OnlineMidiItem } from '$shared/types/onlineMidi';
+  import {
+    appendDiscoveryPage, createDiscoveryFeeds, discoveryKey, discoverySong, interleaveSources,
+    type DiscoveryFeed, type DiscoverySong,
+  } from '../utils/discoveryPool';
+  import {
+    availableDiscoverySorts, discoveryItem, sortDiscoveryItems,
+    type DiscoveryFilterField, type DiscoverySort, type DiscoverySource, type OnlineMidiItem,
+  } from '$shared/types/onlineMidi';
   import SortMenu from '../components/Common/SortMenu.svelte';
-  import Dropdown from '../components/Common/Dropdown.svelte';
   import CustomScrollViewer from '../components/Common/CustomScrollViewer.svelte';
   import DiscoveryDetails from '../components/Common/DiscoveryDetails.svelte';
-  import DiscoverySourceIcon from '../components/Common/DiscoverySourceIcon.svelte';
   import RightSidebar from '../components/Common/RightSidebar.svelte';
   import DiscoveryCard from '../components/Common/DiscoveryCard.svelte';
   import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
@@ -22,37 +27,39 @@
   import DiscoveryReveal from '../components/Common/DiscoveryReveal.svelte';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
 
+  type RecentItem = OnlineMidiItem & { previewedAt: number };
+
   let sources = $state<DiscoverySource[]>([]);
-  let sourceId = $state('');
-  let source = $derived(sources.find((s) => s.id === sourceId));
+  const canSearch = $derived(sources.some(source => source.endpoints.search));
   let query = $state(''),
     submitted = $state('');
   let activeFilter = $state<{ field: DiscoveryFilterField; value: string } | null>(null);
   let submittedField = $state<DiscoveryFilterField | undefined>(undefined);
-  let items = $state<OnlineMidiItem[]>([]);
-  let cursor = $state<string | null>(null);
+  let feeds = $state<DiscoveryFeed[]>([]);
   let loading = $state(true),
-    error = $state(''),
-    failedMore = $state(false);
+    directoryError = $state(''),
+    paging = $state(false);
+  const nextFeeds = $derived(feeds.filter(feed => feed.cursor && !feed.error));
+  const failedFeeds = $derived(feeds.filter(feed => feed.error));
+  const staleSources = $derived(feeds.filter(feed => feed.stale).map(feed => feed.source.name));
+  const error = $derived(directoryError || failedFeeds.map(feed => `${feed.source.name} · ${feed.error}`).join('\n'));
   let recent = $state(false);
-  let stale = $state(false);
-  let history = $state<Record<string, OnlineMidiItem[]>>({});
+  let history = $state<Record<string, RecentItem[]>>({});
   let busy = $state<string[]>([]);
   let imported = $state<Record<string, string>>({});
   let scrollPane = $state<HTMLDivElement>();
   let toolbar: HTMLDivElement;
   let searchTimer: ReturnType<typeof setTimeout>;
-  let selected = $state<OnlineMidiItem | null>(null);
-  let detailTarget = $state<{ item: OnlineMidiItem; source: DiscoverySource } | null>(null);
+  let selectedKey = $state<string | null>(null);
+  let detailTarget = $state<DiscoverySong | null>(null);
   let detailClearTimer: ReturnType<typeof setTimeout> | undefined;
-  const seenCursors = new Set<string>();
   let scrollTop = $state(0);
   let viewportHeight = $state(0);
   let gridWidth = $state(0);
   let headerHeight = $state(0);
   let toolbarHeight = $state(0);
   let filterBarHeight = $state(0);
-  let cacheNoticeHeight = $state(0);
+  let noticeHeight = $state(0);
   const cardHeight = 116;
   const minCardWidth = 280;
   const gap = 12;
@@ -62,7 +69,10 @@
     disposed = false;
 
   let sort = $state<DiscoverySort>('default');
-  const resultItems = $derived(recent ? (history[sourceId] ?? []) : items);
+  const recentItems = $derived(interleaveSources(sources.map(source =>
+    (history[source.id] ?? []).map(item => discoverySong(source, item))
+  )).sort((a, b) => b.previewedAt - a.previewedAt));
+  const resultItems = $derived(recent ? recentItems : interleaveSources(feeds.map(feed => feed.items)));
   const sortLabels = {
     default: 'discover.sortDefault', newest: 'discover.newest', oldest: 'discover.oldest',
     likes: 'discover.mostLiked', views: 'discover.mostViewed', downloads: 'discover.sortDownloads', title: 'discover.sortTitle',
@@ -70,20 +80,19 @@
   const sortOptions = $derived(availableDiscoverySorts(resultItems).map(value => ({ value, label: t(sortLabels[value]) })));
   const effectiveSort = $derived(sortOptions.some(option => option.value === sort) ? sort : 'default');
   const visible = $derived(sortDiscoveryItems(resultItems, effectiveSort, i18n.currentLocale));
-  const slots = $derived(new Map(resultItems.map((item, index) => [item.id, index])));
+  const slots = $derived(new Map(resultItems.map((item, index) => [item.key, index])));
   let savedPaths = $derived(new Set(libraryStore.songs.map((song) => song.filePath)));
-  const key = (id: string) => JSON.stringify([sourceId, id]);
 
   const gridTop = $derived(
     headerHeight + toolbarHeight + 8 +
     (activeFilter && !recent ? filterBarHeight : 0) +
-    (stale && !recent ? cacheNoticeHeight : 0)
+    (!recent && (staleSources.length || error) ? noticeHeight : 0)
   );
   const viewportRows = $derived(Math.max(2, Math.ceil((viewportHeight - toolbarHeight) / rowHeight)));
   const loadedRows = $derived(Math.ceil(visible.length / columns));
   const loadedHeight = $derived(Math.max(0, loadedRows * rowHeight - gap));
   // Reserve the same slots before and during the request, including the rest of a partial row.
-  const hasTail = $derived(!recent && !error && (loading || !!cursor));
+  const hasTail = $derived(!recent && (loading || nextFeeds.length > 0));
   const total = $derived(hasTail ? (loadedRows + viewportRows) * columns : visible.length);
   const rows = $derived(Math.ceil(total / columns));
   const gridHeight = $derived(Math.max(0, rows * rowHeight - gap));
@@ -95,9 +104,9 @@
   const maskBottom = $derived(scrollTop + viewportHeight - gridTop - windowTop);
 
   $effect(() => {
-    if (!recent && !loading && !error && cursor && gridWidth && viewportHeight &&
+    if (!recent && !loading && nextFeeds.length && gridWidth && viewportHeight &&
         scrollTop + viewportHeight + viewportRows * rowHeight / 2 >= gridTop + loadedHeight) {
-      untrack(() => void list(true));
+      untrack(() => void loadPages(nextFeeds));
     }
   });
 
@@ -106,7 +115,7 @@
     let lastViewport = 0;
     $effect(() => {
       const height = gridHeight;
-      const canAnimate = failedMore && !recent && effectiveSort === 'default' &&
+      const canAnimate = paging && !recent && effectiveSort === 'default' &&
         columns === lastColumns && viewportHeight === lastViewport;
       node.classList.toggle('paging', canAnimate);
       node.style.height = height + 'px';
@@ -126,7 +135,7 @@
       const top = scrollTop + toolbarHeight - gridTop;
       if (top < 0 || !visible.length) return;
       const first = Math.min(visible.length - 1, Math.floor(top / rowHeight) * previous);
-      const selectedIndex = selected ? visible.findIndex(item => item.id === selected?.id) : -1;
+      const selectedIndex = selectedKey ? visible.findIndex(item => item.key === selectedKey) : -1;
       const selectedTop = Math.floor(selectedIndex / previous) * rowHeight;
       const index = selectedIndex >= 0 && selectedTop >= top &&
         selectedTop < top + viewportHeight - toolbarHeight ? selectedIndex : first;
@@ -138,38 +147,39 @@
     });
   });
 
-  function selectItem(item: OnlineMidiItem) {
-    if (selected?.id === item.id && !uiStore.discoverySidebarCollapsed) {
+  function selectItem(item: DiscoverySong) {
+    if (selectedKey === item.key && !uiStore.discoverySidebarCollapsed) {
       clearSelection();
       return;
     }
     clearTimeout(detailClearTimer);
-    selected = item;
-    detailTarget = source ? { item, source } : null;
+    selectedKey = item.key;
+    detailTarget = item;
     uiStore.setDiscoverySidebarCollapsed(false);
   }
-  function mergeItemDetails(detail: OnlineMidiItem) {
-    items = items.map((entry) => entry.id === detail.id ? detail : entry);
-    if (selected?.id === detail.id) selected = detail;
-    if (detailTarget?.item.id === detail.id) {
-      detailTarget = { ...detailTarget, item: detail };
-    }
-    discoveryPreviewStore.mergeItem(detail);
-    const list = history[sourceId];
-    if (list?.some((entry) => entry.id === detail.id)) {
-      history[sourceId] = list.map((entry) => entry.id === detail.id ? detail : entry);
+  function mergeItemDetails(source: DiscoverySource, detail: OnlineMidiItem) {
+    const song = discoverySong(source, detail);
+    const feed = feeds.find(feed => feed.source.id === source.id);
+    if (feed) feed.items = feed.items.map(entry => entry.id === detail.id ? song : entry);
+    if (detailTarget?.key === song.key) detailTarget = song;
+    discoveryPreviewStore.mergeItem(source.id, detail);
+    const list = history[source.id];
+    if (list?.some(entry => entry.id === detail.id)) {
+      history[source.id] = list.map(entry =>
+        entry.id === detail.id ? { ...detail, previewedAt: entry.previewedAt } : entry
+      );
     }
   }
   function clearSelection(immediate = false) {
     clearTimeout(detailClearTimer);
     uiStore.setDiscoverySidebarCollapsed(true);
-    selected = null;
+    selectedKey = null;
     if (immediate || animationStore.isOff || animationStore.durationMs <= 0) {
       detailTarget = null;
       return;
     }
     detailClearTimer = setTimeout(() => {
-      if (!selected) detailTarget = null;
+      if (!selectedKey) detailTarget = null;
     }, Math.round(animationStore.durationMs * 1.35));
   }
   function scrollToResults() {
@@ -181,7 +191,8 @@
   }
   function submitSearch() {
     clearTimeout(searchTimer);
-    if (!recent && source && (query.trim() !== submitted || submittedField !== activeFilter?.field || error)) void list();
+    if (!recent && sources.length &&
+      ((activeFilter?.value ?? query.trim()) !== submitted || submittedField !== activeFilter?.field || error)) void list();
   }
   function updateQuery(value: string) {
     query = value;
@@ -214,74 +225,72 @@
       }
     }
   }
-  async function list(more = false) {
+  function list() {
+    scrollToResults();
+    clearSelection();
+    submitted = activeFilter?.value ?? query.trim();
+    submittedField = activeFilter?.field;
+    feeds = createDiscoveryFeeds(sources, submitted);
+    return loadPages(feeds, false);
+  }
+  async function loadPages(targets: DiscoveryFeed[], more = true) {
     const request = ++revision;
-    if (!more) {
-      scrollToResults();
-      clearSelection();
-      seenCursors.clear();
-      items = [];
-      stale = false;
-      cursor = null;
-      submitted = activeFilter ? activeFilter.value : query.trim();
-      submittedField = activeFilter?.field;
-    }
     loading = true;
-    error = '';
-    failedMore = more;
-    try {
-      const page = await api.onlineMidi.page(sourceId, submitted, more ? cursor : null, submittedField);
-      if (disposed || request !== revision) return;
-      // Sorting a new page can insert songs above the viewport. Keep its first song at the same offset.
-      const top = scrollPane?.scrollTop ?? 0;
-      const row = Math.floor((top + toolbarHeight - gridTop) / rowHeight);
-      const anchor = more && !recent && effectiveSort !== 'default' ? visible[row * columns] : undefined;
-      items = [...new Map([...items, ...page.items].map((item) => [item.id, item])).values()];
-      stale ||= !!page.stale;
-      if (cursor) seenCursors.add(cursor);
-      cursor = page.nextCursor && !seenCursors.has(page.nextCursor) ? page.nextCursor : null;
-      if (anchor) {
-        const index = visible.findIndex(item => item.id === anchor.id);
-        const delta = (Math.floor(index / columns) - row) * rowHeight;
-        if (index >= 0 && delta) void tick().then(() => {
-          if (!disposed && request === revision && !recent && scrollPane?.scrollTop === top) {
-            scrollTop = scrollPane.scrollTop = top + delta;
-          }
+    paging = more;
+    await Promise.all(targets.map(async feed => {
+      feed.error = '';
+      try {
+        const page = await api.onlineMidi.page(feed.source.id, submitted, feed.cursor, submittedField);
+        if (disposed || request !== revision) return;
+        // A second source or a sorted page can insert songs above the viewport.
+        const top = scrollPane?.scrollTop ?? 0;
+        const row = Math.floor((top + toolbarHeight - gridTop) / rowHeight);
+        const anchor = !recent && row > 0 ? visible[row * columns] : undefined;
+        appendDiscoveryPage(feed, page);
+        if (anchor) void tick().then(() => {
+          if (disposed || request !== revision || recent || !scrollPane || scrollPane.scrollTop !== top) return;
+          const index = visible.findIndex(item => item.key === anchor.key);
+          const delta = (Math.floor(index / columns) - row) * rowHeight;
+          if (index >= 0 && delta) scrollTop = scrollPane.scrollTop = top + delta;
         });
+      } catch (e) {
+        if (!disposed && request === revision) feed.error = String(e);
       }
-    } catch (e) {
-      if (request === revision) error = String(e);
-    } finally {
-      if (request === revision) loading = false;
+    }));
+    if (!disposed && request === revision) loading = false;
+  }
+
+  function readRecent(sourceId: string): RecentItem[] {
+    try {
+      const stored = JSON.parse(localStorage.getItem('discover.recent.' + sourceId) ?? '[]');
+      return stored.slice(0, 24).map((entry: RecentItem) => ({
+        ...discoveryItem(entry),
+        // Older histories only recorded the order within each source.
+        previewedAt: Number.isFinite(entry.previewedAt) ? entry.previewedAt : 0,
+      }));
+    } catch {
+      return [];
     }
   }
   async function initialize() {
     loading = true;
-    error = '';
+    directoryError = '';
     try {
       const [directory, downloads] = await Promise.all([api.onlineMidi.sources(), api.onlineMidi.downloads()]);
-      imported = Object.fromEntries(downloads.map(([source, item, path]) => [JSON.stringify([source, item]), path]));
-      sources = directory;
       if (disposed) return;
-      sourceId = sources[0]?.id ?? '';
-      for (const s of sources) {
-        try {
-          history[s.id] = JSON.parse(localStorage.getItem('discover.recent.' + s.id) ?? '[]')
-            .slice(0, 24)
-            .map(discoveryItem);
-        } catch {
-          history[s.id] = [];
-        }
-      }
-      if (sourceId) await list();
+      imported = Object.fromEntries(downloads.map(([source, item, path]) => [discoveryKey(source, item), path]));
+      sources = directory;
+      history = Object.fromEntries(sources.map(source => [source.id, source.auth ? [] : readRecent(source.id)]));
+      if (sources.length) await list();
       else loading = false;
     } catch (e) {
+      if (disposed) return;
       loading = false;
-      error = String(e);
+      directoryError = String(e);
     }
   }
-  async function preview(item: OnlineMidiItem) {
-    if (!source) return;
+  async function preview(item: DiscoverySong) {
+    const source = item.source;
     const togglingSame = discoveryPreviewStore.sourceId === source.id && discoveryPreviewStore.item?.id === item.id;
     if ((!togglingSame || discoveryPreviewStore.paused) && playbackStore.isPlaying) {
       await playbackStore.pause();
@@ -289,21 +298,15 @@
     await discoveryPreviewStore.preview(source, item, rememberPreview);
   }
   function rememberPreview(id: string, item: OnlineMidiItem) {
-    let existing = history[id] ?? [];
-    if (disposed) {
-      try {
-        const parsed = JSON.parse(localStorage.getItem('discover.recent.' + id) ?? '[]');
-        if (Array.isArray(parsed)) {
-          existing = parsed.slice(0, 24).map(discoveryItem);
-        }
-      } catch {
-        existing = [];
-      }
-    }
-    const next = [item, ...existing.filter((song) => song.id !== item.id)].slice(0, 24);
+    const privateSource = sources.find(source => source.id === id)?.auth;
+    if (disposed && privateSource) return;
+    const existing = disposed ? readRecent(id) : history[id] ?? [];
+    const entry = { ...discoveryItem(item), previewedAt: Date.now() };
+    const next = [entry, ...existing.filter(song => song.id !== item.id)].slice(0, 24);
     if (!disposed) {
       history[id] = next;
     }
+    if (privateSource) return;
     try {
       localStorage.setItem('discover.recent.' + id, JSON.stringify(next));
     } catch {
@@ -311,11 +314,11 @@
     }
   }
   let collisionDialogs = Promise.resolve();
-  async function add(item: OnlineMidiItem) {
-    const token = key(item.id);
+  async function add(item: DiscoverySong) {
+    const token = item.key;
     busy = [...busy, token];
     try {
-      const source = sourceId;
+      const source = item.source.id;
       let result = await api.onlineMidi.download(source, item);
       while (result.status === 'conflict') {
         const { path, replaceable } = result;
@@ -372,7 +375,7 @@
 </script>
 
 <div class="discovery-layout">
-<section class="discovery" class:has-sidebar={!!selected} bind:clientHeight={viewportHeight}>
+<section class="discovery" class:has-sidebar={!!selectedKey} bind:clientHeight={viewportHeight}>
   <CustomScrollViewer overlayScrollbar bind:scrollContainer={scrollPane}
     ariaLabel={t('nav.discover')} onscroll={(event) => scrollTop = (event.currentTarget as HTMLElement).scrollTop}
     contentStyle="display: block; position: relative; scroll-padding-top: 64px;" fadeTop={false} fadeBottom={false}>
@@ -380,15 +383,9 @@
     <div class="hero-icon" aria-hidden="true"><FluentIcon name="GlobeSearch" size={49} /></div>
     <div>
       <h1>{t('nav.discover')}</h1>
-      {#if source}<div class="source-line">
-          <DiscoverySourceIcon
-            sourceId={source.id}
-            icon={source.icon}
-            size={16}
-            radius={4}
-            fallback={source.verified ? 'ShieldCheckmark' : 'GlobeSearch'}
-          /><span class="source-name">{source.name}</span>{#if source.verified}<span class="dot">·</span><span>{t('discover.verified')}</span>{/if}
-        </div>{/if}
+      {#if sources.length || (!loading && !directoryError)}
+        <p class="source-count">{t(sources.length === 1 ? 'discover.activeSource' : 'discover.activeSources', { count: sources.length })}</p>
+      {/if}
     </div>
   </header>
   <div class="content" class:empty-content={!total && (recent || (!loading && !error))}>
@@ -401,41 +398,17 @@
           >{t('discover.recent')}</button
         >
       </div>
-      {#if source && !recent && source.endpoints.search}
+      {#if !recent && canSearch}
         <form class="search-slot" role="search" onsubmit={(e) => { e.preventDefault(); submitSearch(); }}>
           <ExpandableSearchBox bind:value={() => query, updateQuery}
             expandedWidth="min(240px, max(32px, 100cqi))"
-            placeholder={t('discover.searchPlaceholder', { source: source.name })} />
+            placeholder={t('discover.searchPlaceholder')} />
         </form>
       {/if}
-      {#if source || sources.length}
-        <div class="catalog-controls">
-          {#if sources.length}
-            <Dropdown
-              class="source-selector"
-              variant="ghost"
-              align="right"
-              ariaLabel={t('discover.source')}
-              title={t('discover.source')}
-              options={sources.map((s) => ({ value: s.id, label: s.name }))}
-              value={sourceId}
-              onchange={(nextId) => {
-                if (!nextId || nextId === sourceId) return;
-                clearTimeout(searchTimer);
-                discoveryPreviewStore.stop();
-                sourceId = String(nextId);
-                query = '';
-                activeFilter = null;
-                void list();
-              }}
-            />
-          {/if}
-          {#if source}
-            <SortMenu options={sortOptions} value={effectiveSort}
-              title={t(recent ? 'discover.sort' : 'discover.sortLoaded')}
-              onselect={(value) => { sort = value; scrollToResults(); }} />
-          {/if}
-        </div>
+      {#if sources.length}
+        <SortMenu options={sortOptions} value={effectiveSort}
+          title={t(recent ? 'discover.sort' : 'discover.sortLoaded')}
+          onselect={(value) => { sort = value; scrollToResults(); }} />
       {/if}
     </div>
     {#if activeFilter && !recent}
@@ -449,9 +422,20 @@
         </div>
       </div>
     {/if}
-    {#if stale && !recent}<p class="cache-status" bind:offsetHeight={cacheNoticeHeight} role="status">
-        {t('discover.cachedResults')} <button onclick={() => list()}>{t('discover.retry')}</button>
-      </p>{/if}
+    {#if !recent && (staleSources.length || error)}
+      <div class="catalog-notices" bind:offsetHeight={noticeHeight}>
+        {#if staleSources.length}
+          <p role="status">{t('discover.cachedResults', { sources: staleSources.join(', ') })}
+            <button disabled={loading} onclick={list}>{t('discover.retry')}</button>
+          </p>
+        {/if}
+        {#if error}
+          <p role="alert">{t('discover.loadError')} <small>{error}</small>
+            <button disabled={loading} onclick={() => directoryError ? initialize() : loadPages(failedFeeds)}>{t('discover.retry')}</button>
+          </p>
+        {/if}
+      </div>
+    {/if}
     <div class="results" bind:clientWidth={gridWidth}>
       {#if total}
         <div class="spacer" use:sizeGrid aria-busy={!recent && loading}>
@@ -460,16 +444,16 @@
             style:top={windowTop + 'px'} style:--columns={columns} style:--gap={gap + 'px'}
             style:--discovery-card-height={cardHeight + 'px'}
             style:--mask-top={maskTop + 'px'} style:--mask-bottom={maskBottom + 'px'}>
-            {#each Array(Math.max(0, end - start)) as _, offset (visible[start + offset] ? slots.get(visible[start + offset].id) : start + offset)}
+            {#each Array(Math.max(0, end - start)) as _, offset (visible[start + offset] ? slots.get(visible[start + offset].key) : start + offset)}
               {@const index = start + offset}
               {@const item = visible[index]}
               <DiscoveryReveal pending={!item} {index}>
-                {#if item && source}
-                  {#key key(item.id)}
-                    <DiscoveryCard {item} {source} selected={selected?.id === item.id && !uiStore.discoverySidebarCollapsed}
-                      active={discoveryPreviewStore.isPlaying && discoveryPreviewStore.sourceId === sourceId && discoveryPreviewStore.item?.id === item.id}
-                      importing={busy.includes(key(item.id))}
-                      added={!!imported[key(item.id)] && savedPaths.has(imported[key(item.id)])}
+                {#if item}
+                  {#key item.key}
+                    <DiscoveryCard {item} source={item.source} selected={selectedKey === item.key && !uiStore.discoverySidebarCollapsed}
+                      active={discoveryPreviewStore.isPlaying && discoveryPreviewStore.sourceId === item.source.id && discoveryPreviewStore.item?.id === item.id}
+                      importing={busy.includes(item.key)}
+                      added={!!imported[item.key] && savedPaths.has(imported[item.key])}
                       onselect={() => selectItem(item)} onpreview={() => preview(item)} onimport={() => add(item)} />
                   {/key}
                 {/if}
@@ -479,29 +463,24 @@
         </div>
       {:else if recent || (!loading && !error)}
         <div class="empty" style:min-height={Math.max(0, viewportHeight - gridTop) + 'px'}>
-          <ViewEmptyState icon={source && recent ? 'Headphones' : 'GlobeSearch'}
-            title={t(!source ? 'discover.noSourcesTitle' : recent ? 'discover.noRecentTitle' : 'discover.noResults')}
-            description={t(!source ? 'discover.noSources' : recent ? 'discover.noRecent' : submitted ? 'discover.searchHint' : 'discover.emptyCatalogHint')} />
+          <ViewEmptyState icon={sources.length && recent ? 'Headphones' : 'GlobeSearch'}
+            title={t(!sources.length ? 'discover.noSourcesTitle' : recent ? 'discover.noRecentTitle' : 'discover.noResults')}
+            description={t(!sources.length ? 'discover.noSources' : recent ? 'discover.noRecent' : submitted ? 'discover.searchHint' : 'discover.emptyCatalogHint')} />
         </div>
       {/if}
       {#if !recent && loading}<p class="sr-only" role="status">{t('discover.loading')}</p>{/if}
-      {#if !recent && error}<div class="notice" role="alert">
-          {t('discover.loadError')} <small>{error}</small><button
-            onclick={() => (source ? list(failedMore) : initialize())}>{t('discover.retry')}</button
-          >
-        </div>{/if}
     </div>
   </div>
   </CustomScrollViewer>
 </section>
-<RightSidebar label={t('discover.details')} available={!!selected} collapsed={uiStore.discoverySidebarCollapsed}
+<RightSidebar label={t('discover.details')} available={!!selectedKey} collapsed={uiStore.discoverySidebarCollapsed}
   ontoggle={() => uiStore.setDiscoverySidebarCollapsed(!uiStore.discoverySidebarCollapsed)}>
   {#if detailTarget}
-    {#key JSON.stringify([detailTarget.source.id, detailTarget.item.id])}
+    {#key detailTarget.key}
       <DiscoveryDetails
-        item={detailTarget.item}
+        item={detailTarget}
         source={detailTarget.source}
-        onfilter={detailTarget.source.endpoints.search ? applyUserFilter : undefined}
+        onfilter={canSearch ? applyUserFilter : undefined}
         onloaded={mergeItemDetails}
       />
     {/key}
@@ -546,29 +525,15 @@
     line-height: 1.08;
     font-weight: 750;
   }
-  .source-line {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 9px;
+  .source-count {
+    margin: 9px 0 0;
     font-size: 12px;
     line-height: 1;
     color: var(--text-secondary);
   }
-  .source-line span {
-    text-box: trim-both cap alphabetic;
-  }
-  .source-name {
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-  .dot {
-    opacity: 0.65;
-  }
   .content {
     padding: 0 16px 30px;
   }
-  .catalog-controls,
   .toolbar,
   .tabs,
   form {
@@ -628,18 +593,6 @@
     position: absolute; width: 1px; height: 1px; overflow: hidden;
     clip-path: inset(50%); white-space: nowrap;
   }
-  .catalog-controls { flex: 0 0 auto; margin-inline-start: auto; }
-  .catalog-controls :global(.source-selector) {
-    align-self: center;
-    max-width: min(100%, 200px);
-  }
-  .catalog-controls :global(.source-selector .dropdown-trigger) {
-    height: 32px;
-    padding: 0 8px;
-    border-radius: 4px;
-    font-size: 12.5px;
-    font-weight: 500;
-  }
   .spacer { position: relative; overflow-anchor: none; overflow: clip; }
   @media (prefers-reduced-motion: no-preference) {
     .spacer:global(.paging) { transition: height var(--transition-normal); }
@@ -691,21 +644,17 @@
     border-radius: 50%;
     flex: none;
   }
-  .cache-status {
+  .catalog-notices p {
     margin: 0; padding: 6px 0;
     font-size: 13px;
     color: var(--text-secondary);
   }
-  .notice {
-    color: var(--text-secondary);
-    text-align: center;
-    padding: 32px 12px;
-  }
   .content.empty-content { padding-bottom: 0; }
   .empty { display: flex; }
-  .notice small {
+  .catalog-notices small {
     display: block;
-    margin: 8px;
+    margin-block: 4px;
+    white-space: pre-line;
     overflow-wrap: anywhere;
   }
   @container (max-width:580px) {
