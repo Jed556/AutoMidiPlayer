@@ -30,66 +30,30 @@
   let loaded = $state(false);
   let instant = $state(false);
   let imgEl = $state<HTMLImageElement>();
-  let loadToken = 0;
-  let rafId: number | undefined;
-
   $effect(() => {
-    const token = ++loadToken;
-    if (rafId !== undefined) {
-      cancelAnimationFrame(rafId);
-      rafId = undefined;
-    }
+    const controller = new AbortController();
+    const { signal } = controller;
     const target = artwork;
     const cached = peekDiscoveryImage(sourceId, target);
-    if (cached) {
-      if (src === cached && loaded) return () => { loadToken++; };
-      src = cached;
-      instant = true;
-      loaded = false;
-      void tick().then(() => {
-        if (token !== loadToken) return;
-        if (imgEl?.complete && imgEl.naturalWidth > 0) loaded = true;
-        else instant = false;
-      });
-    } else {
-      src = null;
-      loaded = false;
-      instant = false;
-      if (target) {
-        void resolveDiscoveryImage(sourceId, target, { priority }).then((resolved) => {
-          if (token !== loadToken) return;
-          src = resolved;
-          if (resolved) {
-            void tick().then(() => {
-              if (token === loadToken && imgEl?.complete && imgEl.naturalWidth > 0) handleLoad();
-            });
-          }
-        });
-      }
-    }
-    return () => {
-      loadToken++;
-      if (rafId !== undefined) {
-        cancelAnimationFrame(rafId);
-        rafId = undefined;
-      }
-    };
-  });
+    loaded = false;
+    instant = !!cached;
 
-  function handleLoad() {
-    if (loaded || rafId !== undefined) return;
-    if (instant) {
-      loaded = true;
-      return;
+    async function show(value: string | null) {
+      if (signal.aborted) return;
+      src = value;
+      if (!value) return;
+      await tick();
+      if (signal.aborted) return;
+      if (imgEl?.complete && imgEl.naturalWidth > 0) loaded = true;
+      else instant = false;
     }
-    const token = loadToken;
-    rafId = requestAnimationFrame(() => {
-      rafId = requestAnimationFrame(() => {
-        rafId = undefined;
-        if (token === loadToken) loaded = true;
-      });
-    });
-  }
+
+    void show(cached);
+    if (!cached && target) {
+      void resolveDiscoveryImage(sourceId, target, { priority, signal }).then(show);
+    }
+    return () => controller.abort();
+  });
 
   function handleError() {
     invalidateDiscoveryImage(sourceId, artwork);
@@ -119,7 +83,7 @@
       decoding="async"
       draggable="false"
       class:loaded
-      onload={handleLoad}
+      onload={() => loaded = true}
       onerror={handleError}
     />
   {/if}

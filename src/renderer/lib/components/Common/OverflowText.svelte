@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
-
   interface Props {
     text: string;
     hoverBehavior?: 'bounce' | 'loop' | 'none';
@@ -12,30 +10,16 @@
 
   let { text, hoverBehavior = 'bounce', hoverTarget, showTooltip = true, speed = 32 }: Props = $props();
   let viewport = $state<HTMLSpanElement>();
-  let content = $state<HTMLSpanElement>();
-  let distance = $state(0);
+  let viewportWidth = $state(0);
   let textWidth = $state(0);
   let active = $state(false);
   const gap = 40;
+  const distance = $derived(Math.max(0, textWidth - viewportWidth));
   let overflowing = $derived(distance > 2);
+  const running = $derived(active && overflowing && hoverBehavior !== 'none');
   let duration = $derived(hoverBehavior === 'loop'
     ? Math.max(3.5, (textWidth + gap) / Math.max(1, speed))
     : Math.max(3, distance / Math.max(1, speed) * 2 + 2));
-
-  // Observe both sizes: column resizing, font loading, and text changes can all
-  // change the overflow distance without changing the surrounding row.
-  $effect(() => {
-    if (!viewport || !content) return;
-    const measure = () => {
-      textWidth = content!.getBoundingClientRect().width;
-      distance = Math.max(0, textWidth - viewport!.clientWidth);
-    };
-    const observer = createFrameResizeObserver(measure);
-    observer.observe(viewport);
-    observer.observe(content);
-    measure();
-    return () => observer.disconnect();
-  });
 
   $effect(() => {
     if (!viewport) return;
@@ -65,15 +49,16 @@
 <span
   class="overflow-text"
   class:overflowing
-  class:running={active && overflowing && hoverBehavior !== 'none'}
+  class:running
   class:loop={hoverBehavior === 'loop'}
   bind:this={viewport}
+  bind:contentRect={null, rect => viewportWidth = rect.width}
   title={showTooltip ? text : undefined}
-  style="--overflow-distance: -{distance}px; --loop-distance: -{textWidth + gap}px; --overflow-duration: {duration}s;"
+  style={running ? `--overflow-distance: -${distance}px; --loop-distance: -${textWidth + gap}px; --overflow-duration: ${duration}s` : undefined}
 >
   {#key text}
     <span class="track">
-      <span class="content" bind:this={content}>{text}</span>
+      <span class="content" bind:contentRect={null, rect => textWidth = rect.width}>{text}</span>
       {#if overflowing && hoverBehavior === 'loop'}
         <span class="content" aria-hidden="true">{text}</span>
       {/if}

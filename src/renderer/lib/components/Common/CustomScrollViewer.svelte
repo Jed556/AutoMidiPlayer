@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, type Snippet } from 'svelte';
+  import { on } from 'svelte/events';
   import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
   import { attachScrollPersistence } from '../../actions/persistScroll';
 
@@ -114,6 +115,12 @@
     scrollContainer = internalScrollEl;
   });
 
+  // A cancellable wheel listener makes the compositor wait for the UI thread.
+  // Install one only for views that actually handle wheel input.
+  $effect(() => {
+    if (internalScrollEl && externalOnWheel) return on(internalScrollEl, 'wheel', externalOnWheel);
+  });
+
   $effect(() => {
     if (internalScrollEl && persistenceKey) return attachScrollPersistence(internalScrollEl, persistenceKey, undefined, restoreScroll);
   });
@@ -130,19 +137,22 @@
     const maxScroll = scrollHeight - clientHeight;
     viewportHeight = clientHeight;
     contentHeight = scrollHeight;
-    scrollPosition = scrollTop;
     const measuredBar = offsetWidth - clientWidth;
     scrollbarWidth = showScrollbar && !overlayScrollbar ? (measuredBar > 0 ? measuredBar : (maxScroll > 1 ? 8 : 0)) : 0;
+    updateScrollPosition(scrollTop, maxScroll);
+  }
 
-    if (maxScroll <= 1) {
+  function updateScrollPosition(top: number, maxScroll: number) {
+    scrollPosition = top;
+    if (maxScroll <= 1 || (!fadeTop && !fadeBottom)) {
       topFadeOpacity = 0;
       bottomFadeOpacity = 0;
       return;
     }
 
     const rampDist = Math.max(1, fadeRampDistance);
-    const topFactor = Math.min(Math.max(scrollTop / rampDist, 0), 1);
-    const remainingToBottom = maxScroll - scrollTop;
+    const topFactor = Math.min(Math.max(top / rampDist, 0), 1);
+    const remainingToBottom = maxScroll - top;
     const bottomFactor = Math.min(Math.max(remainingToBottom / rampDist, 0), 1);
 
     topFadeOpacity = Math.pow(topFactor, 0.55);
@@ -150,7 +160,12 @@
   }
 
   function handleScroll(e: Event) {
-    updateScrollFade();
+    if (overlayScrollbar) {
+      // The size observer already tracks both ends of the overlay scrollbar's range.
+      updateScrollPosition((e.currentTarget as HTMLElement).scrollTop, scrollRange);
+    } else {
+      updateScrollFade();
+    }
     externalOnScroll?.(e);
   }
 
@@ -206,7 +221,9 @@
       if (internalScrollEl) observer.observe(internalScrollEl);
       observeChildren();
     });
-    mutations.observe(internalScrollEl, { childList: true, subtree: true });
+    // Nested content changes resize an observed child. Virtualized cards can
+    // mount or unmount inside that child without changing the scroll range.
+    mutations.observe(internalScrollEl, { childList: true });
     return () => { observer.disconnect(); mutations.disconnect(); };
   });
 
@@ -262,7 +279,6 @@
     tabindex={tabIndex}
     aria-label={ariaLabel}
     onscroll={handleScroll}
-    onwheel={externalOnWheel}
     onpointerdown={externalOnPointerDown}
     onclick={externalOnClick}
     onkeydown={externalOnKeyDown}

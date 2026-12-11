@@ -1,11 +1,22 @@
 import { api } from '../backend';
 
-export type DiscoveryImagePriority = 'high' | 'normal';
+const priorities = ['high', 'visible', 'normal'] as const;
+export type DiscoveryImagePriority = typeof priorities[number];
+type ImageResult = string | null;
+interface ImageRequest {
+  key: string;
+  sourceId: string;
+  url: string;
+  promise: Promise<ImageResult>;
+  resolve: (value: ImageResult) => void;
+  consumers: Record<DiscoveryImagePriority, number>;
+  queuedAs?: DiscoveryImagePriority;
+}
 
 const MAX_CONCURRENT = 4;
-const cache = new Map<string, Promise<string | null>>();
+const pending = new Map<string, ImageRequest>();
 const resolvedCache = new Map<string, string>();
-const queue: Array<() => void> = [];
+const queues = { high: new Set<ImageRequest>(), visible: new Set<ImageRequest>(), normal: new Set<ImageRequest>() };
 let active = 0;
 
 function cacheKey(sourceId: string, url: string) {
@@ -13,27 +24,36 @@ function cacheKey(sourceId: string, url: string) {
 }
 
 function pumpQueue() {
-  while (active < MAX_CONCURRENT && queue.length) {
-    const run = queue.shift()!;
+  while (active < MAX_CONCURRENT) {
+    const priority = priorities.find(p => queues[p].size);
+    if (!priority) return;
+    const request = queues[priority].values().next().value!;
+    queues[priority].delete(request);
+    request.queuedAs = undefined;
     active++;
-    run();
+    void fetchWithRetry(request.sourceId, request.url).then(value => {
+      if (pending.get(request.key) === request) {
+        pending.delete(request.key);
+        if (value) resolvedCache.set(request.key, value);
+      }
+      request.resolve(value);
+    }).finally(() => {
+      active--;
+      pumpQueue();
+    });
   }
 }
 
-function schedule(task: () => Promise<string | null>, priority: DiscoveryImagePriority): Promise<string | null> {
-  return new Promise((resolve) => {
-    const run = () => {
-      void task()
-        .then(resolve)
-        .finally(() => {
-          active--;
-          pumpQueue();
-        });
-    };
-    if (priority === 'high') queue.unshift(run);
-    else queue.push(run);
-    pumpQueue();
-  });
+function updateQueue(request: ImageRequest) {
+  const next = priorities.find(p => request.consumers[p] > 0);
+  if (next === request.queuedAs) return;
+  if (request.queuedAs) queues[request.queuedAs].delete(request);
+  request.queuedAs = next;
+  if (next) queues[next].add(request);
+  else {
+    pending.delete(request.key);
+    request.resolve(null);
+  }
 }
 
 async function fetchWithRetry(sourceId: string, url: string): Promise<string | null> {
@@ -58,42 +78,56 @@ export function peekDiscoveryImage(sourceId: string, url?: string | null): strin
 export function resolveDiscoveryImage(
   sourceId: string,
   url?: string | null,
-  options?: { priority?: DiscoveryImagePriority },
+  options?: { priority?: DiscoveryImagePriority; signal?: AbortSignal },
 ): Promise<string | null> {
   const trimmed = url?.trim();
-  if (!sourceId || !trimmed) return Promise.resolve(null);
+  const signal = options?.signal;
+  if (!sourceId || !trimmed || signal?.aborted) return Promise.resolve(null);
   const key = cacheKey(sourceId, trimmed);
   const cached = resolvedCache.get(key);
   if (cached) return Promise.resolve(cached);
 
-  let pending = cache.get(key);
-  if (!pending) {
-    pending = schedule(() => fetchWithRetry(sourceId, trimmed), options?.priority ?? 'normal')
-      .then((value) => {
-        if (cache.get(key) === pending) {
-          if (value) {
-            resolvedCache.set(key, value);
-          } else {
-            cache.delete(key);
-          }
-        }
-        return value;
-      });
-    cache.set(key, pending);
+  let request = pending.get(key);
+  if (request && !request.queuedAs) return request.promise;
+  if (!request) {
+    let resolve!: (value: ImageResult) => void;
+    const promise = new Promise<ImageResult>(done => { resolve = done; });
+    request = { key, sourceId, url: trimmed, promise, resolve, consumers: { high: 0, visible: 0, normal: 0 } };
+    pending.set(key, request);
   }
-  return pending;
+  const job = request;
+  const priority = options?.priority ?? 'normal';
+  job.consumers[priority]++;
+  updateQueue(job);
+  if (signal) {
+    const release = () => {
+      if (!job.queuedAs) return;
+      job.consumers[priority]--;
+      updateQueue(job);
+    };
+    signal.addEventListener('abort', release, { once: true });
+    void job.promise.then(() => signal.removeEventListener('abort', release));
+  }
+  pumpQueue();
+  return job.promise;
 }
 
 export function invalidateDiscoveryImage(sourceId: string, url?: string | null): void {
   const trimmed = url?.trim();
   if (!sourceId || !trimmed) return;
   const key = cacheKey(sourceId, trimmed);
-  cache.delete(key);
+  const job = pending.get(key);
+  if (job?.queuedAs) {
+    queues[job.queuedAs].delete(job);
+    job.queuedAs = undefined;
+    job.resolve(null);
+  }
+  pending.delete(key);
   resolvedCache.delete(key);
 }
 
 export function clearDiscoveryImageCache(): void {
-  cache.clear();
+  for (const job of pending.values()) invalidateDiscoveryImage(job.sourceId, job.url);
   resolvedCache.clear();
 }
 

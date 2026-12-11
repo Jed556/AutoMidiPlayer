@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import { Tween } from 'svelte/motion';
+  import { cubicOut } from 'svelte/easing';
   import { api } from '../backend';
   import { t, i18n } from '../i18n';
   import { uiStore } from '../state/uiStore.svelte';
@@ -8,6 +10,10 @@
   import { playbackStore } from '../state/playbackStore.svelte';
   import { discoveryPreviewStore } from '../state/discoveryPreviewStore.svelte';
   import { notificationCenter } from '../ui/notificationCenter.svelte';
+  import {
+    createDiscoveryCellPool, discoveryAnchorShift, discoveryCells, discoveryScrollBuffer,
+    discoverySidebarLayout, rebaseDiscoveryLayout, retainDiscoveryRows, type DiscoverySidebarReflow,
+  } from '../utils/discoveryReflow';
   import { importMidiFilesWithFeedback } from '../utils/playlistActions';
   import {
     appendDiscoveryPage, createDiscoveryFeeds, discoveryKey, discoverySong, interleaveSources,
@@ -22,6 +28,8 @@
   import DiscoveryDetails from '../components/Common/DiscoveryDetails.svelte';
   import RightSidebar from '../components/Common/RightSidebar.svelte';
   import DiscoveryCard from '../components/Common/DiscoveryCard.svelte';
+  import DiscoveryCardSkeleton from '../components/Common/DiscoveryCardSkeleton.svelte';
+  import DiscoveryGridPlaceholder from '../components/Common/DiscoveryGridPlaceholder.svelte';
   import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
   import ExpandableSearchBox from '../components/Common/ExpandableSearchBox.svelte';
   import DiscoveryReveal from '../components/Common/DiscoveryReveal.svelte';
@@ -54,8 +62,11 @@
   let detailTarget = $state<DiscoverySong | null>(null);
   let detailClearTimer: ReturnType<typeof setTimeout> | undefined;
   let scrollTop = $state(0);
+  let scrollStepRows = $state(0);
   let viewportHeight = $state(0);
   let gridWidth = $state(0);
+  let hostWidth = $state(0);
+  let results: HTMLDivElement;
   let headerHeight = $state(0);
   let toolbarHeight = $state(0);
   let filterBarHeight = $state(0);
@@ -64,7 +75,26 @@
   const minCardWidth = 280;
   const gap = 12;
   const rowHeight = cardHeight + gap;
-  const columns = $derived(Math.max(1, Math.floor((gridWidth + gap) / (minCardWidth + gap))));
+  const overscanRows = 2;
+  function columnCount(width: number) { return Math.max(1, Math.floor((width + gap) / (minCardWidth + gap))); }
+  const layout = new Tween({ span: 1, origin: 0 }, { easing: cubicOut });
+  let sidebarReflow = $state.raw<DiscoverySidebarReflow | null>(null);
+  const columns = $derived(sidebarReflow?.endColumns ?? columnCount(gridWidth));
+  const sliding = $derived(sidebarReflow ? discoverySidebarLayout(sidebarReflow, gridWidth, gap) : null);
+  const span = $derived(sliding?.span ?? layout.current.span);
+  const origin = $derived(sliding?.origin ?? layout.current.origin);
+  const cardPitch = $derived(sliding?.cardPitch ?? (gridWidth + gap) / span);
+  const canScaleGrid = typeof CSS !== 'undefined' && CSS.supports('transform', 'scaleX(calc(1cqi / 1px))');
+  const availableWidth = '(100% - 2 * var(--gutter) + var(--gap))';
+  const stripWidth = $derived(canScaleGrid ? cardPitch + 'px' : `calc(${availableWidth} / ${span})`);
+  // The container can resize before ResizeObserver runs. Scale the strip to
+  // the live width in CSS so even that frame fills both edges of the viewport.
+  const stripTransform = $derived(canScaleGrid
+    ? `scaleX(calc((100cqi - 2 * var(--gutter) + var(--gap)) / ${span * cardPitch}px))` : null);
+
+  function cardTransform(column: number) {
+    return canScaleGrid ? `translateX(${column * cardPitch}px)` : `translateX(${column * 100}%)`;
+  }
   let revision = 0,
     disposed = false;
 
@@ -80,7 +110,6 @@
   const sortOptions = $derived(availableDiscoverySorts(resultItems).map(value => ({ value, label: t(sortLabels[value]) })));
   const effectiveSort = $derived(sortOptions.some(option => option.value === sort) ? sort : 'default');
   const visible = $derived(sortDiscoveryItems(resultItems, effectiveSort, i18n.currentLocale));
-  const slots = $derived(new Map(resultItems.map((item, index) => [item.key, index])));
   let savedPaths = $derived(new Set(libraryStore.songs.map((song) => song.filePath)));
 
   const gridTop = $derived(
@@ -89,23 +118,92 @@
     (!recent && (staleSources.length || error) ? noticeHeight : 0)
   );
   const viewportRows = $derived(Math.max(2, Math.ceil((viewportHeight - toolbarHeight) / rowHeight)));
-  const loadedRows = $derived(Math.ceil(visible.length / columns));
+  const firstVisibleRow = $derived(Math.max(0, Math.floor((scrollTop + toolbarHeight - gridTop) / rowHeight)));
+  const endVisibleRow = $derived(Math.max(0, Math.ceil((scrollTop + viewportHeight - gridTop) / rowHeight)));
+  const spareRows = $derived(Math.min(viewportRows, Math.max(1, Math.floor(48 / columns))));
+  const loadedRows = $derived(Math.max(0, Math.ceil((visible.length - origin) / span)));
   const loadedHeight = $derived(Math.max(0, loadedRows * rowHeight - gap));
   // Reserve the same slots before and during the request, including the rest of a partial row.
   const hasTail = $derived(!recent && (loading || nextFeeds.length > 0));
-  const total = $derived(hasTail ? (loadedRows + viewportRows) * columns : visible.length);
-  const rows = $derived(Math.ceil(total / columns));
+  const rows = $derived(loadedRows + (hasTail ? viewportRows : 0));
+  const total = $derived(hasTail ? Math.max(0, Math.ceil(origin + rows * span)) : visible.length);
   const gridHeight = $derived(Math.max(0, rows * rowHeight - gap));
-  const firstRow = $derived(Math.max(0, Math.min(rows - 1, Math.floor((scrollTop + toolbarHeight - gridTop) / rowHeight) - 2)));
-  const start = $derived(Math.min(total, firstRow * columns));
-  const end = $derived(Math.min(total, Math.max(1, Math.ceil((scrollTop + viewportHeight - gridTop) / rowHeight) + 2) * columns));
-  const windowTop = $derived(firstRow * rowHeight);
-  const maskTop = $derived(scrollTop + toolbarHeight - gridTop - windowTop);
-  const maskBottom = $derived(scrollTop + viewportHeight - gridTop - windowTop);
+  const firstRow = $derived(Math.max(0, Math.min(rows - 1, firstVisibleRow - overscanRows)));
+  const endRow = $derived(Math.min(rows, Math.max(1, endVisibleRow + overscanRows)));
+  const reflowing = $derived(!!sidebarReflow || span !== columns || origin !== 0);
+  const buffer = $derived(discoveryScrollBuffer(spareRows, reflowing ? 0 : scrollStepRows));
+  // Cache song slots so changing the number of columns keeps the same cards mounted.
+  let cached = $state.raw({ first: 0, end: 0 });
+  const cachedRows = $derived({
+    first: Math.max(0, Math.min(rows, Math.floor((cached.first - origin) / span))),
+    end: Math.max(0, Math.min(rows, Math.ceil((cached.end - origin) / span))),
+  });
+  const mounted = $derived(reflowing
+    ? retainDiscoveryRows(cachedRows, firstRow, endRow, rows, Math.max(endRow - firstRow, cachedRows.end - cachedRows.first))
+    : cachedRows);
+  const assignCells = createDiscoveryCellPool();
+  const positions = $derived(discoveryCells(mounted.first, mounted.end, span, total, origin));
+  const cells = $derived.by(() => {
+    const focused = scrollPane?.ownerDocument.activeElement?.closest<HTMLElement>('[data-discovery-song]');
+    return assignCells(reflowing ? positions.filter(cell => cell.edge === null) : positions,
+      index => visible[index]?.key, focused?.dataset.discoverySong);
+  });
+  const edges = $derived(reflowing ? positions.filter(cell => cell.edge !== null && cell.row >= firstRow && cell.row < endRow) : []);
+  const windowTop = $derived(mounted.first * rowHeight);
+  const windowHeight = $derived(Math.max(0, (mounted.end - mounted.first) * rowHeight - gap));
+
+  function handleScroll(event: Event) {
+    const next = (event.currentTarget as HTMLElement).scrollTop;
+    const delta = next - scrollTop;
+    if (reflowing && Math.abs(delta) > rowHeight) {
+      sidebarReflow = null;
+      void layout.set({ span: columnCount(gridWidth), origin: 0 }, { duration: 0 });
+    }
+    if (delta) scrollStepRows = Math.sign(delta) * Math.ceil(Math.abs(delta) / rowHeight);
+    scrollTop = next;
+  }
+
+  $effect.pre(() => {
+    if (reflowing) return;
+    const first = firstRow, end = endRow;
+    const ahead = spareRows;
+    const capacity = viewportRows + 1 + 2 * (overscanRows + ahead);
+    const requiredFirst = Math.max(0, first - buffer.before);
+    const requiredEnd = Math.max(end, Math.min(loadedRows, end + buffer.after));
+    const count = columns;
+    const current = untrack(() => cachedRows);
+    let range = retainDiscoveryRows(current, requiredFirst, requiredEnd, rows, capacity);
+    function cacheRange() {
+      cached = { first: range.first * count, end: range.end * count };
+    }
+    if (range.first !== current.first || range.end !== current.end) cacheRange();
+    if (loading || first >= loadedRows || first === end || typeof requestIdleCallback !== 'function') return;
+
+    // Once scrolling settles, prepare nearby songs one idle row at a time.
+    // Visible rows and their overscan are always mounted synchronously above.
+    const min = Math.max(0, first - ahead);
+    const max = Math.min(loadedRows, end + ahead);
+    if (range.end - range.first >= capacity || (range.first <= min && range.end >= max)) return;
+    function prepareRow(deadline: IdleDeadline) {
+      if (deadline.timeRemaining() >= 4) {
+        const forward = range.end < max && (range.first <= min || range.end - end <= first - range.first);
+        range = forward ? { ...range, end: range.end + 1 } : { ...range, first: range.first - 1 };
+        cacheRange();
+      }
+      if (range.end - range.first < capacity && (range.first > min || range.end < max)) idle = requestIdleCallback(prepareRow);
+    }
+    let idle: number | undefined;
+    const quiet = window.setTimeout(() => { idle = requestIdleCallback(prepareRow); }, 120);
+    return () => {
+      clearTimeout(quiet);
+      if (idle !== undefined) cancelIdleCallback(idle);
+    };
+  });
 
   $effect(() => {
+    const prefetchRows = scrollStepRows > 0 ? Math.max(buffer.after, viewportRows / 2) : viewportRows / 2;
     if (!recent && !loading && nextFeeds.length && gridWidth && viewportHeight &&
-        scrollTop + viewportHeight + viewportRows * rowHeight / 2 >= gridTop + loadedHeight) {
+        scrollTop + viewportHeight + prefetchRows * rowHeight >= gridTop + loadedHeight) {
       untrack(() => void loadPages(nextFeeds));
     }
   });
@@ -116,34 +214,103 @@
     $effect(() => {
       const height = gridHeight;
       const canAnimate = paging && !recent && effectiveSort === 'default' &&
-        columns === lastColumns && viewportHeight === lastViewport;
+        !reflowing && columns === lastColumns && viewportHeight === lastViewport;
       node.classList.toggle('paging', canAnimate);
       node.style.height = height + 'px';
-      lastColumns = columns;
+      lastColumns = span;
       lastViewport = viewportHeight;
     });
   }
 
-  // Keep the same song in view as the sidebars change the number of columns.
-  let previousColumns = 0;
+  let measured = false;
+  function anchorShift(next: number) {
+    const top = scrollTop + toolbarHeight - gridTop;
+    if (!measured || top < 0) return 0;
+    const row = Math.floor(top / rowHeight);
+    const first = Math.max(0, Math.min(visible.length - 1, Math.ceil(origin + row * span - 0.5)));
+    let anchor = first;
+    if (!hasTail && scrollPane && scrollPane.scrollHeight - scrollPane.clientHeight - scrollTop <= 1) {
+      anchor = Math.max(0, visible.length - 1);
+    } else if (selectedKey) {
+      const end = Math.ceil(origin + endVisibleRow * span);
+      const offset = visible.slice(first, end).findIndex(item => item.key === selectedKey);
+      if (offset >= 0) anchor += offset;
+    }
+    return Math.max(-row, discoveryAnchorShift(anchor, { span, origin }, next));
+  }
+
+  function followAnchor(shift: number) {
+    if (!shift || !scrollPane) return;
+    const target = layout.target;
+    const anchoredTop = scrollTop + shift * rowHeight;
+    scrollTop = anchoredTop;
+    void tick().then(() => {
+      if (disposed || !scrollPane || layout.target !== target) return;
+      scrollPane.scrollTop = anchoredTop;
+      scrollTop = scrollPane.scrollTop;
+    });
+  }
+
+  function interruptSidebarReflow() {
+    void layout.set({ span, origin }, { duration: 0 });
+    sidebarReflow = null;
+  }
+
+  function mirrorCard(node: HTMLElement, songKey: () => string) {
+    // Only the live half of a wrapping song needs controls, observers and artwork requests.
+    $effect(() => {
+      const key = CSS.escape(songKey());
+      const card = node.closest('.row-window')?.querySelector(`[data-discovery-song="${key}"] article`);
+      if (card) node.replaceChildren(card.cloneNode(true));
+      else node.replaceChildren();
+    });
+  }
+
+  function startSidebarReflow(event: TransitionEvent) {
+    const panel = event.target;
+    if (event.propertyName !== 'width' || !(panel instanceof HTMLElement) || !panel.classList.contains('right-sidebar') ||
+        !measured || !gridWidth || !scrollPane || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // Use the sidebar's actual CSS destination so restoring or reversing it
+    // drives the same wrap as opening it for the first time.
+    const transition = panel.getAnimations?.().find(a => 'transitionProperty' in a && a.transitionProperty === 'width');
+    if (typeof KeyframeEffect === 'undefined' || !(transition?.effect instanceof KeyframeEffect)) return;
+    const endWidth = parseFloat(String(transition.effect.getKeyframes().at(-1)?.width));
+    if (!Number.isFinite(endWidth)) return;
+    const endGridWidth = hostWidth - endWidth - (scrollPane.clientWidth - results.clientWidth);
+    if (Math.abs(endGridWidth - gridWidth) < 1 || endGridWidth <= 0) return;
+    const endColumns = columnCount(endGridWidth);
+    if (span === endColumns && origin === 0) return;
+    const shift = anchorShift(endColumns);
+    const motion = { hostWidth, startWidth: gridWidth, endWidth: endGridWidth, endColumns,
+      start: rebaseDiscoveryLayout({ span, origin }, shift) };
+    sidebarReflow = motion;
+    void layout.set({ span: endColumns, origin: 0 }, { duration: 0 });
+    followAnchor(shift);
+    void transition.finished.then(() => {
+      if (sidebarReflow === motion) sidebarReflow = null;
+    }, () => {
+      if (sidebarReflow === motion && !disposed) interruptSidebarReflow();
+    });
+  }
+
   $effect.pre(() => {
+    if (sidebarReflow) {
+      if (hostWidth !== sidebarReflow.hostWidth) untrack(interruptSidebarReflow);
+      return;
+    }
     const next = columns;
-    const previous = previousColumns;
-    previousColumns = next;
-    if (!previous || next === previous) return;
+    if (!gridWidth) return;
     untrack(() => {
-      const top = scrollTop + toolbarHeight - gridTop;
-      if (top < 0 || !visible.length) return;
-      const first = Math.min(visible.length - 1, Math.floor(top / rowHeight) * previous);
-      const selectedIndex = selectedKey ? visible.findIndex(item => item.key === selectedKey) : -1;
-      const selectedTop = Math.floor(selectedIndex / previous) * rowHeight;
-      const index = selectedIndex >= 0 && selectedTop >= top &&
-        selectedTop < top + viewportHeight - toolbarHeight ? selectedIndex : first;
-      const rowDelta = Math.floor(index / next) - Math.floor(index / previous);
-      const target = scrollTop + rowDelta * rowHeight;
-      void tick().then(() => {
-        if (!disposed && scrollPane && columns === next) scrollTop = scrollPane.scrollTop = target;
-      });
+      if (measured && next === layout.target.span && !layout.target.origin) return;
+      const shift = anchorShift(next);
+      const duration = measured && !matchMedia('(prefers-reduced-motion: reduce)').matches ? animationStore.durationMs : 0;
+      // Rebase the current layout into the destination row coordinates before
+      // interpolating. Distance travelled now depends only on the visible rows.
+      const target = { span: next, origin: 0 };
+      void layout.set(rebaseDiscoveryLayout({ span, origin }, shift), { duration: 0 });
+      void layout.set(target, { duration });
+      measured = true;
+      followAnchor(shift);
     });
   });
 
@@ -160,7 +327,8 @@
   function mergeItemDetails(source: DiscoverySource, detail: OnlineMidiItem) {
     const song = discoverySong(source, detail);
     const feed = feeds.find(feed => feed.source.id === source.id);
-    if (feed) feed.items = feed.items.map(entry => entry.id === detail.id ? song : entry);
+    const entry = feed?.items.find(item => item.id === detail.id);
+    if (entry) Object.assign(entry, detail, { artwork: detail.artwork });
     if (detailTarget?.key === song.key) detailTarget = song;
     discoveryPreviewStore.mergeItem(source.id, detail);
     const list = history[source.id];
@@ -245,12 +413,12 @@
         // A second source or a sorted page can insert songs above the viewport.
         const top = scrollPane?.scrollTop ?? 0;
         const row = Math.floor((top + toolbarHeight - gridTop) / rowHeight);
-        const anchor = !recent && row > 0 ? visible[row * columns] : undefined;
+        const anchor = !recent && row > 0 ? visible[Math.ceil(origin + row * span)] : undefined;
         appendDiscoveryPage(feed, page);
         if (anchor) void tick().then(() => {
           if (disposed || request !== revision || recent || !scrollPane || scrollPane.scrollTop !== top) return;
           const index = visible.findIndex(item => item.key === anchor.key);
-          const delta = (Math.floor(index / columns) - row) * rowHeight;
+          const delta = (Math.floor((index + 0.5 - origin) / span) - row) * rowHeight;
           if (index >= 0 && delta) scrollTop = scrollPane.scrollTop = top + delta;
         });
       } catch (e) {
@@ -367,6 +535,7 @@
     void initialize();
     return () => {
       disposed = true;
+      void layout.set(layout.target, { duration: 0 });
       clearSelection(true);
       clearTimeout(searchTimer);
       revision++;
@@ -374,10 +543,10 @@
   });
 </script>
 
-<div class="discovery-layout">
+<div class="discovery-layout" bind:clientWidth={hostWidth} ontransitionrun={startSidebarReflow}>
 <section class="discovery" class:has-sidebar={!!selectedKey} bind:clientHeight={viewportHeight}>
-  <CustomScrollViewer overlayScrollbar bind:scrollContainer={scrollPane}
-    ariaLabel={t('nav.discover')} onscroll={(event) => scrollTop = (event.currentTarget as HTMLElement).scrollTop}
+  <CustomScrollViewer overlayScrollbar bind:scrollContainer={scrollPane} contentClass="discovery-viewport"
+    ariaLabel={t('nav.discover')} onscroll={handleScroll}
     contentStyle="display: block; position: relative; scroll-padding-top: 64px;" fadeTop={false} fadeBottom={false}>
   <header bind:offsetHeight={headerHeight}>
     <div class="hero-icon" aria-hidden="true"><FluentIcon name="GlobeSearch" size={49} /></div>
@@ -436,32 +605,53 @@
         {/if}
       </div>
     {/if}
-    <div class="results" bind:clientWidth={gridWidth}>
-      {#if total}
-        <div class="spacer" use:sizeGrid aria-busy={!recent && loading}>
-          <div class="grid" class:fadeTop={scrollTop + toolbarHeight > gridTop}
-            class:fadeBottom={scrollTop + viewportHeight < gridTop + gridHeight}
-            style:top={windowTop + 'px'} style:--columns={columns} style:--gap={gap + 'px'}
-            style:--discovery-card-height={cardHeight + 'px'}
-            style:--mask-top={maskTop + 'px'} style:--mask-bottom={maskBottom + 'px'}>
-            {#each Array(Math.max(0, end - start)) as _, offset (visible[start + offset] ? slots.get(visible[start + offset].key) : start + offset)}
-              {@const index = start + offset}
-              {@const item = visible[index]}
-              <DiscoveryReveal pending={!item} {index}>
-                {#if item}
-                  {#key item.key}
-                    <DiscoveryCard {item} source={item.source} selected={selectedKey === item.key && !uiStore.discoverySidebarCollapsed}
-                      active={discoveryPreviewStore.isPlaying && discoveryPreviewStore.sourceId === item.source.id && discoveryPreviewStore.item?.id === item.id}
-                      importing={busy.includes(item.key)}
-                      added={!!imported[item.key] && savedPaths.has(imported[item.key])}
-                      onselect={() => selectItem(item)} onpreview={() => preview(item)} onimport={() => add(item)} />
-                  {/key}
-                {/if}
-              </DiscoveryReveal>
-            {/each}
+    <div class="results" bind:this={results} bind:clientWidth={gridWidth}>
+      {#if total && gridWidth}
+        <div class="spacer" use:sizeGrid aria-busy={!recent && loading}
+          class:fade-top={scrollTop + toolbarHeight > gridTop}
+          class:fade-bottom={scrollTop + viewportHeight < gridTop + gridHeight}
+          style:--toolbar-height={toolbarHeight + 'px'}>
+          {#if !reflowing && rows > viewportRows + overscanRows}
+            <DiscoveryGridPlaceholder count={total} {columns} width={gridWidth} {cardHeight} {gap} />
+          {/if}
+          <div class="grid" class:reflowing style:top={reflowing ? windowTop + 'px' : null} style:--gap={gap + 'px'}
+            style:height={reflowing ? windowHeight + 'px' : null}
+            style:--discovery-card-height={cardHeight + 'px'}>
+            <div class="row-window" style:top={reflowing ? -windowTop + 'px' : null}
+              style:transform={stripTransform} style:width={stripWidth}>
+              {#each cells as { index, row, column, slot } (slot)}
+                {@const item = visible[index]}
+                <div class="cell" data-discovery-song={item?.key}
+                  style:transform={cardTransform(column)}
+                  style:top={row * rowHeight + 'px'}>
+                  <DiscoveryReveal pending={!item} {index}>
+                    {#if item}
+                      <DiscoveryCard {item} source={item.source} selected={selectedKey === item.key && !uiStore.discoverySidebarCollapsed}
+                        active={discoveryPreviewStore.isPlaying && discoveryPreviewStore.sourceId === item.source.id && discoveryPreviewStore.item?.id === item.id}
+                        visibleArtwork={row >= firstVisibleRow && row < endVisibleRow}
+                        importing={busy.includes(item.key)}
+                        added={!!imported[item.key] && savedPaths.has(imported[item.key])}
+                        onselect={() => selectItem(item)} onpreview={() => preview(item)} onimport={() => add(item)} />
+                    {/if}
+                  </DiscoveryReveal>
+                </div>
+              {/each}
+              {#each edges as { index, row, column, edge } (edge)}
+                {@const item = visible[index]}
+                {@const liveRow = Math.floor((index + 0.5 - origin) / span)}
+                <div class="cell" inert aria-hidden="true" style:transform={cardTransform(column)}
+                  style:top={row * rowHeight + 'px'}>
+                  {#if item && liveRow >= mounted.first && liveRow < mounted.end}
+                    <div use:mirrorCard={() => item.key}></div>
+                  {:else}
+                    <DiscoveryCardSkeleton {index} height={cardHeight} shimmer={false} />
+                  {/if}
+                </div>
+              {/each}
+            </div>
           </div>
         </div>
-      {:else if recent || (!loading && !error)}
+      {:else if !total && (recent || (!loading && !error))}
         <div class="empty" style:min-height={Math.max(0, viewportHeight - gridTop) + 'px'}>
           <ViewEmptyState icon={sources.length && recent ? 'Headphones' : 'GlobeSearch'}
             title={t(!sources.length ? 'discover.noSourcesTitle' : recent ? 'discover.noRecentTitle' : 'discover.noResults')}
@@ -490,6 +680,9 @@
 
 <style>
   .discovery-layout { display: flex; height: 100%; min-height: 0; }
+  @media (prefers-reduced-motion: reduce) {
+    .discovery-layout :global(.right-sidebar) { transition: none; }
+  }
   .discovery {
     flex: 1; min-width: 0; display: flex;
     height: 100%;
@@ -501,6 +694,10 @@
     container-type: inline-size;
   }
   .discovery.has-sidebar { border-radius: var(--radius-md); }
+  .discovery :global(.discovery-viewport) {
+    background: var(--bg-primary);
+    will-change: transform;
+  }
   header {
     display: flex;
     align-items: center;
@@ -532,7 +729,8 @@
     color: var(--text-secondary);
   }
   .content {
-    padding: 0 16px 30px;
+    --gutter: 16px;
+    padding: 0 var(--gutter) 30px;
   }
   .toolbar,
   .tabs,
@@ -593,21 +791,31 @@
     position: absolute; width: 1px; height: 1px; overflow: hidden;
     clip-path: inset(50%); white-space: nowrap;
   }
-  .spacer { position: relative; overflow-anchor: none; overflow: clip; }
+  .spacer {
+    position: relative; display: flex; flex-direction: column;
+    margin-inline: calc(-1 * var(--gutter)); overflow-anchor: none; overflow: clip;
+  }
+  /* The browser scrolls the cards behind two narrow, stationary fades. */
+  .spacer::before, .spacer::after {
+    content: ''; position: sticky; z-index: 1; flex: 0 0 16px; pointer-events: none; visibility: hidden;
+  }
+  .spacer::before { top: var(--toolbar-height); background: linear-gradient(to bottom, var(--bg-primary), transparent); }
+  .spacer::after { bottom: 0; margin-top: auto; background: linear-gradient(to top, var(--bg-primary), transparent); }
+  .spacer.fade-top::before, .spacer.fade-bottom::after { visibility: visible; }
   @media (prefers-reduced-motion: no-preference) {
     .spacer:global(.paging) { transition: height var(--transition-normal); }
   }
-  .grid {
-    position: absolute; inset-inline: 0;
-    display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: var(--gap);
-    --fade-start: -20px;
-    --fade-end: calc(100% + 20px);
+  .grid { position: absolute; inset-inline: 0; top: 0; z-index: 0; }
+  .grid.reflowing::before, .grid.reflowing::after {
+    content: ''; position: absolute; inset-block: 0; width: var(--gutter); z-index: 1; pointer-events: none;
   }
-  .grid.fadeTop { --fade-start: var(--mask-top); }
-  .grid.fadeBottom { --fade-end: var(--mask-bottom); }
-  .fadeTop, .fadeBottom {
-    mask-image: linear-gradient(to bottom, transparent var(--fade-start), black calc(var(--fade-start) + 16px),
-      black calc(var(--fade-end) - 16px), transparent var(--fade-end));
+  .grid.reflowing::before { left: 0; background: linear-gradient(to right, var(--bg-primary), transparent); }
+  .grid.reflowing::after { right: 0; background: linear-gradient(to left, var(--bg-primary), transparent); }
+  /* One column plus its gap is the coordinate system for every card in the window. */
+  .row-window { position: relative; margin-inline-start: var(--gutter); transform-origin: top left; }
+  .cell {
+    position: absolute; width: 100%; padding-right: var(--gap); box-sizing: border-box;
+    contain: layout paint; overflow-clip-margin: 4px;
   }
   .active-filter-wrap {
     padding-bottom: 8px;
@@ -667,7 +875,8 @@
       height: 60px;
     }
     .content {
-      padding: 0 12px 20px;
+      --gutter: 12px;
+      padding: 0 var(--gutter) 20px;
     }
 
   }

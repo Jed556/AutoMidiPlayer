@@ -7,9 +7,9 @@
   import PlayPauseIcon from '../Icons/PlayPauseIcon.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
 
-  let { item, source, selected, active, importing, added, onselect, onpreview, onimport }: {
+  let { item, source, selected, active, importing, added, visibleArtwork, onselect, onpreview, onimport }: {
     item: OnlineMidiItem; source: DiscoverySource; selected: boolean; active: boolean;
-    importing: boolean; added: boolean; onselect: () => void; onpreview: () => void; onimport: () => void;
+    importing: boolean; added: boolean; visibleArtwork: boolean; onselect: () => void; onpreview: () => void; onimport: () => void;
   } = $props();
   const credit = $derived(['Artist', 'Arranger', 'Uploader'].map(label => item.details.find(d => d.label === label)).find(Boolean));
   const bpm = $derived(item.details.find(d => d.label === 'BPM')?.value);
@@ -21,7 +21,8 @@
 <article class:selected>
   <svg class="outline" aria-hidden="true"><rect x="1" y="1" pathLength="1" /></svg>
   <div class="card-head">
-    <DiscoveryArtwork sourceId={source.id} artwork={item.artwork} size={44} iconSize={18} dataShape="artwork" />
+    <DiscoveryArtwork sourceId={source.id} artwork={item.artwork} size={44} iconSize={18} dataShape="artwork"
+      priority={visibleArtwork ? 'visible' : 'normal'} />
     <div class="heading">
       <h3 data-shape="title"><OverflowText text={item.title} hoverTarget="article" /></h3>
       {#if credit}<p data-shape="credit"><OverflowText text={credit.value} hoverTarget="article" /></p>{/if}
@@ -37,7 +38,7 @@
       {/if}
       <div class="stats">
         <button class="select" onclick={onselect} aria-label={[item.title, source.name, t('discover.details')].join(' · ')} aria-pressed={selected}>
-          <span class="source-icon" title={source.name}>
+          <span class="source-icon" data-shape="source-icon" title={source.name}>
             <DiscoverySourceIcon sourceId={source.id} icon={source.icon} size={16}
               fallback={source.verified ? 'ShieldCheckmark' : 'GlobeSearch'} />
           </span>
