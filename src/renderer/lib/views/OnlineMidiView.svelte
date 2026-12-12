@@ -558,7 +558,8 @@
     </div>
   </header>
   <div class="content" class:empty-content={!total && (recent || (!loading && !error))}>
-    <div class="toolbar" bind:this={toolbar} bind:offsetHeight={toolbarHeight}>
+    <div class="toolbar" bind:this={toolbar} bind:offsetHeight={toolbarHeight}
+      class:fade-top={total > 0 && scrollTop + toolbarHeight > gridTop}>
       <div class="tabs" role="group" aria-label={t('nav.discover')}>
         <button class:selected={!recent} aria-pressed={!recent} onclick={() => switchTab(false)}
           >{t('discover.browse')}</button
@@ -608,9 +609,7 @@
     <div class="results" bind:this={results} bind:clientWidth={gridWidth}>
       {#if total && gridWidth}
         <div class="spacer" use:sizeGrid aria-busy={!recent && loading}
-          class:fade-top={scrollTop + toolbarHeight > gridTop}
-          class:fade-bottom={scrollTop + viewportHeight < gridTop + gridHeight}
-          style:--toolbar-height={toolbarHeight + 'px'}>
+          class:fade-bottom={scrollTop + viewportHeight < gridTop + gridHeight}>
           {#if !reflowing && rows > viewportRows + overscanRows}
             <DiscoveryGridPlaceholder count={total} {columns} width={gridWidth} {cardHeight} {gap} />
           {/if}
@@ -746,8 +745,12 @@
     top: 0;
     z-index: 2;
     background: var(--bg-primary);
-    margin: 0 0 8px;
-    padding: 8px 0 10px;
+    margin: 0 calc(-1 * var(--gutter)) 8px;
+    padding: 8px var(--gutter) 10px;
+  }
+  .toolbar.fade-top::after {
+    content: ''; position: absolute; inset-inline: 0; top: 100%; height: 16px;
+    background: linear-gradient(to bottom, var(--bg-primary), transparent); pointer-events: none;
   }
   .tabs {
     flex: 0 0 auto;
@@ -795,13 +798,11 @@
     position: relative; display: flex; flex-direction: column;
     margin-inline: calc(-1 * var(--gutter)); overflow-anchor: none; overflow: clip;
   }
-  /* The browser scrolls the cards behind two narrow, stationary fades. */
-  .spacer::before, .spacer::after {
+  .spacer::after {
     content: ''; position: sticky; z-index: 1; flex: 0 0 16px; pointer-events: none; visibility: hidden;
   }
-  .spacer::before { top: var(--toolbar-height); background: linear-gradient(to bottom, var(--bg-primary), transparent); }
   .spacer::after { bottom: 0; margin-top: auto; background: linear-gradient(to top, var(--bg-primary), transparent); }
-  .spacer.fade-top::before, .spacer.fade-bottom::after { visibility: visible; }
+  .spacer.fade-bottom::after { visibility: visible; }
   @media (prefers-reduced-motion: no-preference) {
     .spacer:global(.paging) { transition: height var(--transition-normal); }
   }
