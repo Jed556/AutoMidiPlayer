@@ -506,7 +506,7 @@ version = "8.29.2"
 dependencies = [
  "amp-core",
  "ashpd",
- "base64 0.22.1",
+ "base64 0.23.1",
  "block2",
  "chrono",
  "cookie",
