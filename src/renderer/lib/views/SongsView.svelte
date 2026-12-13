@@ -442,7 +442,6 @@
           tabindex="0"
           onclick={scrollToTop}
           onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') scrollToTop(); }}
-          title={playlistTitle}
         >
           <OverflowText
             text={playlistTitle}
@@ -851,14 +850,13 @@
     font-size: clamp(18px, 2.2vw, 24px);
     font-weight: 700;
     letter-spacing: -0.03em;
-    line-height: 1.15;
+    line-height: 1.4;
     color: var(--text-primary);
     max-width: calc(100cqi - var(--play-button-size) - var(--playlist-title-gap));
     user-select: none;
     cursor: pointer;
     transform: translateX(18px);
-    transition: transform var(--anim-normal, 0.25s) cubic-bezier(0.16, 1, 0.3, 1),
-                color var(--anim-normal, 0.20s) ease;
+    transition: transform var(--anim-normal, 0.25s) cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .sticky-playlist-title :global(.overflow-text) {
@@ -868,10 +866,6 @@
 
   .sticky-playlist-title.is-scrolled {
     transform: translateX(0);
-  }
-
-  .sticky-playlist-title:hover {
-    color: var(--accent-color, #1db954);
   }
 
   .sticky-playlist-title:focus-visible {

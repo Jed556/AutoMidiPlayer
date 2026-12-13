@@ -653,6 +653,16 @@ test('the sticky playlist title uses the space left by search and bounces on ove
   assert.ok(padding * 24 > 2.5);
 });
 
+test('the sticky playlist title leaves room for descenders and stays neutral on hover', () => {
+  const view = readFileSync(new URL('../src/renderer/lib/views/SongsView.svelte', import.meta.url), 'utf8');
+  const title = view.match(/<span\s+class="sticky-playlist-title"[\s\S]*?<\/span>/)?.[0] ?? '';
+  assert.doesNotMatch(title, /\btitle=/);
+  assert.match(title, /showTooltip=\{false\}/);
+  assert.doesNotMatch(view, /\.sticky-playlist-title:hover\s*\{[^}]*color:/);
+  const lineHeight = view.match(/\.sticky-playlist-title\s*\{[^}]*line-height:\s*([\d.]+);/)?.[1];
+  assert.ok(Number(lineHeight) >= 1.4);
+});
+
 test('EditDialog handles cleared BPM input without throwing toFixed on null', () => {
   const editDialogSource = readFileSync(new URL('../src/renderer/lib/components/Dialogs/EditDialog.svelte', import.meta.url), 'utf8');
 
