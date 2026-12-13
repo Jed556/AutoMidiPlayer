@@ -1,9 +1,15 @@
 export { default as AutoplayIcon } from './AutoplayIcon.svelte';
+export { default as DeleteIcon } from './DeleteIcon.svelte';
 export { default as FluentIcon } from './FluentIcon.svelte';
+export { default as FolderIcon } from './FolderIcon.svelte';
+export { default as FolderLinkIcon } from './FolderLinkIcon.svelte';
 export { default as HeadphonesIcon } from './HeadphonesIcon.svelte';
 export { default as LoopIcon } from './LoopIcon.svelte';
+export { default as NextIcon } from './NextIcon.svelte';
 export { default as PedalIcon } from './PedalIcon.svelte';
 export { default as PlayPauseIcon } from './PlayPauseIcon.svelte';
+export { default as PlugIcon } from './PlugIcon.svelte';
+export { default as PreviousIcon } from './PreviousIcon.svelte';
 export { default as RefreshIcon } from './RefreshIcon.svelte';
 export { default as ShuffleIcon } from './ShuffleIcon.svelte';
 export { default as SpeedIcon } from './SpeedIcon.svelte';

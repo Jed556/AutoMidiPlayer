@@ -36,7 +36,8 @@
   // Existing component families use their established catalog names.
   const componentKeys: Record<string, string> = {
     Volume: 'Volume3', Speed: 'TopSpeed', Transpose: 'TransposeSmart',
-    Refresh: 'ArrowClockwise', PlayPause: 'Play', Loop: 'Repeat', ThemeToggle: 'Moon'
+    Refresh: 'ArrowClockwise', PlayPause: 'Play', Loop: 'Repeat', ThemeToggle: 'Moon',
+    Plug: 'PlugConnected24'
   };
   const standaloneIcons = Object.fromEntries(
     Object.entries(iconModules)
@@ -46,6 +47,7 @@
         return [componentKeys[name] || name, module];
       })
   );
+  standaloneIcons.PlugDisconnected24 = standaloneIcons.PlugConnected24;
   const ALL_ICON_KEYS = [...new Set([...Object.keys(ICONS), ...Object.keys(standaloneIcons)])];
   const TOTAL_COUNT = ALL_ICON_KEYS.length;
   // Match the filled action icons used in the title bar.
@@ -582,6 +584,8 @@
     } else {
       const isExplicitVariant =
         /^Volume[0-3]$/.test(key) ||
+        key === 'PlugConnected24' ||
+        key === 'PlugDisconnected24' ||
         key === 'Play' ||
         key === 'Pause' ||
         key === 'Moon' ||

@@ -50,20 +50,16 @@
   <Button variant="ghost" size="icon" pressed={enabled} disabled={disabled || changing}
     ariaLabel={label} title={feedback}
     onclick={toggle}>
-    {#key enabled}
-      <span class="plug"><FluentIcon name={enabled ? 'PlugConnected24' : 'PlugDisconnected24'} size={16} /></span>
-    {/key}
+    <span class="plug"><FluentIcon name={enabled ? 'PlugConnected24' : 'PlugDisconnected24'} size={16} /></span>
   </Button>
 </span>
 
 <style>
   .connection, .plug { display: inline-flex; }
-  .plug { color: var(--text-secondary); animation: disconnect var(--transition-normal); }
-  .enabled .plug { color: var(--success-color, #22b96b); animation-name: connect; }
+  .plug { color: var(--text-secondary); transition: color var(--transition-normal); }
+  .enabled .plug { color: var(--success-color, #22b96b); }
   .working .plug { animation: pulse calc(var(--anim-duration, .2s) * 4) ease-in-out infinite alternate; }
-  @keyframes connect { from { opacity: .3; transform: translateX(-3px) scale(.78); } }
-  @keyframes disconnect { from { opacity: .3; transform: translateX(3px) scale(.78); } }
-  @keyframes pulse { to { opacity: .5; transform: scale(.88); } }
-  @media (prefers-reduced-motion: reduce) { .connection .plug { animation: none; } }
-  :global(.no-animations) .connection .plug { animation: none; }
+  @keyframes pulse { to { opacity: .5; } }
+  @media (prefers-reduced-motion: reduce) { .connection .plug { animation: none; transition: none; } }
+  :global(.no-animations) .connection .plug { animation: none; transition: none; }
 </style>

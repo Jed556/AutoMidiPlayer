@@ -1155,7 +1155,7 @@
                         </div>
 
                         <div class="game-path-actions">
-                          <Button variant="ghost" size="sm" colorMode="default"
+                          <Button variant="ghost" size="icon" icon="FolderLink28" iconSize={16}
                             onclick={async () => {
                               try {
                                 const path = await api.settings.browseGameExecutable();
@@ -1165,18 +1165,13 @@
                               }
                             }}
                             title={t('settings.browseGameLocation')}
-                          >
-                            <FluentIcon name="Folder" size={14} />
-                            <span>{t('settings.browse')}</span>
-                          </Button>
+                          />
 
                           {#if customPath}
-                            <Button variant="ghost" size="icon" colorMode="danger"
+                            <Button variant="ghost" size="icon" icon="Delete" iconSize={16} colorMode="danger"
                               onclick={() => settingsStore.clearGameLocation(game.displayName)}
                               title={t('settings.clearFolder')}
-                            >
-                              <FluentIcon name="Delete" size={14} />
-                            </Button>
+                            />
                           {/if}
                         </div>
                       </div>
@@ -1196,16 +1191,14 @@
               <div class="fluent-path-input">
                 <OverflowText text={settingsStore.settings.midiFolder || t('settings.noFolderSelected')} hoverBehavior="none" showTooltip={false} />
               </div>
-              <Button variant="ghost" size="md" colorMode="default" onclick={() => settingsStore.browseMidiFolder()}>
-                <FluentIcon name="Folder" size={14} />
-                <span>{t('settings.browse')}</span>
-              </Button>
-              <Button variant="ghost" size="icon" colorMode="default"
+              <Button variant="ghost" size="icon" icon="FolderLink28" iconSize={16}
+                onclick={() => settingsStore.browseMidiFolder()}
+                title={t('settings.browse')}
+              />
+              <Button variant="ghost" size="icon" icon="Folder" iconSize={16}
                 onclick={() => settingsStore.openMidiFolder()}
                 title={t('settings.openInExplorer')}
-              >
-                <FluentIcon name="Open" size={15} />
-              </Button>
+              />
               <Button variant="ghost" size="icon" colorMode="default"
                 onclick={() => settingsStore.scanMidiFolder()}
                 title={t('settings.scanFolder')}
@@ -1213,12 +1206,10 @@
                 <FluentIcon name="ArrowClockwise" loading={settingsStore.isScanningFolder} size={15} />
               </Button>
               {#if settingsStore.settings.midiFolder}
-                <Button variant="ghost" size="icon" colorMode="danger"
+                <Button variant="ghost" size="icon" colorMode="danger" icon="Delete" iconSize={16}
                   onclick={() => settingsStore.clearMidiFolder()}
                   title={t('settings.clearFolder')}
-                >
-                  <FluentIcon name="Delete" size={14} />
-                </Button>
+                />
               {/if}
             </div>
 
@@ -1245,12 +1236,13 @@
             <span class="input-hint">{t('settings.dataLocationSubtext')}</span>
 
             <div class="path-browse-row">
-              <div class="fluent-path-input muted">
+              <div class="fluent-path-input">
                 <OverflowText text={settingsStore.dataLocationPath} hoverBehavior="none" showTooltip={false} />
               </div>
-              <Button variant="ghost" size="icon" colorMode="default" onclick={() => settingsStore.openDataFolder()} title={t('settings.openDataFolder')}>
-                <FluentIcon name="Folder" size={15} />
-              </Button>
+              <Button variant="ghost" size="icon" icon="Folder" iconSize={16}
+                onclick={() => settingsStore.openDataFolder()}
+                title={t('settings.openDataFolder')}
+              />
             </div>
           </div>
 
@@ -1260,12 +1252,10 @@
             <span class="input-hint">{t('settings.gameConfigsSubtext')}</span>
 
             <div class="path-browse-row config-actions">
-              <Button variant="ghost" size="md" colorMode="default" onclick={() => gameStore.openGamesFolder()}>
-                <FluentIcon name="Folder" size={14} />
+              <Button variant="ghost" size="md" icon="Folder" iconSize={16} onclick={() => gameStore.openGamesFolder()}>
                 <span>{t('settings.openGamesFolder')}</span>
               </Button>
-              <Button variant="ghost" size="md" colorMode="default" onclick={() => gameStore.openLayoutsFolder()}>
-                <FluentIcon name="Folder" size={14} />
+              <Button variant="ghost" size="md" icon="Folder" iconSize={16} onclick={() => gameStore.openLayoutsFolder()}>
                 <span>{t('settings.openLayoutsFolder')}</span>
               </Button>
               <Button variant="ghost" size="md" colorMode="default" onclick={handleResetConfigs} disabled={isResettingConfigs}>
@@ -2027,12 +2017,13 @@
     min-width: 0;
     flex: 1;
     height: 32px;
-    padding: 0 10px;
+    padding: 0 10px 2px;
     border-radius: 6px;
     background: var(--control-fill, rgba(255, 255, 255, 0.04));
-    border: 1px solid transparent;
+    opacity: 0.75;
     color: var(--text-primary);
     font-size: 12px;
+    line-height: 16px;
     overflow: hidden;
     user-select: none;
     pointer-events: none;
@@ -2040,10 +2031,6 @@
 
   .fluent-path-input :global(.overflow-text) {
     width: 100%;
-  }
-
-  .fluent-path-input.muted {
-    opacity: 0.75;
   }
 
   /* Game Locations */

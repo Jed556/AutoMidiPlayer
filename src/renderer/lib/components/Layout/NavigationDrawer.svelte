@@ -246,7 +246,7 @@
             data-tooltip-follow="false"
           >
             <div class="compressed-thumb" style="background: {playlist.gradient};">
-              <FluentIcon name={playlist.icon} size={22} filled={isSelected} />
+              <FluentIcon name={playlist.icon} filled={isSelected} />
             </div>
           </button>
         {/each}
@@ -375,7 +375,7 @@
             >
               <!-- Thumbnail Box -->
               <div class="card-thumb" style="background: {playlist.gradient};">
-                <FluentIcon name={playlist.icon} size={uiStore.libraryMode === 'three-column' ? 24 : 28} filled={true} />
+                <FluentIcon name={playlist.icon} filled={true} />
 
                 <!-- Spotify-Style Hover Play Button -->
                 <button
@@ -1112,6 +1112,13 @@
     overflow: hidden;
     flex-shrink: 0;
     box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
+  }
+
+  /* Match the original 22px icon on a 46px collapsed thumbnail. */
+  .compressed-thumb > :global(svg),
+  .card-thumb > :global(svg) {
+    width: calc(100% * 22 / 46);
+    height: auto;
   }
 
   .card-thumb :global(svg) {

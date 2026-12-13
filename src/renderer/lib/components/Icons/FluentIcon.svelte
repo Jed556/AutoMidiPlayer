@@ -1,5 +1,9 @@
 <script lang="ts">
   import { ICONS, type IconName } from './iconData.js';
+  import FolderIcon from './FolderIcon.svelte';
+  import DeleteIcon from './DeleteIcon.svelte';
+  import NextIcon from './NextIcon.svelte';
+  import PlugIcon from './PlugIcon.svelte';
   import RefreshIcon from './RefreshIcon.svelte';
   import TransposeIcon from './TransposeIcon.svelte';
   import VolumeIcon from './VolumeIcon.svelte';
@@ -39,7 +43,7 @@
     size = 20,
     filled = false,
     active = false,
-    hovered = false,
+    hovered,
     maximized = false,
     playing,
     isDark,
@@ -91,11 +95,6 @@
     const raw = String(name || '');
     const base = raw.replace(/\d+$/, '').replace(/_(regular|filled)$/i, '');
     return raw === 'Headphones' || base === 'Headphones';
-  });
-
-  let isHeadphonesFilled = $derived.by(() => {
-    const raw = String(name || '');
-    return filled || raw.endsWith('_filled') || raw.endsWith('Filled');
   });
 
   let isShuffleVariant = $derived.by(() => {
@@ -156,20 +155,13 @@
     );
   });
 
+  const raw = $derived(String(name || '').trim());
+  const isExplicitFilled = $derived(filled || raw.endsWith('_filled') || raw.endsWith('Filled'));
+  const clean = $derived(raw.replace(/_(regular|filled)$/i, '').replace(/Filled$/i, '')
+    .replace(/^local:/i, '').replace(/^media:/i, ''));
+  const base = $derived(clean.replace(/\d+$/, ''));
+
   let resolved = $derived.by(() => {
-    const raw = String(name || '').trim();
-    const isExplicitFilled = filled || raw.endsWith('_filled') || raw.endsWith('Filled');
-
-    // Clean up name by removing suffixes/prefixes
-    const clean = raw
-      .replace(/_(regular|filled)$/i, '')
-      .replace(/Filled$/i, '')
-      .replace(/^local:/i, '')
-      .replace(/^media:/i, '');
-
-    // Strip size numbers if present (e.g. "Add16" -> "Add", "Eye24" -> "Eye", "Delete16" -> "Delete")
-    const base = clean.replace(/\d+$/, '');
-
     // Lookup icon definition
     const iconDef = ICONS[clean] || ICONS[base];
 
@@ -219,6 +211,17 @@
   <WindowMinimizeIcon {hovered} {trigger} {size} class={className} {style} {title} {duration} />
 {:else if name === 'WindowMaximize'}
   <WindowMaximizeIcon {maximized} {hovered} {trigger} {size} class={className} {style} {title} {duration} />
+{:else if base === 'Folder' || base === 'FolderLink'}
+  <FolderIcon linked={base === 'FolderLink'} filled={isExplicitFilled}
+    {hovered} {size} class={className} {style} {title} {duration} />
+{:else if base === 'Delete'}
+  <DeleteIcon filled={isExplicitFilled} {trigger} {hovered} {size}
+    class={className} {style} {title} {duration} />
+{:else if base === 'Next' || base === 'Previous'}
+  <NextIcon previous={base === 'Previous'} {trigger} {size} class={className} {style} {title} {duration} />
+{:else if base === 'PlugConnected' || base === 'PlugDisconnected'}
+  <PlugIcon connected={base === 'PlugConnected'} filled={isExplicitFilled}
+    {size} class={className} {style} {title} {duration} />
 {:else if (loading !== undefined || trigger !== undefined) && isRefreshVariant}
   <RefreshIcon loading={loading ?? false} {trigger} {size} class={className} {style} {title} {duration} />
 {:else if isTransposeVariant}
@@ -230,7 +233,7 @@
   <SpeedIcon speed={speed ?? 1.0} {size} class={className} {style} {title} {duration} />
 {:else if isHeadphonesVariant}
   <HeadphonesIcon
-    filled={isHeadphonesFilled}
+    filled={isExplicitFilled}
     {active}
     {size}
     class={className}
