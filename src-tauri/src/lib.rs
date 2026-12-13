@@ -6,6 +6,8 @@ mod media_controls;
 mod taskbar;
 #[cfg(windows)]
 mod file_drop;
+#[cfg(windows)]
+mod windows_shell;
 mod midi_input;
 #[cfg(target_os = "linux")]
 mod hotkeys_wayland;

@@ -1,4 +1,6 @@
 //! Windows thumbnail toolbar. All COM objects and icons stay on the window thread.
+use crate::media_controls::Action;
+use crate::windows_shell;
 use tauri::{AppHandle, Emitter, Manager};
 use windows::{
     core::w,
@@ -30,8 +32,7 @@ const PREVIOUS: u32 = 0x4150;
 const TOGGLE: u32 = PREVIOUS + 1;
 const NEXT: u32 = PREVIOUS + 2;
 
-fn action_for_click(wparam: WPARAM) -> Option<crate::media_controls::Action> {
-    use crate::media_controls::Action;
+fn action_for_click(wparam: WPARAM) -> Option<Action> {
     if ((wparam >> 16) & 0xffff) as u32 != THBN_CLICKED {
         return None;
     }
@@ -75,7 +76,7 @@ fn icon(kind: usize) -> windows::core::Result<Icon> {
 }
 
 struct Toolbar {
-    app: AppHandle,
+    on_click: Box<dyn Fn(Action)>,
     created_message: u32,
     taskbar: Option<ITaskbarList3>,
     attempted: bool,
@@ -164,7 +165,7 @@ unsafe extern "system" fn subclass(
     } else if message == WM_COMMAND {
         if let Some(action) = action_for_click(wparam) {
             if toolbar.available {
-                let _ = toolbar.app.emit("playback:media_action", action);
+                (toolbar.on_click)(action);
             }
             return 0;
         }
@@ -175,19 +176,13 @@ unsafe extern "system" fn subclass(
     DefSubclassProc(hwnd, message, wparam, lparam)
 }
 
-pub fn install(app: &AppHandle) -> Result<(), String> {
-    let hwnd = app
-        .get_webview_window("main")
-        .ok_or("Main window unavailable")?
-        .hwnd()
-        .map_err(|e| e.to_string())?
-        .0;
+fn attach(hwnd: HWND, elevated: bool, on_click: impl Fn(Action) + 'static) -> Result<(), String> {
     let message = unsafe { RegisterWindowMessageW(w!("TaskbarButtonCreated").as_ptr()) };
     if message == 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }
     let toolbar = Box::into_raw(Box::new(Toolbar {
-        app: app.clone(),
+        on_click: Box::new(on_click),
         created_message: message,
         taskbar: None,
         attempted: false,
@@ -196,12 +191,41 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
         available: false,
     }));
     if unsafe { SetWindowSubclass(hwnd, Some(subclass), SUBCLASS_ID, toolbar as usize) } == 0 {
+        let error = std::io::Error::last_os_error();
         unsafe {
             drop(Box::from_raw(toolbar));
         }
-        return Err(std::io::Error::last_os_error().to_string());
+        return Err(error.to_string());
+    }
+    if elevated {
+        // Explorer runs at normal integrity. It announces the thumbnail with
+        // TaskbarButtonCreated and sends button clicks through WM_COMMAND.
+        // Install the handler first so it can validate THBN_CLICKED and the ID.
+        if let Err(error) = windows_shell::allow_messages(hwnd, &[message, WM_COMMAND]) {
+            unsafe {
+                if RemoveWindowSubclass(hwnd, Some(subclass), SUBCLASS_ID) != 0 {
+                    drop(Box::from_raw(toolbar));
+                }
+            }
+            return Err(format!("Unable to receive taskbar messages: {error}"));
+        }
     }
     Ok(())
+}
+
+pub fn install(app: &AppHandle) -> Result<(), String> {
+    let hwnd = app
+        .get_webview_window("main")
+        .ok_or("Main window unavailable")?
+        .hwnd()
+        .map_err(|e| e.to_string())?
+        .0;
+    let app = app.clone();
+    attach(hwnd, windows_shell::is_elevated(), move |action| {
+        if let Err(error) = app.emit("playback:media_action", action) {
+            log::warn!("Unable to dispatch taskbar media command: {error}");
+        }
+    })
 }
 
 pub fn sync(app: &AppHandle, playing: bool, available: bool) {

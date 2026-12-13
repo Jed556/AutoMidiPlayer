@@ -3,22 +3,18 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::ptr;
 
+use crate::windows_shell::{allow_messages, is_elevated};
 use tauri::{AppHandle, Emitter, Manager};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller4;
 use webview2_windows_core::Interface;
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows_sys::Win32::Security::{
-    GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
-};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::Ole::RevokeDragDrop;
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows_sys::Win32::UI::Shell::{
-    DefSubclassProc, DragAcceptFiles, DragFinish, DragQueryFileW, DragQueryPoint, HDROP,
-    RemoveWindowSubclass, SetWindowSubclass,
+    DefSubclassProc, DragAcceptFiles, DragFinish, DragQueryFileW, DragQueryPoint,
+    RemoveWindowSubclass, SetWindowSubclass, HDROP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ChangeWindowMessageFilterEx, EnumChildWindows, MSGFLT_ALLOW, WM_COPYDATA, WM_DROPFILES,
-    WM_NCDESTROY, WM_SHOWWINDOW,
+    EnumChildWindows, WM_COPYDATA, WM_DROPFILES, WM_NCDESTROY, WM_SHOWWINDOW,
 };
 
 const SUBCLASS_ID: usize = 0x414D5044;
@@ -41,15 +37,7 @@ struct FileDropPayload {
 }
 
 fn allow_file_drop_messages(hwnd: HWND) -> std::io::Result<()> {
-    for message in [WM_DROPFILES, WM_COPYDATA, WM_COPYGLOBALDATA] {
-        // SAFETY: The caller owns this live window. Allow only shell file-drop
-        // messages across UIPI when the user drags from medium-integrity Explorer.
-        if unsafe { ChangeWindowMessageFilterEx(hwnd, message, MSGFLT_ALLOW, ptr::null_mut()) } == 0
-        {
-            return Err(std::io::Error::last_os_error());
-        }
-    }
-    Ok(())
+    allow_messages(hwnd, &[WM_DROPFILES, WM_COPYDATA, WM_COPYGLOBALDATA])
 }
 
 unsafe fn revoke_drop_targets(root: HWND) {
@@ -72,7 +60,11 @@ unsafe fn extract_dropped_paths(hdrop: HDROP) -> Vec<String> {
         let mut buf = vec![0u16; len as usize + 1];
         let copied = DragQueryFileW(hdrop, index, buf.as_mut_ptr(), len + 1) as usize;
         if copied > 0 {
-            paths.push(OsString::from_wide(&buf[..copied]).to_string_lossy().into_owned());
+            paths.push(
+                OsString::from_wide(&buf[..copied])
+                    .to_string_lossy()
+                    .into_owned(),
+            );
         }
     }
     paths
@@ -111,28 +103,6 @@ unsafe extern "system" fn subclass(
         return DefSubclassProc(hwnd, message, wparam, lparam);
     }
     DefSubclassProc(hwnd, message, wparam, lparam)
-}
-
-fn is_elevated() -> bool {
-    let mut token = ptr::null_mut();
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
-        return false;
-    }
-    let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
-    let mut returned_len = 0u32;
-    let ok = unsafe {
-        GetTokenInformation(
-            token,
-            TokenElevation,
-            (&mut elevation as *mut TOKEN_ELEVATION).cast(),
-            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
-            &mut returned_len,
-        )
-    };
-    unsafe {
-        CloseHandle(token);
-    }
-    ok != 0 && elevation.TokenIsElevated != 0
 }
 
 pub fn install(app: &AppHandle) -> Result<(), String> {
