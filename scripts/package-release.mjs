@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { documents, releaseVersion, mergeManifests, sha256, verifyUpdaterSignature } from './release-lib.mjs';
 import { detachDmg } from './build-native-packages.mjs';
+import { verifyReleaseFiles } from './release-paths.mjs';
 
 export function bundleTargets(target) {
   if (target.includes('windows')) return [{ directory: 'nsis', suffix: '-setup.exe' }];
@@ -37,8 +38,9 @@ async function files(root) {
   return result;
 }
 
-async function verifyDocuments(root) {
+async function verifyPackageContents(root) {
   const contents = await files(root);
+  await verifyReleaseFiles(contents);
   for (const name of documents) {
     const expected = await readFile(`src-tauri/resources/docs/${name}`);
     const candidates = contents.filter(path => basename(path) === name && path.replaceAll('\\', '/').includes('/resources/docs/'));
@@ -61,11 +63,11 @@ async function inspectPackage(path, suffix) {
     execFileSync('tar', ['-xf', path, '-C', inspection]);
   } else if (suffix === '.dmg') {
     execFileSync('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', inspection, path]);
-    try { await verifyDocuments(inspection); }
+    try { await verifyPackageContents(inspection); }
     finally { await detachDmg(inspection); }
     return;
   }
-  await verifyDocuments(inspection);
+  await verifyPackageContents(inspection);
 }
 
 async function main() {
@@ -103,6 +105,7 @@ async function main() {
       await mkdir(portable, { recursive: true });
       await cp(join(root, 'Auto MIDI Player Portable.exe'), join(portable, 'Auto MIDI Player.exe'));
       await cp('src-tauri/resources', join(portable, 'resources'), { recursive: true });
+      await verifyPackageContents(portable);
       const portableAssetName = `AutoMidiPlayer_v${version}_windows-x64-portable.zip`;
       const archive = join(destination, portableAssetName);
       await rm(archive, { force: true });
@@ -157,5 +160,6 @@ async function main() {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  await main();
+  try { await main(); }
+  catch (error) { console.error(error.message); process.exitCode = 1; }
 }

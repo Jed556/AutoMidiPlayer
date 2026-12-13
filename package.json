@@ -1,6 +1,6 @@
 {
   "name": "auto-midi-player",
-  "version": "8.29.3",
+  "version": "8.29.4",
   "description": "MIDI auto player for games.",
   "author": {
     "name": "Jed556",
@@ -18,8 +18,8 @@
   "packageManager": "pnpm@12.21.0",
   "scripts": {
     "dev": "tauri dev",
-    "build": "tauri build",
-    "build:portable": "tauri build --no-bundle --config src-tauri/tauri.portable.conf.json",
+    "build": "node scripts/build-native-packages.mjs",
+    "build:portable": "node scripts/build-native-packages.mjs --no-bundle --config src-tauri/tauri.portable.conf.json",
     "dev:frontend": "vite",
     "build:frontend": "vite build",
     "tauri": "tauri",
@@ -32,7 +32,7 @@
     "licenses:generate": "node scripts/generate-licenses.mjs",
     "test:licenses": "node --test tests/licenses.test.mjs",
     "test:bump": "node --test tests/bump-version.test.mjs",
-    "test:release": "node --test tests/release.test.mjs tests/native-packages.test.mjs"
+    "test:release": "node --test tests/release.test.mjs tests/native-packages.test.mjs tests/release-paths.test.mjs"
   },
   "dependencies": {
     "@fluentui/svg-icons": "^1.1.347",

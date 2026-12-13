@@ -2,12 +2,13 @@ import { spawn } from 'node:child_process';
 import { unlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { releaseEnvironment, verifyNativeBuild } from './release-paths.mjs';
 
 const macTargets = new Set(['aarch64-apple-darwin', 'x86_64-apple-darwin']);
 
-async function runCommand(command, args, input) {
+async function runCommand(command, args, env) {
   return new Promise((accept, reject) => {
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(command, args, { env, stdio: ['inherit', 'pipe', 'pipe'] });
     let output = '';
     const capture = (stream, bytes) => {
       stream.write(bytes);
@@ -19,7 +20,6 @@ async function runCommand(command, args, input) {
     child.stderr.on('data', bytes => capture(process.stderr, bytes));
     child.on('error', reject);
     child.on('close', status => accept({ status: status ?? 1, output }));
-    child.stdin.end(input);
   });
 }
 
@@ -83,14 +83,18 @@ json.dump({"images": [{
 
 export async function buildNativePackages(args, {
   platform = process.platform, cwd = process.cwd(), run = runCommand,
-  cleanup = cleanupDmgImages, log = console.error,
+  cleanup = cleanupDmgImages, log = console.error, verify = verifyNativeBuild,
 } = {}) {
-  const targetIndex = args.indexOf('--target');
-  const target = targetIndex === -1 ? undefined : args[targetIndex + 1];
   const cli = resolve(cwd, 'node_modules/@tauri-apps/cli/tauri.js');
   const separator = args.indexOf('--');
   const bundleArgs = separator === -1 ? args : args.slice(0, separator);
-  let result = await run(process.execPath, [cli, 'build', ...args]);
+  const targetIndex = bundleArgs.indexOf('--target');
+  const target = targetIndex === -1
+    ? bundleArgs.find(arg => arg.startsWith('--target='))?.slice('--target='.length) ?? process.env.CARGO_BUILD_TARGET
+    : bundleArgs[targetIndex + 1];
+  const debug = bundleArgs.includes('--debug') || bundleArgs.includes('-d');
+  const env = debug ? process.env : releaseEnvironment(cwd);
+  let result = await run(process.execPath, [cli, 'build', ...args], env);
   for (let attempt = 2; attempt <= 3; attempt++) {
     if (result.status === 0 || platform !== 'darwin' || !macTargets.has(target)
       || !result.output.includes('bundle_dmg.sh')
@@ -99,8 +103,9 @@ export async function buildNativePackages(args, {
     await cleanup(cwd, target);
     // Packaging reuses the compiled binary. Cargo's --locked belongs to build,
     // while Tauri still handles app signing, DMG signing and updater archives.
-    result = await run(process.execPath, [cli, 'bundle', ...bundleArgs]);
+    result = await run(process.execPath, [cli, 'bundle', ...bundleArgs], env);
   }
+  if (result.status === 0 && !debug) await verify(cwd, bundleArgs, target);
   return result.status ?? 1;
 }
 

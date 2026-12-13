@@ -8,7 +8,7 @@ const sharedLayoutIds = ['QWERTY_15Keys', 'QWERTY_21Keys', 'QWERTY_36Keys', 'QWE
 
 const defaults = new URL('../src-tauri/resources/defaults/', import.meta.url);
 const read = path => JSON.parse(readFileSync(new URL(path, defaults), 'utf8'));
-const layoutFiles = readdirSync(new URL('KeyboardLayouts/', defaults));
+const layoutFiles = readdirSync(new URL('KeyboardLayouts/', defaults)).filter(file => file.endsWith('.json'));
 const layouts = layoutFiles.map(file => normalizeKeyboardLayout(read(`KeyboardLayouts/${file}`)));
 const source = stripTypeScriptTypes(readFileSync(new URL('../src/renderer/lib/backend/mappers.ts', import.meta.url), 'utf8'))
   .replace('../../../shared/defaults/settings.js', new URL('../src/shared/defaults/settings.ts', import.meta.url).href)
@@ -32,8 +32,6 @@ test('shared layouts preserve the original rows, modifiers and pedal defaults', 
     QWERTY_88Keys: [[...['^1', '^2', '^3', '^4', '^5', '^6', '^7', '^8', '^9', '^0', '^q', '^w', '^e', '^r', '^t'],
       ...piano61, ...['^y', '^u', '^i', '^o', '^p', '^a', '^s', '^d', '^f', '^g', '^h', '^j']]],
   };
-  assert.equal(layoutFiles.length, 30);
-  assert.equal(new Set(layouts.map(layout => layout.id)).size, 30);
   for (const [id, keys] of Object.entries(expected)) {
     const piano = id === 'QWERTY_61Keys' || id === 'QWERTY_88Keys';
     assert.deepEqual(read(`KeyboardLayouts/${id}.json`), {
@@ -44,6 +42,7 @@ test('shared layouts preserve the original rows, modifiers and pedal defaults', 
 
 test('every bundled reference resolves and every instrument retains its configured pitch-to-key pairing', () => {
   const allLayouts = Object.fromEntries(layouts.map(layout => [layout.id.toLowerCase(), layout]));
+  assert.equal(Object.keys(allLayouts).length, layoutFiles.length, 'Layout IDs must be unique regardless of case');
   const gameFolders = readdirSync(new URL('Games/', defaults));
   const covered = new Set();
   for (const folder of gameFolders) {
@@ -63,13 +62,19 @@ test('every bundled reference resolves and every instrument retains its configur
         assert.equal(fret.stringKeys.length, instrument.guitar.tuning.length);
         assert.ok(game.layouts.some(layout => layout.id === fret.wheelLayout && layout.chordWheel));
       }
+      for (const id of instrument.chordLayouts) {
+        const layout = game.layouts.find(layout => layout.id === id);
+        if (instrument.chordMode !== 'wheel') continue;
+        const wheel = layout.chordWheel;
+        assert.equal(instrument.supportsChords, true);
+        assert.equal(wheel.positions.length, 6);
+        assert.equal(instrument.chords.length, wheel.positions.length * wheel.pageCount);
+        assert.deepEqual(instrumentKeyPairs(instrument, layout), []);
+      }
       for (const id of instrument.keyboardLayouts) {
         const layout = game.layouts.find(layout => layout.id === id);
-        assert.equal(layout?.id, id);
         let expected;
-        if (layout.chordWheel) {
-          expected = [];
-        } else if (instrument.pages?.length) {
+        if (instrument.pages?.length) {
           expected = instrument.pages.flatMap(page =>
             page.keys.flatMap((row, rowIndex) =>
               row.flatMap((pitch, colIndex) =>
@@ -88,15 +93,10 @@ test('every bundled reference resolves and every instrument retains its configur
           expected = pitches.map((pitch, index) => [pitch, layout.keys[index]]);
         }
         assert.deepEqual(instrumentKeyPairs(instrument, layout), expected, `${folder}/${instrument.id}/${id}`);
-        if (layout.chordWheel) {
-          assert.equal(instrument.chords.length, layout.chordWheel.positions.length * layout.chordWheel.pageCount);
-          assert.equal(instrument.supportsChords, true);
-          assert.equal(layout.chordWheel.positions.length, 6);
-        }
         if (sharedLayoutIds.includes(id)) covered.add(id);
       }
     }
   }
-  assert.equal(covered.size, 5);
+  assert.deepEqual(covered, new Set(sharedLayoutIds));
 });
 

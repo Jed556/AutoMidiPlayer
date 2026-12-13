@@ -89,7 +89,6 @@ fn all_bundled_defaults_pass_validation() {
     assert!(game_issues.is_empty(), "{game_issues:#?}");
     assert!(layout_issues.is_empty(), "{layout_issues:#?}");
     assert!(!games.is_empty() && !layouts.is_empty());
-    assert_eq!(layouts.len(), 30);
     for game in &games {
         if let Some(id) = &game.config.default_layout {
             assert!(layouts.contains_key(&id.to_lowercase()), "missing game default {id}");
@@ -100,6 +99,20 @@ fn all_bundled_defaults_pass_validation() {
             }
         }
     }
+
+    let bpsr = games.iter().find(|g| g.config.id == "BPSR").expect("BPSR bundle missing");
+    for level in 1..=4 {
+        let id = format!("bpsr-piano-lv{level}");
+        assert!(bpsr.instruments.iter().any(|i| i.id == id), "missing {id}");
+    }
+
+    let petit = games.iter().find(|g| g.config.id == "Petit Planet").expect("Petit Planet bundle missing");
+    assert_eq!(petit.config.default_instrument.as_deref(), Some("Melody Recorder"));
+    assert_eq!(petit.config.process_names, ["PetitPlanet"]);
+    for id in ["petitplanet-recorder", "petitplanet-guitar", "petitplanet-maracas", "petitplanet-snare-drum"] {
+        assert!(petit.instruments.iter().any(|i| i.id == id), "missing {id}");
+    }
+    assert!(petit.icon_path.as_deref().is_some_and(|p| p.ends_with("icon.png")));
 }
 
 #[test]

@@ -7,6 +7,9 @@ on:
       - 'src/**'
       - 'src-tauri/**'
       - 'tests/**'
+      - 'scripts/release-paths.mjs'
+      - 'scripts/build-native-packages.mjs'
+      - 'scripts/package-release.mjs'
       - 'Cargo.*'
       - 'package.json'
       - 'pnpm-lock.yaml'
@@ -37,6 +40,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libayatana-appindicator3-dev libasound2-dev libudev-dev libdbus-1-dev libx11-dev libxtst-dev libxi-dev libxkbcommon-dev
       - run: pnpm install --frozen-lockfile
+      - name: Check source and release path privacy
+        run: node --test tests/release-paths.test.mjs
       - name: Test renderer lifecycle and playback
         run: node --test tests/system-info.test.mjs tests/midi-input.test.mjs tests/instrument-input.test.mjs tests/hotkey-bindings.test.mjs tests/game-settings.test.mjs tests/queue.test.mjs tests/settings.test.mjs tests/startup.test.mjs tests/i18n.test.mjs
       - name: Check renderer types

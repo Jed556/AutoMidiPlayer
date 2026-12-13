@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseLicenseMarkdown } from '../src/shared/licenses.ts';
 import { renderLicenseMarkdown } from '../scripts/license-manifest.mjs';
+import { containsPrivatePath } from '../scripts/release-paths.mjs';
 
 const markdown = readFileSync(new URL('../THIRD-PARTY-LICENSES.md', import.meta.url), 'utf8');
 const entries = parseLicenseMarkdown(markdown);
@@ -17,7 +18,7 @@ test('the consolidated notices cover the current app stack and omit obsolete WPF
     assert.match(entry.licenseText, /Rich Harris/);
     assert.doesNotMatch(entry.licenseText, /<year> <copyright holders>/);
   }
-  assert.doesNotMatch(markdown, /C:\\Users\\|\/home\/runner\//);
+  assert.equal(containsPrivatePath(markdown), false, 'License notices must omit private build paths');
 });
 
 test('shared notices preserve complete texts and distinct versions through serialization', () => {

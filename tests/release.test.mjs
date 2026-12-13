@@ -67,6 +67,7 @@ test('release versions reject ambiguous tags, legacy versions and command-like i
 test('automatic versions select the largest conventional bump and reset lower version components', () => {
   const cases = [
     [['fix: repair playback'], '8.1.3'],
+    [['fix: repair playback', 'docs: update notes', 'fix: restore timing'], '8.1.3'],
     [['fix(playback): restore held notes (#42)'], '8.1.3'],
     [['perf: reduce latency'], '8.1.3'],
     [['ref: simplify playback'], '8.1.3'],
@@ -82,6 +83,7 @@ test('automatic versions select the largest conventional bump and reset lower ve
     [['refactor: replace API\n\nBREAKING CHANGE: callers must pass a device'], '9.0.0'],
     [['docs: change supported platforms\r\n\r\nBREAKING-CHANGE: remove an obsolete platform'], '9.0.0'],
     [[], null],
+    [['chore(deps): update pnpm', 'docs(api): explain endpoints'], null],
     [['docs: update readme', 'chore: maintenance', 'deps: update dependencies', 'ci: update workflow', 'test: cover playback'], null],
     [['Merge pull request #42\n\nfeat: add instrument'], null],
     [['chore: document the feat: and fix: prefixes'], null],

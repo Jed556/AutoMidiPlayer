@@ -108,7 +108,7 @@ jobs:
       - name: Verify release tooling
         env:
           GIT_CLIFF_BIN: ${{ runner.temp }}/git-cliff/bin/git-cliff
-        run: node --test tests/release.test.mjs tests/native-packages.test.mjs
+        run: node --test tests/release.test.mjs tests/native-packages.test.mjs tests/release-paths.test.mjs
       - uses: actions/download-artifact@v8
         with:
           name: dependency-notices

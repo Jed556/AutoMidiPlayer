@@ -472,7 +472,7 @@ fn reused_output_buffer_contains_only_the_current_audio_block() {
 
 #[test]
 fn streaming_source_never_replays_old_audio_across_switch_stop_and_restart() {
-    let limited = super::super::font_stack::limited_test_font();
+    let limited = crate::audio::test_support::limited_test_font();
     let gm = font("GeneralUser GS.sf2");
     let (stream_engine, tx) = engine(limited.clone());
     let shared = Arc::new(Mutex::new(stream_engine));
@@ -540,7 +540,7 @@ fn send(tx: &Sender<AudioCommand>, cmd: AudioCommand) {
 
 #[test]
 fn sounding_note_is_sample_identical_across_handoff_and_new_notes_use_new_font() {
-    let limited = super::super::font_stack::limited_test_font();
+    let limited = crate::audio::test_support::limited_test_font();
     let gm = font("GeneralUser GS.sf2");
     let (mut switched, tx) = engine(limited.clone());
     let (mut reference, ref_tx) = engine(limited);

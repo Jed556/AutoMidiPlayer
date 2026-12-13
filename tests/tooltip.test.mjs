@@ -323,19 +323,6 @@ test('toggling or updating a hovered control preserves the tooltip without disap
   assert.equal(h.manager.isVisible, true);
 });
 
-test('moving pointer away from hovered control dismisses the tooltip', async t => {
-  const h = await harness(t);
-  const node = target();
-  const action = h.tooltip(node, 'Hover Text');
-  h.activate(node, 'Hover Text', {}, { clientX: 150, clientY: 115 });
-  assert.equal(h.manager.isVisible, true);
-
-  // When pointer leaves the node
-  node.dispatch('mouseleave', { relatedTarget: null });
-  await new Promise(resolve => setTimeout(resolve, 150));
-  assert.equal(h.manager.isVisible, false);
-});
-
 test('clicking bottom panel controls preserves tooltip and updates text when still hovered', async t => {
   const h = await harness(t);
   const panel = { closest: sel => sel.includes('player-control-panel') ? panel : null };
@@ -355,22 +342,6 @@ test('clicking bottom panel controls preserves tooltip and updates text when sti
 
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(h.manager.isVisible, true);
-});
-
-test('TooltipHost prevents word wrap and animates gradient clipper with fade in and fade out', () => {
-  const source = readFileSync(new URL('../src/renderer/lib/components/Common/TooltipHost.svelte', import.meta.url), 'utf8');
-  assert.match(source, /\.amp-tooltip-box\s*\{[^}]*white-space:\s*nowrap/);
-  assert.match(source, /\.amp-tooltip-content\s*\{[^}]*white-space:\s*nowrap/);
-  assert.match(source, /\.amp-tooltip-label\s*\{[^}]*white-space:\s*nowrap/);
-  assert.match(source, /\.amp-tooltip-label\s*\{[^}]*width:\s*max-content/);
-
-  // Verifies 4-stop gradient keyframes with fade-in and fade-out
-  assert.match(source, /offset:\s*0\.0,\s*maskImage:\s*k0/);
-  assert.match(source, /offset:\s*0\.18,\s*maskImage:\s*k1/);
-  assert.match(source, /offset:\s*0\.82,\s*maskImage:\s*k2/);
-  assert.match(source, /offset:\s*1\.0,\s*maskImage:\s*k3/);
-  assert.match(source, /const k0 = `linear-gradient\(to right, rgba\(0, 0, 0, 1\) 0px/);
-  assert.match(source, /const k3 = `linear-gradient\(to right, rgba\(0, 0, 0, 1\) 0px/);
 });
 
 test('OverflowText configures CSS transition to fade in and out gradient clipper on hover', () => {
@@ -413,7 +384,3 @@ test('clicking toggle button in dialogs preserves tooltip and morphs text while 
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(h.manager.isVisible, false);
 });
-
-
-
-

@@ -36,7 +36,7 @@ fn until(rx: &mpsc::Receiver<PlayerEvent>, matches: impl Fn(&PlayerEvent) -> boo
 
 #[test]
 fn starting_mid_hold_restores_its_owner_after_a_later_same_pitch_note_finishes() {
-    // Like orange.mid: the long and short notes are in separate tracks on channel 0.
+    // The long and short notes are in separate tracks on channel 0.
     let (engine, rx) = held_player(vec![
         event(0, 0, 60, true), event(10_100_000, 1, 60, true),
         event(10_200_000, 1, 60, false), event(10_400_000, 0, 60, false),

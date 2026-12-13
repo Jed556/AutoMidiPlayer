@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MIN_PRESS_HIGHLIGHT_MS, PressHighlights } from '../src/renderer/lib/utils/pressHighlights.ts';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+
+const source = stripTypeScriptTypes(
+  readFileSync(new URL('../src/renderer/lib/utils/pressHighlights.ts', import.meta.url), 'utf8'),
+  { mode: 'transform' },
+);
+const { MIN_PRESS_HIGHLIGHT_MS, PressHighlights } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 
 test('short presses stay visible independently and a long hold clears on release', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] });

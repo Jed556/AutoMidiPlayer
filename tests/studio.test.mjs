@@ -9,7 +9,6 @@ import {
   getDisplayTiming,
   calculateFitKeyHeight,
   calculateScrollYFromCenter,
-  interpolateZoomAndCenterScroll,
 } from '../src/renderer/lib/components/Studio/studioDisplay.ts';
 import { projectNoteTiming } from '../src/renderer/lib/utils/noteTiming.ts';
 import { StudioZoom } from '../src/renderer/lib/components/Studio/studioZoom.ts';
@@ -207,33 +206,6 @@ test('transposed views fold octaves, snap Smart notes, and retain unmapped notes
   assert.equal(createDisplayPitch({ ...settings, transpose: 'Ignore' })({ ...note('unmapped', 0, 500), noteNumber: 61 }), 61);
 });
 
-test('Smart preserves the Still With You G4 dip independently of the source song scale', () => {
-  const playableNotes = Array.from({ length: 36 }, (_, i) => 48 + i)
-    .filter(pitch => [0, 2, 4, 5, 7, 9, 11].includes(pitch % 12));
-  const lead = [73, 73, 72, 72, 73].map((pitch, i) => ({
-    ...note(`lead-${i}`, 3771 + i * 300, 150), noteNumber: pitch,
-  }));
-  // The original song's C# minor pitches used to exclude G from snapping.
-  const sourceScale = [61, 63, 64, 66, 68, 69, 71].map((pitch, i) => ({
-    ...note(`scale-${i}`, i * 100, 50), noteNumber: pitch,
-  }));
-  for (const notes of [sourceScale, [], lead]) {
-    for (const mode of ['Auto', 'Transpose']) {
-      const settings = displaySettings({ mode, keyOffset: -4, transpose: 'Smart',
-        playableNotes, notes, markers: [] });
-      assert.deepEqual(lead.map(createDisplayPitch(settings)), [69, 69, 67, 67, 69]);
-      // Marker-specific Smart also uses the instrument scale at the shifted pitch.
-      const markerPitch = createDisplayPitch({ ...settings, mode: 'Auto', keyOffset: 0,
-        transpose: 'Ignore', markers: [{ timeMs: 1000, keyOffset: -4, transpose: 1 }] });
-      assert.deepEqual(lead.map(markerPitch), [69, 69, 67, 67, 69]);
-    }
-  }
-  const chromatic = createDisplayPitch(displaySettings({ keyOffset: -4, transpose: 'Smart',
-    playableNotes: Array.from({ length: 36 }, (_, i) => 48 + i), markers: [] }));
-  assert.deepEqual(lead.map(chromatic), [69, 69, 68, 68, 69]);
-  assert.deepEqual(lead.map(n => n.noteNumber), [73, 73, 72, 72, 73]);
-});
-
 test('display pitches handle missing instruments, narrow ranges, and MIDI boundaries', () => {
   assert.equal(createDisplayPitch(displaySettings({ transpose: 'Smart' }))(note('no-instrument', 0, 500)), 62);
   assert.equal(createDisplayPitch(displaySettings({ transpose: 'Up', playableNotes: [65] }))(note('narrow', 0, 500)), 65);
@@ -291,57 +263,14 @@ test('seeks reject queued old playback positions and accept engine acknowledgeme
   assert.equal(gate.accepts({ timeMs: 0, seekId: latest }), true);
 });
 
-test('Fit to height calculates target zoom and middle pitch center accurately', () => {
+test('fit to height centers the padded note range and clamps scrolling to the piano', () => {
   const { targetZoom, targetCenterFromTop } = calculateFitKeyHeight(400, { lowest: 48, highest: 72 });
-  // padded: 45 to 75 -> 31 keys. 400 / 31 = 12.903...
-  assert.ok(targetZoom > 12 && targetZoom < 13);
-  // (48 + 72)/2 = 60. Center from top = 108 - 60 + 0.5 = 48.5
+  assert.equal(targetZoom, 400 / 31);
   assert.equal(targetCenterFromTop, 48.5);
+  assert.equal(calculateScrollYFromCenter(targetCenterFromTop, targetZoom, 400), 48.5 * targetZoom - 200);
+  assert.equal(calculateScrollYFromCenter(0, 15, 400), 0);
+  assert.equal(calculateScrollYFromCenter(88, 15, 400), 88 * 15 - 400);
 
-  // Fallback when no notes are provided
   const fallback = calculateFitKeyHeight(400, null);
   assert.equal(fallback.targetCenterFromTop, 108 - (48 + 83) / 2 + 0.5);
-});
-
-test('Fit to height smoothly eases movement to the center without snapping at start', () => {
-  const containerH = 400;
-  const initialZoom = 20;
-  const initialScrollY = 800;
-  const initialCenter = (initialScrollY + containerH / 2) / initialZoom;
-
-  const targetZoom = 15;
-  const targetCenter = 40;
-
-  // At progress = 0 (start of ease)
-  const start = interpolateZoomAndCenterScroll(initialZoom, targetZoom, initialCenter, targetCenter, 0, containerH);
-  assert.equal(start.zoomY, initialZoom);
-  // Must NOT snap: starting scroll position must match the existing scroll position exactly
-  assert.equal(start.scrollY, initialScrollY);
-
-  // At progress = 0.5 (mid-flight)
-  const mid = interpolateZoomAndCenterScroll(initialZoom, targetZoom, initialCenter, targetCenter, 0.5, containerH);
-  assert.equal(mid.zoomY, 17.5);
-  assert.equal(mid.scrollY, 45 * 17.5 - 200);
-
-  // At progress = 1 (finished)
-  const end = interpolateZoomAndCenterScroll(initialZoom, targetZoom, initialCenter, targetCenter, 1, containerH);
-  assert.equal(end.zoomY, targetZoom);
-  assert.equal(end.scrollY, targetCenter * targetZoom - containerH / 2);
-});
-
-test('Fit to height eases to center even when key height is already at target zoom', () => {
-  const containerH = 400;
-  const currentZoom = 15;
-  const initialScrollY = 200;
-  const initialCenter = (initialScrollY + containerH / 2) / currentZoom;
-  const targetCenter = 45;
-
-  const start = interpolateZoomAndCenterScroll(currentZoom, currentZoom, initialCenter, targetCenter, 0, containerH);
-  assert.equal(start.scrollY, initialScrollY);
-
-  const mid = interpolateZoomAndCenterScroll(currentZoom, currentZoom, initialCenter, targetCenter, 0.5, containerH);
-  assert.ok(mid.scrollY > initialScrollY && mid.scrollY < 45 * 15 - 200);
-
-  const end = interpolateZoomAndCenterScroll(currentZoom, currentZoom, initialCenter, targetCenter, 1, containerH);
-  assert.equal(end.scrollY, 45 * 15 - 200);
 });

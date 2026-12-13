@@ -15,9 +15,12 @@ const quiet = () => {};
 
 test('successful native builds preserve all original arguments and skip recovery', async () => {
   const calls = [];
+  const checks = [];
   const status = await buildNativePackages(args, {
     platform: 'darwin', cwd, log: quiet,
-    run: async (command, commandArgs) => {
+    verify: async (...params) => checks.push(params),
+    run: async (command, commandArgs, env) => {
+      assert.ok(env.CARGO_ENCODED_RUSTFLAGS.includes('--remap-path-prefix='));
       calls.push([command, commandArgs]);
       return { status: 0, output: 'Built application' };
     },
@@ -25,6 +28,7 @@ test('successful native builds preserve all original arguments and skip recovery
   });
   assert.equal(status, 0);
   assert.equal(calls.length, 1);
+  assert.deepEqual(checks, [[cwd, args.slice(0, args.indexOf('--')), target]]);
   assert.equal(calls[0][0], process.execPath);
   assert.ok(calls[0][1][0].endsWith('tauri.js'));
   assert.deepEqual(calls[0][1].slice(1), ['build', ...args]);
@@ -42,13 +46,14 @@ test('busy DMG recovery reuses compiled binaries and preserves target, bundle an
     };
     const status = await buildNativePackages(original, {
       platform: 'darwin', cwd, run, log: quiet,
+      verify: async () => events.push('verify'),
       cleanup: async (...received) => {
         assert.deepEqual(received, [cwd, architecture]);
         events.push('cleanup');
       },
     });
     assert.equal(status, 0);
-    assert.deepEqual(events, ['build', 'cleanup', 'bundle']);
+    assert.deepEqual(events, ['build', 'cleanup', 'bundle', 'verify']);
     assert.deepEqual(calls[0][1].slice(1), ['build', ...original]);
     assert.equal(calls[1][0], calls[0][0]);
     assert.equal(calls[1][1][0], calls[0][1][0]);

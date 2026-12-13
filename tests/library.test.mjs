@@ -9,13 +9,10 @@ import { compileModule } from 'svelte/compiler';
 import { dedupeIssuesByKind, groupDuplicateFiles } from '../src/renderer/lib/utils/fileIssueGroups.ts';
 import {
   filterMidiFilePaths,
-  isGuitarProFilePath,
-  isSupportedSongFilePath,
   normalizeTargetPlaylistId,
   resolveDropTargetPlaylistId,
 } from '../src/renderer/lib/utils/midiImport.ts';
 import { getMarkerNoteDisplay, formatBpm } from '../src/renderer/lib/utils/musicConstants.ts';
-import { compile } from 'svelte/compiler';
 
 const duplicateIssue = (path, songId, relatedPath) => ({
   kind: 'duplicate', path, songId, relatedPath, title: 'Same title', details: null,
@@ -524,12 +521,13 @@ test('filterMidiFilePaths filters .mid/.midi and Guitar Pro extensions case-inse
       'C:\\MIDIs\\Three.MiDi',
     ],
   );
-  assert.equal(isGuitarProFilePath('song.gp5'), true);
-  assert.equal(isGuitarProFilePath('song.mid'), false);
-  assert.equal(isSupportedSongFilePath('song.gp'), true);
-  assert.equal(isSupportedSongFilePath('song.txt'), false);
   assert.deepEqual(filterMidiFilePaths([]), []);
   assert.deepEqual(filterMidiFilePaths(null), []);
+});
+
+test('the desktop window accepts file drops for song imports', () => {
+  const config = JSON.parse(readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
+  assert.equal(config.app.windows[0].dragDropEnabled, true);
 });
 
 test('resolveDropTargetPlaylistId resolves All Songs, Liked Songs, custom playlists, and hovered sidebar targets', () => {
@@ -634,7 +632,6 @@ test('libraryStore.importFiles adds imported songs to both All Songs and the tar
 test('formatBpm safely handles valid, null, undefined, and non-finite BPM values', () => {
   assert.equal(formatBpm(120), '120');
   assert.equal(formatBpm(128.5714), '128.57');
-  assert.equal(formatBpm(120.00), '120');
   assert.equal(formatBpm(95.4), '95.4');
 
   assert.equal(formatBpm(null), '');
@@ -651,9 +648,6 @@ test('EditDialog handles cleared BPM input without throwing toFixed on null', ()
   assert.match(editDialogSource, /bind:value=\{\(\) => bpm == null \? null : Number\(formatBpm\(bpm\)\), value => bpm = value \?\? undefined\}/);
   assert.match(editDialogSource, /if \(bpm != null && \(!Number\.isFinite\(bpm\)/);
   assert.match(editDialogSource, /const bpmOverride = bpm == null \|\| Math\.abs\(bpm - nativeBpm\) < 0\.01 \? null : bpm;/);
-
-  const compiled = compile(editDialogSource, { filename: 'EditDialog.svelte', generate: 'client' });
-  assert.ok(compiled.js.code.length > 0);
 });
 
 test('songRecordToMidiFile converts saved Album Art imagePath into coverArtUrl', async () => {

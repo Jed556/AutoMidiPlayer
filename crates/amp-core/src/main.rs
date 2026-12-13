@@ -14,34 +14,14 @@ fn main() {
     println!("========================================");
 
     // 1. Locate MIDI file argument or use default test MIDI
-    let args: Vec<String> = std::env::args().collect();
-    let midi_path = if args.len() > 1 {
-        PathBuf::from(&args[1])
-    } else {
-        // Fallback to test.mid in the workspace
-        #[cfg(windows)]
-        {
-            let default_path = PathBuf::from(r"..\MIDIs\test.mid");
-            if default_path.exists() { default_path } else {
-                let alt_path = PathBuf::from(r"C:\Users\Jed556\CodeProjects\GitHub\Games\Auto MIDI Player\MIDIs\test.mid");
-                if alt_path.exists() { alt_path } else {
-                    eprintln!("Usage: amp-cli <path-to-midi-file>");
-                    std::process::exit(1);
-                }
-            }
-        }
-        #[cfg(not(windows))]
-        {
-        let candidates = [
-            PathBuf::from("..").join("MIDIs").join("test.mid"),
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../MIDIs/test.mid"),
-        ];
-        candidates.into_iter().find(|path| path.is_file()).unwrap_or_else(|| {
+    let midi_path = std::env::args_os().nth(1).map(PathBuf::from).unwrap_or_else(|| {
+        let default_path = PathBuf::from("..").join("MIDIs").join("test.mid");
+        if !default_path.is_file() {
             eprintln!("Usage: amp-cli <path-to-midi-file>");
             std::process::exit(1);
-        })
         }
-    };
+        default_path
+    });
 
     println!("\nLoading MIDI: {}", midi_path.display());
     let parsed = match parse_midi_file(&midi_path) {

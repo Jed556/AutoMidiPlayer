@@ -1,6 +1,5 @@
-use std::path::PathBuf;
 use amp_core::{
-    parse_midi_file, TempoMap, NoteKeyMapping, KeyboardLayout, TransposeMode,
+    TempoMap, NoteKeyMapping, KeyboardLayout, TransposeMode,
     detect_best_scale, build_scale_pitch_classes, process_note_pitch, TimedNoteEvent,
 };
 
@@ -103,18 +102,6 @@ fn test_smart_mode_detection() {
 }
 
 #[test]
-fn smart_preserves_still_with_you_melody_dip_like_legacy() {
-    let mapping = NoteKeyMapping::new(KeyboardLayout::Diatonic21);
-    let (min, max) = mapping.pitch_range();
-    // Lead notes around 3.77–4.97 s in jungkook-still-with-you.mid.
-    // C#5, C#5, C5, C5, C#5 at -4 must retain the dip to G4.
-    let mapped: Vec<_> = [73, 73, 72, 72, 73].into_iter().map(|pitch|
-        process_note_pitch(pitch, -4, TransposeMode::Smart, min, max, mapping.playable_notes())
-    ).collect();
-    assert_eq!(mapped, vec![Some(69), Some(69), Some(67), Some(67), Some(69)]);
-}
-
-#[test]
 fn smart_uses_current_instrument_and_preserves_playable_pitches() {
     let diatonic = NoteKeyMapping::new(KeyboardLayout::Diatonic21);
     let (min, max) = diatonic.pitch_range();
@@ -130,17 +117,6 @@ fn smart_uses_current_instrument_and_preserves_playable_pitches() {
         &[60, 62, 64, 65, 67, 69, 71]), Some(67));
     assert_eq!(process_note_pitch(68, 0, TransposeMode::Smart, 65, 65, &[65]), Some(65));
     assert_eq!(process_note_pitch(68, 0, TransposeMode::Smart, 0, 127, &[]), None);
-}
-
-#[test]
-fn test_parse_real_midi() {
-    let path = PathBuf::from(r"..\..\MIDIs\test.mid");
-    if path.exists() {
-        let midi = parse_midi_file(&path).expect("Failed to parse test.mid");
-        assert!(midi.duration_us > 0, "Duration should be positive");
-        assert!(!midi.events.is_empty(), "Events should not be empty");
-        assert!(!midi.tracks.is_empty(), "Tracks should not be empty");
-    }
 }
 
 #[test]

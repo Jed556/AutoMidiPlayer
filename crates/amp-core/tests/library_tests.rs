@@ -263,6 +263,10 @@ fn test_scanner_and_importer() {
 
     let midi_file_path = temp_dir.join("Artist Name - Track Name [HQ Audio].mid");
     std::fs::write(&midi_file_path, &midi_bytes).unwrap();
+    let midi = amp_core::parse_midi_file(&midi_file_path).unwrap();
+    assert_eq!(midi.duration_us, 500_000);
+    assert_eq!(midi.tracks.len(), 1);
+    assert_eq!(midi.events.len(), 2);
 
     let db_path = temp_dir.join("scanner.db");
     let db = LibraryDatabase::new(Some(db_path)).unwrap();

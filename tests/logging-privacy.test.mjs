@@ -22,7 +22,7 @@ test('supports raw, escaped, mixed-case, Unicode, extended and file URL paths', 
 });
 
 test('keeps non-profile paths, names, URLs and placeholders intact and is idempotent', () => {
-  const text = String.raw`C:\Music\Jed556\a.mid; user Jane Smith; %USERPROFILE%\Music\a.mid; https://example.com/users/Jane`;
+  const text = String.raw`C:\Music\Artist\a.mid; user Jane Smith; %USERPROFILE%\Music\a.mid; https://example.com/users/Jane`;
   assert.equal(redactLogPaths(text), text);
   const safe = redactLogPaths(String.raw`C:\Users\Jane Smith\a.mid`);
   assert.equal(redactLogPaths(safe), safe);

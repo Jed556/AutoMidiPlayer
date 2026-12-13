@@ -243,28 +243,8 @@ pub fn complete_window_close(window: Window, cancel: bool) -> Result<(), String>
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn independent_preferences_default_to_not_hiding() {
-        assert!(!should_hide(&json!({}), "minimizeToTray", true, false));
-        assert!(!should_hide(&json!({}), "closeToTray", true, false));
-        let settings = json!({ "minimizeToTray": false, "closeToTray": true });
-        assert!(!should_hide(&settings, "minimizeToTray", true, false));
-        assert!(should_hide(&settings, "closeToTray", true, false));
-    }
-
-    #[test]
-    fn explicit_exit_and_unavailable_tray_never_hide_the_window() {
-        let settings = json!({ "minimizeToTray": true, "closeToTray": true });
-        for key in ["minimizeToTray", "closeToTray"] {
-            assert!(!should_hide(&settings, key, false, false));
-            assert!(!should_hide(&settings, key, true, true));
-        }
-    }
-}
+#[path = "tray_tests.rs"]
+mod tests;
 
 /// Passive availability check; never creates a tray icon.
 pub fn is_available(app: &AppHandle) -> bool { app.tray_by_id(ID).is_some() }

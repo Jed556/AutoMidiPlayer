@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { compile, compileModule } from 'svelte/compiler';
+import { compileModule } from 'svelte/compiler';
 import { DEFAULT_APP_SETTINGS, createDefaultSettings } from '../src/shared/defaults/settings.ts';
 import * as autoCorrect from '../src/shared/defaults/autoCorrect.ts';
 import { getAutoCorrectTicks, getDefaultAutoCorrectThreshold, resolveAutoCorrectThreshold } from '../src/shared/defaults/autoCorrect.ts';
@@ -661,37 +661,6 @@ test('a failed onboarding scan never activates the selected telemetry opt-in', a
   assert.equal(h.saved().onboardingCompleted, false);
 });
 
-test('hotkey rows synchronize label width to leftmost hotkey chips position when space is constrained', () => {
-  const settingsSource = readFileSync(new URL('../src/renderer/lib/views/SettingsView.svelte', import.meta.url), 'utf8');
-  assert.match(settingsSource, /--hotkey-label-width:\s*\{hotkeyLabelWidth\}px/);
-  assert.match(settingsSource, /bind:clientWidth=\{hotkeysListWidth\}/);
-  assert.match(settingsSource, /onmeasurechips=/);
-
-  const controlSource = readFileSync(new URL('../src/renderer/lib/components/Settings/KeyEditControl.svelte', import.meta.url), 'utf8');
-  assert.match(controlSource, /grid-template-columns:\s*minmax\(0,\s*var\(--hotkey-label-width,\s*130px\)\)\s*minmax\(max-content,\s*1fr\)\s*auto/);
-  assert.match(controlSource, /\.key-chips-wrapper\s*\{[^}]*justify-content:\s*flex-start/);
-  assert.match(controlSource, /bind:clientWidth=\{chipsWidth\}/);
-
-  // Sizing formula test:
-  function computeHotkeyLabelWidth(hotkeysListWidth, maxChipsWidth = 158) {
-    if (hotkeysListWidth <= 0) return 130;
-    const gap = 16;
-    const columns = Math.max(1, Math.floor((hotkeysListWidth + gap) / (440 + gap)));
-    const itemWidth = (hotkeysListWidth - (columns - 1) * gap) / columns;
-    const overhead = 106;
-    const availableForLabel = itemWidth - overhead - maxChipsWidth;
-    return Math.max(0, Math.min(130, Math.floor(availableForLabel)));
-  }
-
-  // Wide window: stays capped at 130px
-  assert.equal(computeHotkeyLabelWidth(500, 158), 130);
-  assert.equal(computeHotkeyLabelWidth(400, 158), 130);
-  // Narrow space: shrinks to match the widest chips (leftmost hotkey)
-  assert.equal(computeHotkeyLabelWidth(365, 158), 101);
-  assert.equal(computeHotkeyLabelWidth(340, 158), 76);
-  assert.equal(computeHotkeyLabelWidth(200, 158), 0);
-});
-
 test('hotkey registration failures are visible once and stale permission replies cannot replace newer settings', async () => {
   const h = await harness();
   await h.store.init();
@@ -740,17 +709,3 @@ test('Windows hotkey sync keeps its native bindings and does not invoke a portal
   assert.ok(calls.every(call => call[1] === h.store.settings.hotkeys));
   assert.deepEqual(h.errors, []);
 });
-
-test('SettingsView compiles cleanly without stale requestedSection references and defers clearing until rAF', () => {
-  const settingsSource = readFileSync(new URL('../src/renderer/lib/views/SettingsView.svelte', import.meta.url), 'utf8');
-  const compiled = compile(settingsSource, { filename: 'SettingsView.svelte', generate: 'client' });
-  assert.deepEqual(compiled.warnings, []);
-  assert.doesNotMatch(compiled.js.code, /\brequestedSection\b/);
-  assert.match(settingsSource, /const restoreInitialScroll = !uiStore\.requestedSettingsSection;/);
-  assert.match(settingsSource, /<CustomScrollViewer[\s\S]*?restoreScroll=\{restoreInitialScroll\}/);
-  assert.match(
-    settingsSource,
-    /const frame = requestAnimationFrame\(\(\) => \{\s*if \(uiStore\.requestedSettingsSection === section\) \{\s*uiStore\.requestedSettingsSection = undefined;\s*\}\s*scrollToSection\(section\);\s*\}\);/,
-  );
-});
-

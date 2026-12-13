@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { isBotOrSkipCommit, parseCliArgs, resolveChronologicalVersion } from '../scripts/bump-version.mjs';
-import { nextReleaseVersion } from '../scripts/release-lib.mjs';
 
 test('isBotOrSkipCommit detects automated and skipped commits', () => {
   assert.equal(isBotOrSkipCommit('chore(version): bump to v8.1.0 [skip ci]'), true);
@@ -39,62 +38,10 @@ test('parseCliArgs parses positional shas and flags accurately', () => {
   assert.equal(parseCliArgs(['commit']).command, 'commit');
 });
 
-test('packed push conventional resolution calculates a single combined bump', () => {
-  // Multiple fixes in one push result in ONE patch bump
-  const multipleFixes = ['fix: resolve buffer underrun', 'fix: repair note release', 'fix: fix midi clock'];
-  assert.equal(nextReleaseVersion('8.0.0', multipleFixes), '8.0.1');
-
-  // Fixes + a feature in one push result in ONE minor bump
-  const fixesAndFeat = ['fix: resolve buffer underrun', 'feat: add virtual keyboard', 'ui: adjust button colors'];
-  assert.equal(nextReleaseVersion('8.0.0', fixesAndFeat), '8.1.0');
-
-  // Feature + breaking change in one push results in ONE major bump
-  const featAndBreaking = ['feat: add virtual keyboard', 'feat!: redesign configuration format'];
-  assert.equal(nextReleaseVersion('8.0.0', featAndBreaking), '9.0.0');
-
-  // Maintenance and docs without parenthesis (docs:, chore:, ci:, etc.) are ignored
-  const noParenthesisMaintenance = ['chore: clean up dependencies', 'docs: update readme', 'ci: improve workflow', 'test: add test'];
-  assert.equal(nextReleaseVersion('8.0.0', noParenthesisMaintenance), null);
-
-  // Maintenance and docs with parenthesis are also ignored
-  const withParenthesisMaintenance = ['chore(deps): update pnpm', 'docs(api): explain endpoints'];
-  assert.equal(nextReleaseVersion('8.0.0', withParenthesisMaintenance), null);
-
-  // Mixed push: docs/chore (with or without parenthesis) + fix results in patch bump
-  const mixedPushWithDocs = ['docs: update changelog', 'chore: tidy imports', 'fix: handle missing port'];
-  assert.equal(nextReleaseVersion('8.0.0', mixedPushWithDocs), '8.0.1');
-});
-
 test('resolveChronologicalVersion advances independently for each eligible commit', () => {
-  // Fix coming AFTER a feature bumps patch on top of minor
-  const featThenFix = [
-    { date: '2026-10-30', message: 'feat: add audio exporter' },
-    { date: '2026-10-30', message: 'fix: handle wav buffer overflow' },
-  ];
-  assert.equal(resolveChronologicalVersion('8.0.0', featThenFix), '8.1.1');
-
-  // Fix coming BEFORE a feature is superseded by the minor bump
-  const fixThenFeat = [
-    { date: '2026-10-30', message: 'fix: handle wav buffer overflow' },
-    { date: '2026-10-30', message: 'feat: add audio exporter' },
-  ];
-  assert.equal(resolveChronologicalVersion('8.0.0', fixThenFeat), '8.1.0');
-
-  // Fixes advance patch regardless of date.
-  const multiDayProgression = [
-    { date: '2026-10-30', message: 'feat: add audio exporter' },
-    { date: '2026-10-31', message: 'fix: handle wav buffer overflow' },
-    { date: '2026-11-01', message: 'fix: correct sample rate' },
-  ];
-  assert.equal(resolveChronologicalVersion('8.0.0', multiDayProgression), '8.1.2');
-
-  // Each fix advances patch, including multiple commits on the same day.
-  const multipleFixesSameDay = [
-    { date: '2026-10-30', message: 'fix: bug 1' },
-    { date: '2026-10-30', message: 'fix: bug 2' },
-    { date: '2026-10-30', message: 'fix: bug 3' },
-  ];
-  assert.equal(resolveChronologicalVersion('8.0.0', multipleFixesSameDay), '8.0.3');
+  assert.equal(resolveChronologicalVersion('8.0.0', [{ message: 'feat: one' }, { message: 'fix: two' }]), '8.1.1');
+  assert.equal(resolveChronologicalVersion('8.0.0', ['fix: one', 'feat: two']), '8.1.0');
+  assert.equal(resolveChronologicalVersion('8.0.0', ['fix: one', 'fix: two', 'fix: three']), '8.0.3');
   assert.equal(resolveChronologicalVersion('8.0.0', ['feat: one', 'feat: two', 'fix: three']), '8.2.1');
   assert.equal(resolveChronologicalVersion('8.0.0', ['fix!: one', 'feat!: two']), '10.0.0');
   assert.equal(resolveChronologicalVersion('8.0.0', ['docs: one', 'fix: ignored [skip ci]']), null);
@@ -129,49 +76,20 @@ function createTempRepo(t, initialVersion = '8.0.0') {
   const runBumpWithEnv = (env, ...args) => spawnSync(process.execPath, ['scripts/bump-version.mjs', ...args], {
     cwd: directory,
     encoding: 'utf8',
-    env: { ...process.env, GITHUB_TOKEN: '', GITHUB_EVENT_PATH: '', BEFORE_SHA: '', AFTER_SHA: '', HEAD_COMMIT_MESSAGE: '', HEAD_COMMIT_AUTHOR: '', BRANCH_NAME: 'main', ...env },
+    env: { ...process.env, GITHUB_TOKEN: '', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', BEFORE_SHA: '', AFTER_SHA: '', BRANCH_NAME: 'main', ...env },
   });
   const runBump = (...args) => runBumpWithEnv({}, ...args);
 
   return { directory, git, runBump, runBumpWithEnv };
 }
 
-test('bump-version amends every commit in a packed push without adding commits', t => {
-  const { directory, git, runBump } = createTempRepo(t, '8.0.0');
-  const baseSha = git('rev-parse', 'HEAD');
-
-  // Push contains 3 commits: chore, fix, feat
-  git('commit', '--allow-empty', '-m', 'chore: update internal tooling');
-  git('commit', '--allow-empty', '-m', 'fix: prevent hang on midi device unplug');
-  git('commit', '--allow-empty', '-m', 'feat: support multi-track export');
-  const headSha = git('rev-parse', 'HEAD');
-  const originalMetadata = git('log', '--reverse', '--format=%an <%ae> %aI %cn <%ce> %cI %B', `${baseSha}..${headSha}`);
-
-  // Run bumper on the range baseSha..headSha with --commit
-  const result = runBump(baseSha, headSha, '--commit');
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.stdout.includes('Bumping version: 8.0.0 -> 8.1.0'));
-
-  // Verify all files were bumped to 8.1.0
-  assert.equal(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).version, '8.1.0');
-  assert.equal(JSON.parse(readFileSync(join(directory, 'src-tauri/tauri.conf.json'), 'utf8')).version, '8.1.0');
-  assert.ok(readFileSync(join(directory, 'src-tauri/Cargo.toml'), 'utf8').includes('version = "8.1.0"'));
-  assert.ok(readFileSync(join(directory, 'Cargo.lock'), 'utf8').includes('name = "auto-midi-player"\nversion = "8.1.0"'));
-
-  const shas = git('rev-list', '--reverse', `${baseSha}..HEAD`).split('\n');
-  assert.equal(shas.length, 3);
-  assert.deepEqual(shas.map(sha => JSON.parse(git('show', `${sha}:package.json`)).version), ['8.0.0', '8.0.1', '8.1.0']);
-  assert.equal(git('log', '--reverse', '--format=%an <%ae> %aI %cn <%ce> %cI %B', `${baseSha}..HEAD`), originalMetadata);
-  assert.doesNotMatch(git('log', '--format=%s', `${baseSha}..HEAD`), /chore\(version\)/);
-  assert.equal(git('status', '--porcelain'), '');
-});
-
-test('bump-version does nothing when push contains only maintenance commits', t => {
+test('maintenance, automated and skipped commits leave versions and history unchanged', t => {
   const { directory, git, runBump } = createTempRepo(t, '8.1.0');
   const baseSha = git('rev-parse', 'HEAD');
-
   git('commit', '--allow-empty', '-m', 'chore: update pnpm lockfile');
   git('commit', '--allow-empty', '-m', 'docs: revise quick start instructions');
+  git('commit', '--allow-empty', '-m', 'fix: ignore this patch [skip ci]');
+  git('commit', '--allow-empty', '-m', 'chore(version): bump to v8.1.0 [skip ci]');
   const headSha = git('rev-parse', 'HEAD');
 
   const result = runBump(baseSha, headSha, '--commit');
@@ -181,19 +99,6 @@ test('bump-version does nothing when push contains only maintenance commits', t 
   // No files changed, HEAD remains at headSha
   assert.equal(git('rev-parse', 'HEAD'), headSha);
   assert.equal(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).version, '8.1.0');
-});
-
-test('bump-version ignores bot and [skip ci] commits to prevent loops', t => {
-  const { directory, git, runBump } = createTempRepo(t, '8.1.0');
-  const baseSha = git('rev-parse', 'HEAD');
-
-  git('commit', '--allow-empty', '-m', 'chore(version): bump to v8.1.0 [skip ci]');
-  const headSha = git('rev-parse', 'HEAD');
-
-  const result = runBump(baseSha, headSha, '--commit');
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.stdout.includes('No version bump required'));
-  assert.equal(git('rev-parse', 'HEAD'), headSha);
 });
 
 test('bump-version detects previously unbumped commits from earlier pushes', t => {
@@ -223,128 +128,45 @@ test('bump-version detects previously unbumped commits from earlier pushes', t =
   assert.ok(rerun.stdout.includes('No version bump required'));
 });
 
-test('bump-version handles force push with amended commit message (fix upgraded to feat)', t => {
-  const { directory, git, runBump } = createTempRepo(t, '8.0.0');
-  const baseSha = git('rev-parse', 'HEAD');
-
-  // Push 1: The fix is amended to contain version 8.0.1.
-  git('commit', '--allow-empty', '-m', 'fix: basic playback fix');
-  const fixSha = git('rev-parse', 'HEAD');
-  const bumpResult = runBump(baseSha, fixSha, '--commit');
-  assert.equal(bumpResult.status, 0, bumpResult.stderr);
-  assert.equal(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).version, '8.0.1');
-
-  // Simulate a developer rewriting the original commit and force-pushing it.
-  git('reset', '--hard', fixSha);
-  git('commit', '--amend', '--allow-empty', '-m', 'feat: comprehensive playback overhaul');
-  const amendedSha = git('rev-parse', 'HEAD');
-
-  // Bumper runs on the force-pushed commit
-  const forceResult = runBump(fixSha, amendedSha, '--commit');
-  assert.equal(forceResult.status, 0, forceResult.stderr);
-  assert.ok(forceResult.stdout.includes('8.1.0'));
-  assert.equal(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).version, '8.1.0');
+test('a force push uses the replacement commit message to determine the version', t => {
+  for (const [original, replacement, version] of [
+    ['fix: first label', 'feat: corrected label', '8.1.0'],
+    ['feat: first label', 'fix: corrected label', '8.0.1'],
+  ]) {
+    const { git, runBump } = createTempRepo(t);
+    git('commit', '--allow-empty', '-m', original);
+    const before = git('rev-parse', 'HEAD');
+    git('commit', '--amend', '--allow-empty', '-m', replacement);
+    const result = runBump(before, git('rev-parse', 'HEAD'), '--commit');
+    assert.equal(result.status, 0, result.stderr);
+    assertVersionAt(git, 'HEAD', version);
+  }
 });
 
-test('bump-version handles force push downgrading an amended commit (feat changed to fix)', t => {
-  const { directory, git, runBump } = createTempRepo(t, '8.0.0');
-  const baseSha = git('rev-parse', 'HEAD');
-
-  // Push 1: Developer committed feat, bumped to 8.1.0
-  git('commit', '--allow-empty', '-m', 'feat: accidental feature label');
-  const featSha = git('rev-parse', 'HEAD');
-  const bumpResult = runBump(baseSha, featSha, '--commit');
-  assert.equal(bumpResult.status, 0, bumpResult.stderr);
-  assert.equal(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).version, '8.1.0');
-
-  // Developer rewrites the original commit as a fix and force-pushes it.
-  git('reset', '--hard', featSha);
-  git('commit', '--amend', '--allow-empty', '-m', 'fix: correct scope to bugfix');
-  const amendedSha = git('rev-parse', 'HEAD');
-
-  // Bumper detects that relative to the 8.0.0 baseline, the amended commit is only a fix
-  const forceResult = runBump(featSha, amendedSha, '--commit');
-  assert.equal(forceResult.status, 0, forceResult.stderr);
-  assert.ok(forceResult.stdout.includes('8.0.1'));
-  assert.equal(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).version, '8.0.1');
-});
-
-test('multi-step workflow subcommands (analyze -> apply -> summary) execute sequentially and write outputs', t => {
-  const { directory, git, runBump } = createTempRepo(t, '8.0.0');
-  const baseSha = git('rev-parse', 'HEAD');
-
+test('analyze, apply and summary include eligible changes before a skipped tip', t => {
+  const { directory, git, runBump, runBumpWithEnv } = createTempRepo(t);
+  const base = git('rev-parse', 'HEAD');
   git('commit', '--allow-empty', '-m', 'feat: add vst plugin hosting');
-  const featSha = git('rev-parse', 'HEAD');
+  git('commit', '--allow-empty', '-m', 'fix: ignored patch [skip ci]');
 
   const githubOutput = join(directory, 'github_output.txt');
-  const stepSummary = join(directory, 'step_summary.md');
+  const analyze = runBumpWithEnv({ GITHUB_OUTPUT: githubOutput }, 'analyze', base, 'HEAD');
+  assert.equal(analyze.status, 0, analyze.stderr);
+  const output = readFileSync(githubOutput, 'utf8');
+  assert.ok(output.includes('bumped=true'));
+  assert.ok(output.includes('target_version=8.1.0'));
+  assert.ok(output.includes('previous_version=8.0.0'));
 
-  // Step 1: analyze
-  const analyzeRes = spawnSync(process.execPath, ['scripts/bump-version.mjs', 'analyze', baseSha, featSha], {
-    cwd: directory,
-    encoding: 'utf8',
-    env: { ...process.env, GITHUB_OUTPUT: githubOutput, GITHUB_STEP_SUMMARY: stepSummary, BRANCH_NAME: 'main' },
-  });
-  assert.equal(analyzeRes.status, 0, analyzeRes.stderr);
-  assert.ok(analyzeRes.stdout.includes('🔍 [STEP] Analyzing Push & Commits for Version Bump'));
-  assert.ok(analyzeRes.stdout.includes('Bumping version: 8.0.0 -> 8.1.0'));
-
-  const outputContent = readFileSync(githubOutput, 'utf8');
-  assert.ok(outputContent.includes('bumped=true'));
-  assert.ok(outputContent.includes('target_version=8.1.0'));
-  assert.ok(outputContent.includes('previous_version=8.0.0'));
-
-  // Step 2: apply
-  const applyRes = spawnSync(process.execPath, ['scripts/bump-version.mjs', 'apply', '8.1.0'], {
-    cwd: directory,
-    encoding: 'utf8',
-    env: { ...process.env },
-  });
-  assert.equal(applyRes.status, 0, applyRes.stderr);
-  assert.ok(applyRes.stdout.includes('✏️ [STEP] Applying Version Bump to Project Files: v8.1.0'));
+  const apply = runBump('apply', '8.1.0');
+  assert.equal(apply.status, 0, apply.stderr);
   assert.equal(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).version, '8.1.0');
 
-  // Step 3: summary
-  const summaryRes = spawnSync(process.execPath, ['scripts/bump-version.mjs', 'summary'], {
-    cwd: directory,
-    encoding: 'utf8',
-    env: { ...process.env, GITHUB_STEP_SUMMARY: stepSummary },
-  });
-  assert.equal(summaryRes.status, 0, summaryRes.stderr);
-  assert.ok(summaryRes.stdout.includes('📊 [SUMMARY] Version Bumper Execution Summary'));
-
-  const summaryContent = readFileSync(stepSummary, 'utf8');
-  assert.ok(summaryContent.includes('## 🏷️ Auto Version Bumper Summary'));
-  assert.ok(summaryContent.includes('`8.0.0` → **`8.1.0`**'));
-  assert.ok(summaryContent.includes('feat: add vst plugin hosting'));
-});
-
-test('a skipped or bot-authored HEAD does not hide eligible earlier commits', t => {
-  const { directory, git } = createTempRepo(t, '8.1.0');
-  const baseSha = git('rev-parse', 'HEAD');
-
-  git('commit', '--allow-empty', '-m', 'fix: repair earlier playback failure');
-  git('commit', '--allow-empty', '-m', 'docs: update help [skip ci]');
-  const headSha = git('rev-parse', 'HEAD');
-
-  const githubOutput = join(directory, 'github_output.txt');
-
-  const analyzeRes = spawnSync(process.execPath, ['scripts/bump-version.mjs', 'analyze', baseSha, headSha], {
-    cwd: directory,
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      GITHUB_OUTPUT: githubOutput,
-      HEAD_COMMIT_MESSAGE: 'docs: update help [skip ci]',
-      HEAD_COMMIT_AUTHOR: 'github-actions[bot]',
-      BRANCH_NAME: 'main',
-    },
-  });
-
-  assert.equal(analyzeRes.status, 0, analyzeRes.stderr);
-  assert.ok(analyzeRes.stdout.includes('fix: repair earlier playback failure'));
-  assert.ok(readFileSync(githubOutput, 'utf8').includes('bumped=true'));
-  assert.ok(readFileSync(githubOutput, 'utf8').includes('target_version=8.1.1'));
+  const stepSummary = join(directory, 'step_summary.md');
+  const summary = runBumpWithEnv({ GITHUB_STEP_SUMMARY: stepSummary }, 'summary');
+  assert.equal(summary.status, 0, summary.stderr);
+  const markdown = readFileSync(stepSummary, 'utf8');
+  assert.ok(markdown.includes('`8.0.0` → **`8.1.0`**'));
+  assert.ok(markdown.includes('feat: add vst plugin hosting'));
 });
 
 function assertVersionAt(git, sha, version) {
@@ -354,24 +176,35 @@ function assertVersionAt(git, sha, version) {
   assert.ok(git('show', `${sha}:Cargo.lock`).includes(`name = "auto-midi-player"\nversion = "${version}"`));
 }
 
-test('each fix has its own version and later maintenance inherits it', t => {
+test('a packed push versions each commit and preserves history and file contents', t => {
   const { directory, git, runBump } = createTempRepo(t);
   const base = git('rev-parse', 'HEAD');
-  for (const message of ['fix: one', 'fix: two', 'docs: help', 'feat: three', 'fix: four', 'chore: cleanup']) {
+  const commits = [
+    ['chore: setup', '8.0.0'],
+    ['fix: one', '8.0.1'],
+    ['fix: two', '8.0.2'],
+    ['docs: help', '8.0.2'],
+    ['feat: three', '8.1.0'],
+    ['fix: four', '8.1.1'],
+    ['chore: cleanup', '8.1.1'],
+  ];
+  for (const [message] of commits) {
     writeFileSync(join(directory, 'changes.txt'), message);
     git('add', 'changes.txt');
     git('commit', '-m', message);
   }
-  const original = git('rev-list', '--reverse', `${base}..HEAD`).split('\n');
+  const metadata = () => git('log', '--reverse', '--format=%an <%ae> %aI %cn <%ce> %cI %B', `${base}..HEAD`);
+  const original = metadata();
   const result = runBump(base, 'HEAD', '--commit');
   assert.equal(result.status, 0, result.stderr);
   const amended = git('rev-list', '--reverse', `${base}..HEAD`).split('\n');
-  assert.equal(amended.length, original.length);
-  ['8.0.1', '8.0.2', '8.0.2', '8.1.0', '8.1.1', '8.1.1'].forEach((version, index) => {
+  assert.equal(amended.length, commits.length);
+  assert.equal(metadata(), original);
+  commits.forEach(([message, version], index) => {
     assertVersionAt(git, amended[index], version);
-    assert.equal(git('show', `${amended[index]}:changes.txt`), git('show', `${original[index]}:changes.txt`));
-    assert.equal(git('show', '-s', '--format=%B', amended[index]), git('show', '-s', '--format=%B', original[index]));
+    assert.equal(git('show', `${amended[index]}:changes.txt`), message);
   });
+  assert.equal(git('status', '--porcelain'), '');
   const tip = git('rev-parse', 'HEAD');
   const rerun = runBump('--commit');
   assert.equal(rerun.status, 0, rerun.stderr);

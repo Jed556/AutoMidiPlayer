@@ -1,15 +1,10 @@
 use amp_core::{
-    input::{
-        config_scan::{scan_games_checked, scan_layouts_checked},
-        simulator::KeyboardOutput,
-    },
+    input::simulator::KeyboardOutput,
     parse_key_stroke, GameConfig, InstrumentConfigJson, KeyPageMode, KeyPageState, KeyboardLayout,
     KeyboardLayoutJson, NoteKeyMapping, OutputKey, OverlapBehavior, ParsedMidi, PlaybackEngine,
     PlaybackStatus, PlayerEvent, TempoMap, TimedNoteEvent,
 };
 use std::{
-    fs,
-    path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
@@ -149,51 +144,9 @@ impl Harness {
     }
 }
 
-fn unique_temp_dir(prefix: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("{prefix}_{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-fn copy_dir(src: &Path, dst: &Path) {
-    fs::create_dir_all(dst).unwrap();
-    for entry in fs::read_dir(src).unwrap() {
-        let entry = entry.unwrap();
-        let target = dst.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
 #[test]
-fn bundled_bpsr_configs_scan_cleanly_and_resolve_all_lv1_to_lv4_mappings() {
-    let temp = unique_temp_dir("amp_bpsr_scan");
-    let defaults = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/resources/defaults");
-    copy_dir(
-        &defaults.join("KeyboardLayouts"),
-        &temp.join("KeyboardLayouts"),
-    );
-    copy_dir(
-        &defaults.join("Games/Blue Protocol Star Resonance"),
-        &temp.join("Games/Blue Protocol Star Resonance"),
-    );
-
-    let (layouts, layout_issues) = scan_layouts_checked(&temp.join("KeyboardLayouts"));
-    assert!(layout_issues.is_empty(), "layout issues: {layout_issues:?}");
-    let (games, game_issues) = scan_games_checked(&temp.join("Games"));
-    assert!(game_issues.is_empty(), "game issues: {game_issues:?}");
-    let bpsr = games.iter().find(|g| g.config.id == "BPSR").unwrap();
-    assert_eq!(bpsr.instruments.len(), 4);
-
-    let layout = layouts.get("bpsr_qwerty_piano").unwrap();
-    let lv4 = bpsr.instruments.iter().find(|i| i.id == "bpsr-piano-lv4").unwrap();
-    let mapping = NoteKeyMapping::new(KeyboardLayout::Chromatic36)
-        .with_key_pages(lv4, layout)
-        .with_pedal_bindings(layout);
+fn bpsr_level_four_maps_all_piano_keys_across_three_pages() {
+    let mapping = bpsr_mapping(false);
     assert_eq!(mapping.pitch_range(), (21, 108));
     assert_eq!(mapping.playable_notes().len(), 88);
     assert_eq!(mapping.note_page(21), Some(0)); // A0 on F1
@@ -208,8 +161,6 @@ fn bundled_bpsr_configs_scan_cleanly_and_resolve_all_lv1_to_lv4_mappings() {
         mapping.pedal_bindings(),
         &[Some(parse_key_stroke("space").unwrap()), None, None]
     );
-
-    let _ = fs::remove_dir_all(temp);
 }
 
 #[test]

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { compileModule } from 'svelte/compiler';
-import { changedConfigFields, configReviewHeading, configReviewItems, formatConfigJson, resolveConfigReplacements } from '../src/renderer/lib/utils/configUpdateReview.ts';
+import { changedConfigFields, configReviewHeading, configReviewItems, resolveConfigReplacements } from '../src/renderer/lib/utils/configUpdateReview.ts';
 import { prepareConfigurationStartup } from '../src/renderer/lib/backend/configurationStartup.ts';
 import { fadeConfigurationSurface } from '../src/renderer/lib/utils/configurationReviewFade.ts';
 
@@ -166,12 +166,10 @@ test('review selection defaults every conflict and duplicate to replace unless e
   assert.deepEqual([...partiallyKept], ['KeyboardLayouts/keys.json', 'duplicate/layout/keys']);
 });
 
-test('comparison names actual changed fields and retains invalid JSON for review', () => {
+test('comparison lists changed fields and ignores invalid JSON', () => {
   assert.deepEqual(changedConfigFields('{"keys":["a"],"custom":{"b":2,"a":1}}',
     '{"chordKeys":["q"],"custom":{"a":1,"b":2}}'), ['chordKeys', 'keys']);
-  assert.equal(formatConfigJson('{invalid'), '{invalid');
   assert.deepEqual(changedConfigFields('{invalid', '{}'), []);
-  assert.equal(formatConfigJson('{"keys":[]}'), '{\n  "keys": []\n}');
 });
 
 test('review heading shows matching name, falls back to shared id when name differs, and uses file name when both change', () => {

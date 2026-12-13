@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { parseMarkdown, parseInline, escapeHtml, sanitizeUrl, stripHtmlComments } from '../src/renderer/lib/utils/markdownParser.ts';
 import { renderNotes } from '../scripts/release-lib.mjs';
 
@@ -106,16 +105,7 @@ test('Lists (ordered, unordered, and task lists) are parsed into proper tags', (
   assert.match(html, /<li class="task-list-item"><input type="checkbox" disabled checked \/> Done item<\/li>/);
 });
 
-test('Parses actual repo RELEASE.md accurately 1:1', () => {
-  const releaseMd = readFileSync(new URL('../RELEASE.md', import.meta.url), 'utf8');
-  const html = parseMarkdown(releaseMd);
-  assert.match(html, /<h1>Release v8\.0\.0<\/h1>/);
-  assert.match(html, /<p>Release notes are generated from the rewrite&#39;s commit history during release preparation\.<\/p>/);
-  assert.match(html, /<strong>Full Changelog<\/strong>:/);
-  assert.match(html, /<a href="https:\/\/github\.com\/Jed556\/AutoMidiPlayer\/commits\/v8\.0\.0"/);
-});
-
-test('Parses git-cliff / renderNotes output 1:1', () => {
+test('renders generated release notes with links, tables and callouts', () => {
   const generatedNotes = renderNotes({
     commits: [
       { id: 'abcdef123456', group: "What's New?", message: 'New instrument', scope: 'games', breaking: true, remote: { pr_number: 42 } },
@@ -129,7 +119,6 @@ test('Parses git-cliff / renderNotes output 1:1', () => {
 
   const html = parseMarkdown(generatedNotes);
 
-  // Verified 1:1 preservation of elements:
   assert.doesNotMatch(html, /<!--/);
   assert.doesNotMatch(html, /<h1>/);
   assert.match(html, /<h3>✨ What&#39;s New<\/h3>/);
