@@ -4,6 +4,7 @@
   import { playbackStore } from '../state/playbackStore.svelte';
   import { scheduledPlaybackStore } from '../state/scheduledPlaybackStore.svelte';
   import { gameStore } from '../state/gameStore.svelte';
+  import { themeStore } from '../state/themeStore.svelte';
   import { uiStore } from '../state/uiStore.svelte';
   import { animationStore } from '../state/animationStore.svelte';
   import { api } from '../backend/index.js';
@@ -27,7 +28,7 @@
   import { chordPadPitches, chordPadVoicing, InstrumentInput, keyboardPitches, mouseBindingI18nKey, resolveGuitarKeyAction, resolveKeyPageAction } from '../utils/instrumentInput';
   import { PressHighlights } from '../utils/pressHighlights';
   import type { ArrangementState } from '../../../shared/types/ipc';
-  import { createPianoRows, createPianoSlots, hasInGameInstrumentLayout, pianoRange, type PianoSlot } from '../utils/instrumentKeyboard';
+  import { createPianoRows, createPianoSlots, hasInGameInstrumentLayout, pianoPalette, pianoPresses, pianoRange, type PianoSlot } from '../utils/instrumentKeyboard';
   import { guitarNotes, instrumentChordMode, instrumentKeyRows, instrumentLayoutStyle, instrumentNotes as getInstrumentNotes, instrumentPageKeyRows } from '../../../shared/utils/instrumentLayout';
   import InstrumentLayout from '../components/Instrument/InstrumentLayout.svelte';
   import GuitarLayout from '../components/Instrument/GuitarLayout.svelte';
@@ -568,8 +569,6 @@
   // ==========================================
   // Layout Definitions & Active Note Glow
   // ==========================================
-  let activePitches = $derived(new Set([...playbackStore.activeNotes.map(n => n.pitch), ...inputPitches, ...midiInputStore.state.pitches]));
-
   const selectedGameLayout = $derived(
     gameStore.activeGame?.layouts?.find(layout => layout.id === selectedLayoutId) ?? null
   );
@@ -630,10 +629,18 @@
   })));
 
   let manuallyActivePitches = $state(new Set<number>());
-  const litPitches = $derived(new Set([...activePitches, ...manuallyActivePitches]));
+  const litPitches = $derived(pianoPresses(playbackStore.activeNotes, [
+    ...inputPitches, ...midiInputStore.state.pitches, ...manuallyActivePitches,
+  ]));
   const previewTimers = new Map<number, ReturnType<typeof setTimeout>>();
-  let highlightedPitches = $state<ReadonlySet<number>>(new Set());
-  const pitchesToShow = new PressHighlights<number>(pitch => pitch, values => { highlightedPitches = new Set(values); });
+  const keyStyle = $derived(pianoPalette(playbackStore.activeSong?.tracks ?? [], themeStore.accentColor));
+  let highlightedKeys = $state.raw(new Map<number, number | null>());
+  const highlightedPitches = $derived(new Set(highlightedKeys.keys()));
+  // A new owner must take over even if the previous press is still visible.
+  const pitchesToShow = new PressHighlights<[number, number | null]>(
+    ([pitch, track]) => `${pitch}/${track}`,
+    values => { highlightedKeys = new Map(values); },
+  );
   const actionsToShow = new PressHighlights<ArrangementState>(
     action => `${action.mode}/${action.page}/${action.slot}/${action.strings}`,
     values => { highlightedActions = values; },
@@ -852,11 +859,13 @@
       <div class="piano-key-slot" class:sharp-only={!slot.white}>
         {#if slot.white}
         {@const white = slot.white}
-        {@const isWhiteLit = highlightedPitches.has(white.pitch)}
+        {@const whiteStyle = keyStyle(highlightedKeys.get(white.pitch))}
         <button
           type="button"
           class="piano-key-white"
-          class:active={isWhiteLit}
+          class:active={!!whiteStyle}
+          style:--key-color={whiteStyle?.color}
+          style:--key-text={whiteStyle?.text}
           class:other-page={activePagePitches !== null && !activePagePitches.has(white.pitch)}
           onclick={() => triggerKey(white.pitch)}
           title={white.name}
@@ -867,11 +876,13 @@
         {/if}
 
         {#if slot.sharp}
-          {@const isBlackLit = highlightedPitches.has(slot.sharp.pitch)}
+          {@const blackStyle = keyStyle(highlightedKeys.get(slot.sharp.pitch))}
           <button
             type="button"
             class="piano-key-black"
-            class:active={isBlackLit}
+            class:active={!!blackStyle}
+            style:--key-color={blackStyle?.color}
+            style:--key-text={blackStyle?.text}
             class:other-page={activePagePitches !== null && !activePagePitches.has(slot.sharp.pitch)}
             onclick={(e) => { e.stopPropagation(); triggerKey(slot.sharp!.pitch); }}
             title={slot.sharp.name}
@@ -1791,18 +1802,6 @@
     opacity: 0.68;
   }
 
-  .piano-key-white.active {
-    background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%) !important;
-    border-color: rgba(255, 255, 255, 0.5) !important;
-    box-shadow: 0 0 16px rgba(56, 189, 248, 0.85), inset 0 -3px 0 rgba(255, 255, 255, 0.7) !important;
-    transform: translateY(2px);
-  }
-
-  .piano-key-white.active .piano-key-label {
-    color: #ffffff !important;
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
-  }
-
   .piano-key-label {
     font-size: clamp(7px, calc(60cqw / var(--white-key-count)), 9.5px);
     font-weight: 600;
@@ -1859,18 +1858,24 @@
     color: #dcdee4;
   }
 
-  .piano-key-white.active .piano-key-binding,
-  .piano-key-black.active .piano-key-binding { color: white; }
-
   .piano-key-black:hover {
     background: linear-gradient(180deg, #3f424e 0%, #22242a 100%);
   }
 
+  .piano-key-white.active,
   .piano-key-black.active {
-    background: linear-gradient(180deg, #a855f7 0%, #6b21a8 100%) !important;
-    border-color: rgba(255, 255, 255, 0.6) !important;
-    box-shadow: 0 0 18px rgba(168, 85, 247, 0.95), inset 0 -2px 0 rgba(255, 255, 255, 0.6) !important;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), transparent 65%) var(--key-color);
+    border-color: rgba(255, 255, 255, 0.5);
+    box-shadow: 0 0 16px color-mix(in srgb, var(--key-color) 85%, transparent),
+      inset 0 -3px 0 rgba(255, 255, 255, 0.7);
+    transition-property: transform, box-shadow;
     transform: translateY(2px);
+  }
+
+  .piano-key-black.active {
+    border-color: rgba(255, 255, 255, 0.6);
+    box-shadow: 0 0 18px color-mix(in srgb, var(--key-color) 95%, transparent),
+      inset 0 -2px 0 rgba(255, 255, 255, 0.6);
   }
 
   .piano-black-label {
@@ -1882,9 +1887,11 @@
     transform: scale(0.9);
   }
 
-  .piano-key-black.active .piano-black-label {
-    color: #ffffff;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  .piano-key-white.active .piano-key-label,
+  .piano-key-black.active .piano-black-label,
+  .piano-key-white.active .piano-key-binding,
+  .piano-key-black.active .piano-key-binding {
+    color: var(--key-text);
   }
 
   /* ==========================================

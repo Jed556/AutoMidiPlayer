@@ -115,7 +115,7 @@
                 {@const totalTracks = playbackStore.activeSong.tracks?.length || 1}
                 {#each (playbackStore.activeSong.tracks || []) as track, idx (track.id ?? track.index ?? idx)}
                   {@const trackIndex = (track.index ?? (track.id ? track.id - 1 : idx)) as number}
-                  {@const trackColor = track.color || getTrackColor(trackIndex, totalTracks)}
+                  {@const trackColor = track.color || getTrackColor(trackIndex, totalTracks, 'var(--accent)')}
                   {@const isMuted = (track.muted ?? track.isMuted ?? false) || playbackStore.getTrackVolume(trackIndex) === 0}
                   {@const isPlaying = activeTrackIds.has(trackIndex) && !isMuted}
                   <div

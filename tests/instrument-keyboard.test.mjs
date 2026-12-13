@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createPianoRows, createPianoSlots, hasInGameInstrumentLayout, pianoRange } from '../src/renderer/lib/utils/instrumentKeyboard.ts';
+import { createPianoRows, createPianoSlots, hasInGameInstrumentLayout, pianoPalette, pianoPresses, pianoRange } from '../src/renderer/lib/utils/instrumentKeyboard.ts';
+import { TRACK_COLORS } from '../src/renderer/lib/utils/musicConstants.ts';
 import { instrumentChordMode, instrumentNotes, instrumentKeyRows, instrumentKeyPairs, instrumentLayoutStyle, instrumentPageKeyRows, normalizeKeyboardLayout } from '../src/shared/utils/instrumentLayout.ts';
 
 const instrument = path => {
@@ -10,6 +11,34 @@ const instrument = path => {
 };
 const displayedPitches = slots => slots.flatMap(slot => [slot.white?.pitch, slot.sharp?.pitch])
   .filter(pitch => pitch !== undefined).sort((a, b) => a - b);
+
+test('white and black keys use the playing track index, including sparse tracks and explicit colors', () => {
+  const style = pianoPalette([{ index: 0, color: '#231045' }, { index: 7 }], '#F97316');
+  const presses = pianoPresses([{ pitch: 60, trackId: 0 }, { pitch: 61, trackId: 0 }, { pitch: 63, trackId: 7 }], [60, 65]);
+  assert.deepEqual(style(presses.get(60)), { color: '#231045', text: '#ffffff' });
+  assert.deepEqual(style(presses.get(61)), style(presses.get(60)));
+  assert.equal(style(presses.get(63)).color, TRACK_COLORS[7]);
+  assert.deepEqual(style(presses.get(65)), { color: '#F97316', text: '#000000' });
+  assert.equal(style(presses.get(67)), undefined);
+});
+
+test('single tracks and live input follow the accent without replacing assigned colors', () => {
+  for (const accent of ['#0078D4', '#F97316']) {
+    const style = pianoPalette([{ index: 4 }], accent);
+    assert.equal(style(4).color, accent);
+    assert.equal(style(null).color, accent);
+    assert.equal(style(99).color, accent);
+    assert.equal(pianoPalette([{ index: 4, color: '#1DB954' }], accent)(4).color, '#1DB954');
+  }
+});
+
+test('overlapping notes have a stable color owner regardless of backend snapshot order', () => {
+  const first = { pitch: 60, trackId: 0 };
+  const second = { pitch: 60, trackId: 2 };
+  assert.equal(pianoPresses([first, second], []).get(60), 2);
+  assert.equal(pianoPresses([second, first], []).get(60), 2);
+  assert.equal(pianoPresses([first], []).get(60), 0);
+});
 
 test('88- and 61-key pianos retain every key and use their real range', () => {
   for (const [count, range, whiteCount] of [[88, 'A0 – C8', 52], [61, 'C2 – C7', 36]]) {

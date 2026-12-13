@@ -8,7 +8,7 @@ import type { MediaControlAction } from '../../../shared/types/mediaControls.js'
 import type { GameInfo } from '../../../shared/types/games.js';
 import type { ArrangementState, SongSettingsContext } from '../../../shared/types/ipc.js';
 import { api, isTauri, loadedMidiToMidiFile, type RawLoadedMidiFile } from '../backend/index.js';
-import { getKeyNoteName, getMarkerNoteDisplay, formatSignedOffset, getTrackColor } from '../utils/musicConstants.js';
+import { getKeyNoteName, getMarkerNoteDisplay, formatSignedOffset } from '../utils/musicConstants.js';
 import { sortLibrarySongs } from '../utils/libraryOrdering.js';
 import { notificationCenter } from '../ui/notificationCenter.svelte';
 import { PlaybackPositionGate } from '../utils/playbackPosition.js';
@@ -729,16 +729,6 @@ class PlaybackStore {
     this.activeNotes = [];
     this.trackVolumes = {};
 
-    if (this.activeSong?.tracks) {
-      const total = this.activeSong.tracks.length;
-      for (let i = 0; i < total; i++) {
-        const t = this.activeSong.tracks[i];
-        if (!t.color) {
-          t.color = getTrackColor(t.index ?? i, total);
-        }
-      }
-    }
-
     if (song.baseKeyOffset !== undefined) {
       this.baseKeyOffset = song.baseKeyOffset;
     } else if (song.baseKey !== undefined) {
@@ -778,9 +768,10 @@ class PlaybackStore {
     const song = this.activeSong;
     if (!song) return;
     const previousTracks = new Map(song.tracks.map(track => [track.index, track]));
-    song.tracks = parsed.tracks.map((track, index) => ({
+    song.tracks = parsed.tracks.map(track => ({
       ...track,
-      color: previousTracks.get(track.index)?.color || track.color || getTrackColor(track.index ?? index, parsed.tracks.length),
+      // Leave defaults to the views so an unassigned track follows the current accent.
+      color: previousTracks.get(track.index)?.color || track.color,
       isMuted: previousTracks.get(track.index)?.isMuted ?? track.isMuted,
       muted: previousTracks.get(track.index)?.muted ?? track.muted,
     }));

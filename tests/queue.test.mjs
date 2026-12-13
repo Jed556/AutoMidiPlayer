@@ -626,6 +626,20 @@ const parsedMidi = (song, pitch = 60) => ({
   tracks: [{ index: 2, name: 'Piano', noteCount: 1, isMuted: false, muted: false }],
 });
 
+test('loading and refreshing notes preserve explicit track colors and leave accent defaults unset', async () => {
+  const { player, songs } = await createPlayer({
+    native: true, readMidi: async () => parsedMidi(songs[1]),
+  });
+  player.loadSong(parsedMidi(songs[0]));
+  assert.equal(player.activeSong.tracks[0].color, undefined);
+  player.loadSong(songs[1]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(player.activeSong.tracks[0].color, undefined);
+  player.activeSong.tracks[0].color = '#FF006E';
+  player.loadSong(songs[1]);
+  assert.equal(player.activeSong.tracks[0].color, '#FF006E');
+});
+
 test('selecting library metadata loads Studio notes while stopped and preserves scoped settings', async () => {
   let complete;
   const { player, songs, playbackCalls } = await createPlayer({

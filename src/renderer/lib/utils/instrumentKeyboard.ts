@@ -1,4 +1,7 @@
 import type { InstrumentConfig } from '../../../shared/types/games.js';
+import type { MidiTrack } from '../../../shared/types/midi.js';
+import { getTrackColor } from './musicConstants.ts';
+import { getNoteTextColor } from './noteAppearance.ts';
 
 export interface PianoKey {
   pitch: number;
@@ -9,6 +12,31 @@ export interface PianoKey {
 export interface PianoSlot {
   white?: PianoKey;
   sharp?: PianoKey;
+}
+
+export function pianoPresses(
+  notes: readonly { pitch: number; trackId: number }[],
+  livePitches: Iterable<number>,
+) {
+  const presses = new Map<number, number | null>();
+  for (const pitch of livePitches) presses.set(pitch, null);
+  // Native snapshots are unordered. Keep overlapping notes in track order like Studio.
+  for (const { pitch, trackId } of notes) {
+    if (trackId > (presses.get(pitch) ?? -1)) presses.set(pitch, trackId);
+  }
+  return presses;
+}
+
+export function pianoPalette(tracks: readonly Pick<MidiTrack, 'index' | 'color'>[], accent: string) {
+  const style = (color: string) => ({ color, text: getNoteTextColor(color) });
+  const live = style(accent);
+  const byIndex = new Map(tracks.map(track => [
+    track.index, style(track.color || getTrackColor(track.index, tracks.length, accent)),
+  ]));
+  return (trackIndex: number | null | undefined) => {
+    if (trackIndex === undefined) return undefined;
+    return trackIndex === null ? live : byIndex.get(trackIndex) ?? live;
+  };
 }
 
 const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
