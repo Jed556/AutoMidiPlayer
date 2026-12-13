@@ -7,6 +7,7 @@
   import ExpandableSearchBox from '../Common/ExpandableSearchBox.svelte';
   import CustomScrollViewer from '../Common/CustomScrollViewer.svelte';
   import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
+  import { createSearch } from '../../utils/search';
 
   let searchQuery = $state('');
   let failedImages = $state<Record<string, boolean>>({});
@@ -51,10 +52,10 @@
     }
   }
 
+  const search = $derived(createSearch(searchQuery));
   let filteredGames = $derived(
     gameStore.games.filter(g =>
-      (g.displayName || g.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (g.shortName || '').toLowerCase().includes(searchQuery.toLowerCase())
+      search.matches(g.displayName || g.name) || search.matches(g.shortName)
     )
   );
 

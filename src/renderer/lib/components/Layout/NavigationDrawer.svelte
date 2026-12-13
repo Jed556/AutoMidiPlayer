@@ -7,6 +7,7 @@
   import { gameStore } from '../../state/gameStore.svelte';
   import { ALL_SONGS_PLAYLIST_ID, libraryStore, type PlaylistInfo } from '../../state/libraryStore.svelte';
   import { sortLibrarySongs } from '../../utils/libraryOrdering';
+  import { createSearch } from '../../utils/search';
   import { confirmAndDeletePlaylist } from '../../utils/playlistActions';
   import { computeContextMenuPosition } from '../../utils/contextMenu';
   import { popupScaleIn, popupScaleOut } from '../../utils/transitions';
@@ -138,12 +139,9 @@
 
   let isSettingsActive = $derived((uiStore.activeTab || '').toLowerCase() === 'settings');
 
+  const search = $derived(createSearch(searchQuery));
   let filteredPlaylists = $derived(
-    libraryStore.playlists.filter(pl => {
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase();
-      return pl.title.toLowerCase().includes(q) || pl.subtitle.toLowerCase().includes(q);
-    })
+    libraryStore.playlists.filter(pl => search.matches(pl.title) || search.matches(pl.subtitle))
   );
 
 </script>

@@ -9,6 +9,7 @@
   import { confirmAndDeletePlaylist, importMidiFilesWithFeedback } from '../utils/playlistActions';
   import { isTauri } from '../backend';
   import { filterMidiFilePaths } from '../utils/midiImport';
+  import { createSearch } from '../utils/search';
   import { t } from '../i18n';
   import type { MidiFile } from '$shared/types/midi';
   import { replaceVisibleSongOrder, sortLibrarySongs } from '../utils/libraryOrdering';
@@ -79,18 +80,17 @@
 
   let scrollContainerEl = $state<HTMLDivElement>();
 
+  const search = $derived(createSearch(searchQuery));
   let filteredSongs = $derived(
-    sortLibrarySongs(playlistSongs
-      .filter(song =>
-        (song.title || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (song.artist || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-        ((song as any).album && (song as any).album.toLowerCase().includes(searchQuery.toLowerCase()))
-      ), uiStore.songsSortMode, uiStore.songsSortDirection,
+    sortLibrarySongs(
+      search.active ? playlistSongs.filter(search.matchesSong) : playlistSongs,
+      uiStore.songsSortMode, uiStore.songsSortDirection,
       currentPlaylist?.id === 'songs' || currentPlaylist?.id === 'all-songs'
-        ? uiStore.librarySongOrder : [])
+        ? uiStore.librarySongOrder : []
+    )
   );
 
-  const canReorderSongs = $derived(uiStore.songsSortMode === 'custom' && !searchQuery.trim());
+  const canReorderSongs = $derived(uiStore.songsSortMode === 'custom' && !search.active);
 
   async function handleReorder(songs: MidiFile[]) {
     if (!canReorderSongs) return;

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { persistScroll } from '../actions/persistScroll';
   import { searchOverflow } from '../actions/searchOverflow';
+  import { createSearch } from '../utils/search';
   import { onDestroy, tick, type Component } from 'svelte';
   import { uiStore } from '../state/uiStore.svelte';
   import { animationStore } from '../state/animationStore.svelte';
@@ -176,10 +177,8 @@
     }
 
     // 2. Search Query Filter
-    const q = searchQuery.trim().toLowerCase();
-    if (q) {
-      list = list.filter(k => k.toLowerCase().includes(q));
-    }
+    const search = createSearch(searchQuery);
+    if (search.active) list = list.filter(search.matches);
 
     return list;
   });

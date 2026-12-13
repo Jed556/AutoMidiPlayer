@@ -2,6 +2,7 @@
   import { playbackStore } from '../state/playbackStore.svelte';
   import { uiStore } from '../state/uiStore.svelte';
   import { notificationCenter } from '../ui/notificationCenter.svelte';
+  import { createSearch } from '../utils/search';
   import { t } from '../i18n';
   import type { MidiFile } from '$shared/types/midi';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
@@ -13,22 +14,16 @@
   let selectedSongId = $state<string | null>(null);
   let selectedSongIds = $state<string[]>([]);
   let selectedAutoplayUids = $state<string[]>([]);
-  let isFiltered = $derived(filterText.trim().length > 0);
+  const search = $derived(createSearch(filterText));
 
   let filteredQueue = $derived(
-    playbackStore.queue.filter(song =>
-      (song.title || '').toLowerCase().includes(filterText.toLowerCase()) ||
-      (song.artist || '').toLowerCase().includes(filterText.toLowerCase()) ||
-      ((song as any).album && (song as any).album.toLowerCase().includes(filterText.toLowerCase()))
-    )
+    search.active ? playbackStore.queue.filter(search.matchesSong) : playbackStore.queue
   );
 
   let filteredAutoplay = $derived(
-    playbackStore.autoplayQueue.filter(item =>
-      (item.song.title || '').toLowerCase().includes(filterText.toLowerCase()) ||
-      (item.song.artist || '').toLowerCase().includes(filterText.toLowerCase()) ||
-      ((item.song as any).album && (item.song as any).album.toLowerCase().includes(filterText.toLowerCase()))
-    )
+    search.active
+      ? playbackStore.autoplayQueue.filter(item => search.matchesSong(item.song))
+      : playbackStore.autoplayQueue
   );
 
   let autoplayDividerLabel = $derived(
@@ -172,7 +167,7 @@
     activeSection={playbackStore.activeTrackSource}
     activeAutoplayUid={playbackStore.activeAutoplayUid}
     isQueue={true}
-    canReorder={!isFiltered}
+    canReorder={!search.active}
     bind:selectedId={selectedSongId}
     bind:selectedIds={selectedSongIds}
     bind:selectedAutoplayUids
@@ -184,12 +179,12 @@
     onviewinstudio={handleViewInStudio}
     onedit={handleEdit}
     onreorder={(newOrder) => {
-      if (isFiltered) return;
+      if (search.active) return;
       playbackStore.reorderQueue(newOrder);
     }}
   >
     {#snippet emptyContent()}
-      {@const filteredOut = isFiltered && (playbackStore.queue.length > 0 || playbackStore.autoplayQueue.length > 0)}
+      {@const filteredOut = search.active && (playbackStore.queue.length > 0 || playbackStore.autoplayQueue.length > 0)}
       <ViewEmptyState icon="MusicNote2" title={t(filteredOut ? 'discover.noResults' : 'queue.emptyTitle')}
         description={t(filteredOut ? 'queue.filterHint' : 'queue.emptyHint')} />
     {/snippet}

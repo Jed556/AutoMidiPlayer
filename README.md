@@ -107,7 +107,8 @@ Live input works with Listen Mode or game output, including note velocity and su
 
 ### Your Library, Playlists, and Queue
 
-* Import MIDI and Guitar Pro files (or drag and drop them in), scan a library folder, search your library, and sort by title, artist, duration, or date added.
+* Import MIDI and Guitar Pro files (or drag and drop them in), scan a library folder, and sort by title, artist, duration, or date added.
+* Search your library, playlists, and queue using spaces, hyphens, or underscores interchangeably. Searching for `Moon Light` also finds `Moon-Light` and `Moon_Light`.
 * Organize favorites into **Playlists** and **Liked Songs**, or switch to custom order to drag songs into the order you want. AMP remembers your ordering and scroll positions.
 * Add songs to the queue, reorder what's coming next, and use shuffle or repeat for longer listening sessions.
 * Schedule a play or pause action from the Instrument page. The timer keeps running while you change pages; keep AMP open for it to fire.
