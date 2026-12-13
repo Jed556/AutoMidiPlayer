@@ -5,6 +5,7 @@
   import { manualViewportPosition } from '../../utils/scrollPositions';
   import { uiStore } from '../../state/uiStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
+  import { settingsStore } from '../../state/settingsStore.svelte';
   import { themeStore } from '../../state/themeStore.svelte';
   import { animationStore } from '../../state/animationStore.svelte';
   import { api } from '../../backend/index';
@@ -58,9 +59,9 @@
   let canvas: HTMLCanvasElement;
   let overlayCanvas: HTMLCanvasElement;
   let overlayCtx: CanvasRenderingContext2D | null = null;
-  let effectsCanvas: HTMLCanvasElement;
   let strikeEffects: PianoStrikeEffects | null = null;
   let reducedMotion = $state(false);
+  const effectsEnabled = $derived(!settingsStore.settings.reducePianoRollEffects && !animationStore.isOff && !reducedMotion);
   let motionQuery: MediaQueryList | null = null;
   const handleMotionChange = () => { reducedMotion = motionQuery?.matches ?? false; };
   let ctx: CanvasRenderingContext2D | null = null;
@@ -140,7 +141,7 @@
     uiStore.activeTab;
     zoomX; zoomY; scrollX; scrollY; isLockedToPlayhead;
     renderTracks; themeStore.themeProgress; themeStore.accentColor;
-    highlightedTrackIndex; animationStore.durationMs; reducedMotion; hoveredTarget;
+    highlightedTrackIndex; animationStore.durationMs; reducedMotion; effectsEnabled; hoveredTarget;
     playbackStore.currentTimeSeconds; playbackStore.isPlaying;
     playbackStore.isScrubbing; playbackStore.activeNotes;
     playbackStore.selectedMarkerId;
@@ -425,6 +426,12 @@
     sizeDirty = true;
   }
 
+  function mountStrikeEffects(node: HTMLCanvasElement) {
+    strikeEffects = new PianoStrikeEffects(node);
+    sizeDirty = true;
+    return { destroy() { strikeEffects = null; } };
+  }
+
   function applyCanvasSize() {
     // A bitmap resize clears its pixels. Commit it immediately before drawing,
     // never in ResizeObserver, which can run between animation frames and paint.
@@ -462,8 +469,10 @@
     if (renderTime >= start && renderTime < start + noteDuration(note)) {
       context.save();
       context.strokeStyle = track.color;
-      context.shadowColor = track.color;
-      context.shadowBlur = playbackStore.isPlaying && !animationStore.isOff && !reducedMotion ? 14 : 0;
+      if (effectsEnabled && playbackStore.isPlaying) {
+        context.shadowColor = track.color;
+        context.shadowBlur = 14;
+      }
       context.lineWidth = 1;
       context.stroke();
       context.restore();
@@ -626,7 +635,7 @@
 
     // 4. Draw Notes from all enabled tracks & determine active key colors
     const activePitchColors = new Map<number, string>();
-    const strikes = new Map<number, PianoStrike>();
+    const strikes = effectsEnabled ? new Map<number, PianoStrike>() : null;
     const strikeX = isLockedToPlayhead ? KEY_WIDTH : KEY_WIDTH + renderTime * zoomX - scrollX;
 
     ctx.save();
@@ -654,6 +663,7 @@
         const pitch = note.pitch ?? note.noteNumber;
         if (renderTime >= noteStart(note) + noteDuration(note)) continue;
         activePitchColors.set(pitch, track.color);
+        if (!strikes) continue;
         const y = (MAX_PITCH - pitch + 0.5) * zoomY - scrollY;
         if (y >= 0 && y <= height && strikeX >= KEY_WIDTH && strikeX <= width) {
           strikes.set(pitch, { id: `${track.index}:${note.id}`, x: strikeX, y, height: Math.max(2, zoomY - 2), color: track.color });
@@ -773,13 +783,10 @@
     ctx.lineTo(KEY_WIDTH + 0.5, height);
     ctx.stroke();
 
-    strikeEffects?.update(
-      [...strikes.values()],
-      renderTime,
-      playbackStore.isPlaying && !playbackStore.isScrubbing && !animationStore.isOff && !reducedMotion,
-      tp > 0.5,
-    );
-    strikeEffects?.draw(performance.now());
+    if (strikes) {
+      strikeEffects?.update([...strikes.values()], renderTime, playbackStore.isPlaying && !playbackStore.isScrubbing, tp > 0.5);
+      strikeEffects?.draw(performance.now());
+    }
 
     drawOverlay();
   }
@@ -1326,7 +1333,6 @@
   onMount(() => {
     ctx = canvas.getContext('2d');
     overlayCtx = overlayCanvas.getContext('2d');
-    strikeEffects = new PianoStrikeEffects(effectsCanvas);
     motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     handleMotionChange();
     motionQuery.addEventListener('change', handleMotionChange);
@@ -1358,7 +1364,6 @@
 
   onDestroy(() => {
     cancelZoomAnimations();
-    strikeEffects?.clear();
     motionQuery?.removeEventListener('change', handleMotionChange);
     hideMarkerPopupImmediate();
     if (animFrameId) cancelAnimationFrame(animFrameId);
@@ -1404,7 +1409,9 @@
 >
   <canvas bind:this={canvas} class="roll-canvas"></canvas>
   <canvas bind:this={overlayCanvas} class="overlay-canvas" aria-hidden="true"></canvas>
-  <canvas bind:this={effectsCanvas} class="strike-canvas" aria-hidden="true"></canvas>
+  {#if effectsEnabled}
+    <canvas use:mountStrikeEffects class="strike-canvas" aria-hidden="true"></canvas>
+  {/if}
 
   {#if hoveredNote}
     <div

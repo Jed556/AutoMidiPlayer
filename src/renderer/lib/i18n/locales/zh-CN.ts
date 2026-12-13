@@ -1065,7 +1065,7 @@ export const zhCN: TranslationSchema = {
     // Style Section
     general: '常规与外观',
     style: '外观与个性化',
-    styleSubtext: '个性化定制应用程序主题、强调色、动画过渡以及平滑滚动。',
+    styleSubtext: '自定义主题、语言、强调色、动画和钢琴卷帘特效。',
     theme: '主题模式',
     themeDark: '深色',
     themeLight: '浅色',
@@ -1081,6 +1081,8 @@ export const zhCN: TranslationSchema = {
     animSlow: '0.50秒 (慢速)',
     animCustom: '自定义时长...',
     animSeconds: '秒',
+    reducePianoRollEffects: '减少钢琴卷帘特效',
+    reducePianoRollEffectsDesc: '关闭工作室钢琴卷帘中的粒子和音符发光效果。',
     smoothScrolling: '平滑滚动 (Smooth Scrolling)',
     smoothScrollingEnable: '启用平滑滚轮滚动',
     smoothScrollingTooltip: '平滑歌曲列表与配置页面的滚轮滚动过程。关闭后恢复为系统原生逐行滚动。',

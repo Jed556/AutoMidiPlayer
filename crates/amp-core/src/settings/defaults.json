@@ -41,6 +41,7 @@
   },
   "theme": "Dark",
   "accentColor": "#1DB954",
+  "reducePianoRollEffects": false,
   "smoothScrolling": true,
   "minimizeToTray": false,
   "closeToTray": false,

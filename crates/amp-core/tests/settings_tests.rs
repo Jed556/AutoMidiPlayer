@@ -95,6 +95,7 @@ fn settings_merge_persist_and_reset() {
         assert_eq!(db.get().unwrap(), SettingsStore::defaults());
         db.update(&json!({
             "theme": "Dark",
+            "reducePianoRollEffects": true,
             "minimizeToTray": false,
             "closeToTray": true,
             "overlapBehavior": "retrigger",
@@ -113,6 +114,7 @@ fn settings_merge_persist_and_reset() {
         let db = SettingsStore::open(path.clone(), &library, &[], &HashMap::new()).unwrap();
         let mut expected = SettingsStore::defaults();
         expected["theme"] = json!("Dark");
+        expected["reducePianoRollEffects"] = json!(true);
         expected["minimizeToTray"] = json!(false);
         expected["closeToTray"] = json!(true);
         expected["overlapBehavior"] = json!("retrigger");

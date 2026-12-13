@@ -978,6 +978,14 @@
               </div>
             </div>
 
+            <div class="switch-row grid-col-full">
+              <ToggleSwitch
+                label={t('settings.reducePianoRollEffects')}
+                description={t('settings.reducePianoRollEffectsDesc')}
+                checked={settingsStore.settings.reducePianoRollEffects}
+                onchange={(value) => settingsStore.update('reducePianoRollEffects', value)}
+              />
+            </div>
           </div>
         </div>
       </section>

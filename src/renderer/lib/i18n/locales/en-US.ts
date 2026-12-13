@@ -1063,7 +1063,7 @@ export const enUS = {
     // Style Section
     general: 'General & Appearance',
     style: 'Style & Appearance',
-    styleSubtext: 'Personalize themes, accent colors, animations, and scrolling.',
+    styleSubtext: 'Customize the theme, language, accent color, animations, and piano roll effects.',
     theme: 'Theme Mode',
     themeDark: 'Dark',
     themeLight: 'Light',
@@ -1079,6 +1079,8 @@ export const enUS = {
     animSlow: '0.50s (Slow)',
     animCustom: 'Custom Seconds...',
     animSeconds: 'Seconds',
+    reducePianoRollEffects: 'Reduce Piano Roll Effects',
+    reducePianoRollEffectsDesc: 'Turn off particles and note glow in the Studio piano roll.',
     smoothScrolling: 'Smooth Scrolling',
     smoothScrollingEnable: 'Enable',
     smoothScrollingTooltip: 'Smooths wheel scrolling in lists and panes. Turn off for default native scrolling.',

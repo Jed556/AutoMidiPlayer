@@ -99,7 +99,7 @@ Live input works with Listen Mode or game output, including note velocity and su
 ### Tracks, Studio, and Piano Sheet
 
 * **Tracks** - Play several MIDI tracks together, mute parts you don't need, or solo a part to hear it clearly.
-* **Studio** - Follow a live piano roll with note highlighting, a keyboard guide, timeline scrubbing, zoom, and playhead tracking. Adjust tracks and song settings from the side panel.
+* **Studio** - Follow a live piano roll with note highlighting, a keyboard guide, timeline scrubbing, zoom, and playhead tracking. Adjust tracks and song settings from the side panel. To hide particles and note glow, turn on **Settings → Style & Appearance → Reduce Piano Roll Effects**.
 * **Key change markers** - Add mid-song key offsets in Studio or detect key changes from the MIDI, then edit or disable the markers as needed.
 * **Piano Sheet** - Turn the selected song into keyboard notation using your current layout. Adjust the delimiter, grouping, and spacing, and check the legend when a symbol is unfamiliar.
 

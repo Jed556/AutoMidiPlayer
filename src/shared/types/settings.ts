@@ -98,6 +98,7 @@ export interface AppSettings {
   ui?: UiPreferences;
   theme: ThemeMode;
   accentColor: string; // hex
+  reducePianoRollEffects: boolean;
   smoothScrolling: boolean;
   minimizeToTray: boolean;
   closeToTray: boolean;

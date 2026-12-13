@@ -84,6 +84,21 @@ async function harness(initial = {}) {
   return { store, api, folderCalls, errors, telemetryCalls, themeCalls, saved: () => saved, setLayouts: counts => { keyboardLayouts = layouts(...counts); } };
 }
 
+test('reduced piano roll effects are opt-in, persist independently of animation speed, and reset', async () => {
+  const h = await harness({ ui: { animationTiming: 0.3 } });
+  await h.store.init();
+  assert.equal(h.store.settings.reducePianoRollEffects, false);
+  h.store.update('reducePianoRollEffects', true);
+  await settle();
+  const reloaded = await harness(h.saved());
+  await reloaded.store.init();
+  assert.equal(reloaded.store.settings.reducePianoRollEffects, true);
+  assert.equal(reloaded.store.settings.ui.animationTiming, 0.3);
+  reloaded.store.resetAllDefaults();
+  await settle();
+  assert.equal(reloaded.saved().reducePianoRollEffects, false);
+});
+
 test('tray preferences default, persist, reload and reset independently', async () => {
   const h = await harness();
   await h.store.init();
