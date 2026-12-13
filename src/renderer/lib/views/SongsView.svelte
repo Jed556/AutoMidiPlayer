@@ -19,6 +19,7 @@
   import SongListTable from '../components/Common/SongListTable.svelte';
   import CustomScrollViewer from '../components/Common/CustomScrollViewer.svelte';
   import GradientSweep from '../components/Common/GradientSweep.svelte';
+  import OverflowText from '../components/Common/OverflowText.svelte';
 
   let isInitialMount = $state(true);
 
@@ -62,6 +63,7 @@
     libraryStore.playlists.find(p => p.id === libraryStore.selectedPlaylistId) || libraryStore.playlists[0]
   );
 
+  const playlistTitle = $derived(currentPlaylist?.title || t('nav.songs'));
   let isCustomPlaylist = $derived(Boolean(currentPlaylist && !isBuiltInPlaylist(currentPlaylist.id)));
 
   let activeBannerColor = $derived(
@@ -139,7 +141,7 @@
   function captureCurrentSnapshot(): PlaylistSnapshot {
     return {
       id: currentPlaylist?.id ?? libraryStore.selectedPlaylistId,
-      title: currentPlaylist?.title || t('nav.songs'),
+      title: playlistTitle,
       description: currentPlaylist?.description,
       icon: currentPlaylist?.icon || 'Cd',
       gradient: currentPlaylist?.gradient || 'linear-gradient(135deg, #1DB954 0%, #0d9488 100%)',
@@ -393,7 +395,7 @@
       {/if}
       <div class="hero-info-layer hero-info-curr" class:sweeping={isSweeping}>
         <span class="hero-badge">Playlist</span>
-        <h1 class="hero-title">{currentPlaylist?.title || t('nav.songs')}</h1>
+        <h1 class="hero-title">{playlistTitle}</h1>
         {#if currentPlaylist?.description}
           <p class="hero-description">{currentPlaylist.description}</p>
         {/if}
@@ -429,7 +431,7 @@
         anchor="left"
         gradientLength="24px"
         collapseMargin="left"
-        marginAmount="14px"
+        marginAmount="var(--playlist-title-gap)"
         overflowVisibleOnComplete={false}
         class="sticky-title-sweep"
       >
@@ -440,9 +442,14 @@
           tabindex="0"
           onclick={scrollToTop}
           onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') scrollToTop(); }}
-          title={currentPlaylist?.title || t('nav.songs')}
+          title={playlistTitle}
         >
-          {currentPlaylist?.title || t('nav.songs')}
+          <OverflowText
+            text={playlistTitle}
+            hoverBehavior="bounce"
+            hoverTarget=".sticky-playlist-title"
+            showTooltip={false}
+          />
         </span>
       </GradientSweep>
     </div>
@@ -822,9 +829,13 @@
   }
 
   .action-left {
+    --play-button-size: 40px;
+    --playlist-title-gap: 14px;
+    container-type: inline-size;
     display: flex;
     align-items: center;
-    min-width: 0;
+    /* Keep enough of the title visible to hover when search expands. */
+    min-width: calc(var(--play-button-size) + var(--playlist-title-gap) + 64px);
     flex: 1;
     overflow: hidden;
   }
@@ -842,15 +853,17 @@
     letter-spacing: -0.03em;
     line-height: 1.15;
     color: var(--text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: clamp(140px, 45vw, 480px);
+    max-width: calc(100cqi - var(--play-button-size) - var(--playlist-title-gap));
     user-select: none;
     cursor: pointer;
     transform: translateX(18px);
     transition: transform var(--anim-normal, 0.25s) cubic-bezier(0.16, 1, 0.3, 1),
                 color var(--anim-normal, 0.20s) ease;
+  }
+
+  .sticky-playlist-title :global(.overflow-text) {
+    /* Leave room for the last bold glyph at both rest and the end of a bounce. */
+    padding-inline-end: 0.2em;
   }
 
   .sticky-playlist-title.is-scrolled {
@@ -899,6 +912,11 @@
     position: relative;
   }
 
+  .action-right :global(.expandable-search) {
+    flex-shrink: 1;
+    min-width: 32px;
+  }
+
   /* Anchor the toolbar at its starting edge so either direction has room to grow. */
   .action-right.expand-right {
     margin-right: auto;
@@ -909,8 +927,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
+    width: var(--play-button-size);
+    height: var(--play-button-size);
     flex-shrink: 0;
     background: transparent;
     border: none;
@@ -963,6 +981,7 @@
   .ghost-icon-btn {
     width: 32px;
     height: 32px;
+    flex-shrink: 0;
     border-radius: 4px;
     display: flex;
     align-items: center;

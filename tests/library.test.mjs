@@ -641,6 +641,18 @@ test('formatBpm safely handles valid, null, undefined, and non-finite BPM values
   assert.equal(formatBpm(Number.NEGATIVE_INFINITY), '');
 });
 
+test('the sticky playlist title uses the space left by search and bounces on overflow', () => {
+  const view = readFileSync(new URL('../src/renderer/lib/views/SongsView.svelte', import.meta.url), 'utf8');
+  assert.match(view, /\.action-left\s*\{[^}]*container-type:\s*inline-size/);
+  assert.match(view, /\.sticky-playlist-title\s*\{[^}]*max-width:[^;]*100cqi/);
+  assert.match(view, /<OverflowText\b[^>]*hoverBehavior="bounce"[^>]*hoverTarget="\.sticky-playlist-title"/);
+
+  // The final f in Segoe UI Bold can extend 2.5px past the text advance at 24px.
+  const viewport = view.match(/\.sticky-playlist-title\s*:global\(\.overflow-text\)\s*\{([^}]+)\}/)?.[1] ?? '';
+  const padding = Number(viewport.match(/padding-inline-end:\s*([\d.]+)em/)?.[1]);
+  assert.ok(padding * 24 > 2.5);
+});
+
 test('EditDialog handles cleared BPM input without throwing toFixed on null', () => {
   const editDialogSource = readFileSync(new URL('../src/renderer/lib/components/Dialogs/EditDialog.svelte', import.meta.url), 'utf8');
 
