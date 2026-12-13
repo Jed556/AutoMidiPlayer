@@ -914,6 +914,7 @@ export const zhCN: TranslationSchema = {
     locations: '路径与位置',
     locationsSubtext: '运行中的游戏会自动检测识别。仅在需要指向特定 .exe 执行文件时才手动设置路径。',
     gameLocations: '游戏安装执行路径',
+    gameLocationSubtext: '为每个游戏选择或清除可执行文件路径。',
     expandGameLocations: '展开游戏执行路径列表',
     collapseGameLocations: '收起游戏执行路径列表',
     browseGameLocation: '浏览游戏执行文件 (.exe)',

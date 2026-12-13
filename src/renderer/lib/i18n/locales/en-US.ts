@@ -912,6 +912,7 @@ export const enUS = {
     locations: 'Locations',
     locationsSubtext: 'Running games are auto-detected. Set a location only to target a specific .exe file.',
     gameLocations: 'Game Locations',
+    gameLocationSubtext: 'Choose or clear the executable path for each game.',
     expandGameLocations: 'Expand Game Locations',
     collapseGameLocations: 'Collapse Game Locations',
     browseGameLocation: 'Browse executable',

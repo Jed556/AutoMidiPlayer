@@ -1128,6 +1128,7 @@
             <button
               type="button"
               class="sub-group-header"
+              aria-expanded={settingsStore.isGameLocationsExpanded}
               onclick={() => settingsStore.toggleGameLocationsExpanded()}
             >
               <div class="sub-group-title-row">
@@ -2045,9 +2046,8 @@
     opacity: 0.75;
   }
 
-/* Sub group card (e.g. Game Locations) */
+  /* Game Locations */
   .sub-group-card {
-    border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
     border-radius: 6px;
     background: var(--control-fill, rgba(255, 255, 255, 0.02));
     overflow: hidden;
@@ -2061,6 +2061,7 @@
     padding: 10px 14px;
     background: transparent;
     border: none;
+    border-radius: inherit;
     cursor: pointer;
     text-align: left;
     outline: none;
@@ -2100,12 +2101,10 @@
   }
 
   .game-locations-list {
-    padding: 12px 14px 12px 14px;
+    padding: 8px 14px 12px;
     display: grid;
     grid-template-columns: 1fr;
     gap: 8px 14px;
-    border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.04));
-    margin-top: 4px;
   }
 
   @container cards (min-width: 720px) {

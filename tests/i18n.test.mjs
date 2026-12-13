@@ -43,3 +43,12 @@ test('saved language takes priority and onboarding can preview language before F
   assert.equal(h.t('onboarding.next'), 'Next');
   assert.deepEqual(h.writes, [{ locale: 'en-US' }]);
 });
+
+test('Game Locations shows a localized description in both supported languages', async () => {
+  const { i18n, t } = await harness('en-US');
+  const key = 'settings.gameLocationSubtext';
+  const english = t(key);
+  assert.ok(english.trim() && english !== key);
+  i18n.setLocale('zh-CN', false);
+  assert.match(t(key), /\p{Script=Han}/u);
+});
