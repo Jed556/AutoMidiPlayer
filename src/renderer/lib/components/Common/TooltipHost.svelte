@@ -313,7 +313,7 @@
     overflow: hidden;
     padding: 4px 10px;
     box-sizing: border-box;
-    white-space: nowrap;
+    white-space: pre;
     width: max-content;
   }
 

@@ -4,7 +4,7 @@
   import { portal } from '../../actions/portal';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
-  import { gameStore } from '../../state/gameStore.svelte';
+  import { formatPlaylistTooltip } from '../../utils/playlistTooltip';
   import { ALL_SONGS_PLAYLIST_ID, libraryStore, type PlaylistInfo } from '../../state/libraryStore.svelte';
   import { sortLibrarySongs } from '../../utils/libraryOrdering';
   import { createSearch } from '../../utils/search';
@@ -43,11 +43,16 @@
     uiStore.activeTab = 'songs';
   }
 
+  function getPlaylistSongs(playlist: PlaylistInfo): MidiFile[] {
+    return playlist.id === ALL_SONGS_PLAYLIST_ID || playlist.id === 'all-songs'
+      ? libraryStore.songs
+      : libraryStore.songsByPlaylist[playlist.id] ?? [];
+  }
+
   function getPlaylistOrderedSongs(playlist: PlaylistInfo): MidiFile[] {
     const isAllSongs = playlist.id === ALL_SONGS_PLAYLIST_ID || playlist.id === 'all-songs';
-    const raw = isAllSongs ? libraryStore.songs : (libraryStore.songsByPlaylist[playlist.id] ?? []);
     return sortLibrarySongs(
-      raw,
+      getPlaylistSongs(playlist),
       uiStore.songsSortMode,
       uiStore.songsSortDirection,
       isAllSongs ? uiStore.librarySongOrder : []
@@ -192,9 +197,7 @@
             class="nav-item"
             class:active={isActive}
             onclick={() => selectTab(item.id)}
-            title={label}
-            data-tooltip-position="right"
-            data-tooltip-follow="false"
+            aria-label={label}
           >
             <div class="item-inner">
               <div class="icon-wrap" class:active={isActive}>
@@ -237,7 +240,7 @@
             onclick={() => selectPlaylist(playlist)}
             ondblclick={(e) => playPlaylist(e, playlist)}
             oncontextmenu={(e) => handlePlaylistContextMenu(e, playlist)}
-            title="{playlist.title} • {playlist.subtitle}"
+            title={formatPlaylistTooltip(playlist.title, getPlaylistSongs(playlist), t)}
             aria-label={playlist.title}
             data-tooltip-position="right"
             data-tooltip-follow="false"
@@ -259,9 +262,7 @@
         class="nav-item"
         class:active={isSettingsActive}
         onclick={() => selectTab('settings')}
-        title={t('nav.settings')}
-        data-tooltip-position="right"
-        data-tooltip-follow="false"
+        aria-label={t('nav.settings')}
       >
         <div class="item-inner">
           <div class="icon-wrap" class:active={isSettingsActive}>
@@ -313,7 +314,6 @@
               class="nav-page-row"
               class:active={isActive}
               onclick={() => selectTab(item.id)}
-              title={label}
             >
               <div class="page-row-icon" class:active={isActive}>
                 <FluentIcon
@@ -407,19 +407,18 @@
 
       <!-- Settings Row -->
       <button
-        data-tooltip-disabled="true"
-        class="expanded-bottom-item"
+        class="nav-page-row"
         class:active={isSettingsActive}
         onclick={() => selectTab('settings')}
-        title={t('nav.settings')}
       >
-        <div class="settings-bottom-icon">
-          <FluentIcon name="Settings" size={20} filled={isSettingsActive} />
+        <div class="page-row-icon" class:active={isSettingsActive}>
+          <FluentIcon
+            name="Settings"
+            size={uiStore.libraryMode === 'three-column' ? 18 : 20}
+            filled={isSettingsActive}
+          />
         </div>
-        <div class="bottom-item-info">
-          <div class="bottom-item-title" class:active-text={isSettingsActive}>{t('nav.settings')}</div>
-          <div class="bottom-item-sub">Preferences</div>
-        </div>
+        <span class="page-row-label">{t('nav.settings')}</span>
       </button>
     </div>
   {/if}
@@ -869,7 +868,7 @@
     box-sizing: border-box;
   }
 
-  .nav-pages-section.three-column .nav-page-row {
+  .three-column .nav-page-row {
     height: 36px;
     padding: 0 10px;
     gap: 8px;
@@ -910,7 +909,7 @@
     min-width: 0;
   }
 
-  .nav-pages-section.three-column .page-row-label {
+  .three-column .page-row-label {
     font-size: 12px;
   }
 
@@ -1196,77 +1195,6 @@
     padding: 6px 10px 8px 10px;
     flex-shrink: 0;
     background: var(--surface-color, #121212);
-  }
-
-  .expanded-bottom-item {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 6px 8px;
-    border-radius: 8px;
-    background: transparent;
-    border: none;
-    color: var(--text-primary);
-    cursor: pointer;
-    text-align: left;
-    width: 100%;
-    transition: background var(--transition-fast);
-    outline: none;
-  }
-
-  .expanded-bottom-item:hover {
-    background: var(--bg-hover);
-  }
-
-  .expanded-bottom-item.active {
-    background: var(--card-bg, #1F1F1F);
-  }
-
-  .settings-bottom-icon {
-    width: 36px;
-    height: 36px;
-    min-width: 36px;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.08);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--text-secondary);
-    flex-shrink: 0;
-    transition: color var(--transition-fast), background var(--transition-fast);
-  }
-
-  .expanded-bottom-item:hover .settings-bottom-icon {
-    color: var(--text-primary);
-    background: rgba(255, 255, 255, 0.14);
-  }
-
-  .bottom-item-info {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .bottom-item-title {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .bottom-item-title.active-text {
-    color: var(--accent);
-  }
-
-  .bottom-item-sub {
-    font-size: 11px;
-    color: var(--text-secondary);
-    margin-top: 2px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    opacity: 0.8;
   }
 
   .playlist-context-menu {

@@ -38,18 +38,15 @@
     }
   }
 
-  let defaultTitle = $derived(
-    gameStore.gameDeletionTooltip ||
-    (variant === 'expanded'
-      ? `Active Game: ${gameStore.activeGame?.displayName || gameStore.activeGame?.name || 'Game'}`
-      : t('nav.activeGameTooltip', { game: gameStore.activeGame?.displayName || gameStore.activeGame?.name || 'Game' }))
-  );
-
   let currentDisplayName = $derived(
     gameStore.activeGame?.displayName || gameStore.activeGame?.name || 'Game'
   );
   let currentMappingLabel = $derived(
-    `${gameStore.activeInstrument?.name || 'No Instruments'} · ${gameStore.activeLayout?.name || 'No Layouts'}`
+    `${gameStore.activeInstrument?.name || 'No Instruments'} • ${gameStore.activeLayout?.name || 'No Layouts'}`
+  );
+  let defaultTitle = $derived(
+    gameStore.gameDeletionTooltip ||
+    `${t('nav.activeGameTooltip', { game: currentDisplayName })}\n${currentMappingLabel}`
   );
 </script>
 

@@ -232,7 +232,9 @@ export const zhCN: TranslationSchema = {
     songs: '全部歌曲',
     discover: '发现',
     settings: '设置',
-    activeGameTooltip: '当前游戏: {game}',
+    activeGameTooltip: '已选择: {game}',
+    playlistSong: '{count} 首歌曲',
+    playlistSongs: '{count} 首歌曲',
   },
   titleBar: {
     appName: 'Auto MIDI Player',

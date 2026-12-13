@@ -230,7 +230,9 @@ export const enUS = {
     songs: 'All Songs',
     discover: 'Discover',
     settings: 'Settings',
-    activeGameTooltip: 'Active Game: {game}',
+    activeGameTooltip: 'Selected: {game}',
+    playlistSong: '{count} Song',
+    playlistSongs: '{count} Songs',
   },
   titleBar: {
     appName: 'Auto MIDI Player',
