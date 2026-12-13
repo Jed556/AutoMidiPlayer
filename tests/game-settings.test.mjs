@@ -502,6 +502,7 @@ test('Mixed requires opt-in and a linked wheel, restores its layout, and leaves 
   };
   const h = await createGameStore({}, configure, [{ id: 'a', isRunning: true, isFocused: false }]);
   await h.gameStore.setInputMode('chords');
+  assert.equal(h.gameStore.isChordPadsMode, false, 'The NTE chord wheel is separate from one-row pads');
   await h.gameStore.setInputMode('mixed');
   assert.equal(h.gameStore.activeInputMode, 'mixed');
   assert.deepEqual(h.gameStore.getInstrumentLayouts(h.gameStore.activeInstrument).map(layout => layout.id), ['frets']);
@@ -556,6 +557,29 @@ test('mouse-only chord layouts remain selectable and synchronize without chromat
   assert.deepEqual(h.mappings.at(-1), ['nte-wheel', []]);
 });
 
+test('Petit Planet Mini Guitar only uses chord pads even with a saved Keyboard selection', async () => {
+  const readDefault = path => JSON.parse(readFileSync(new URL(`../src-tauri/resources/defaults/${path}`, import.meta.url), 'utf8'));
+  const guitar = readDefault('Games/Petit Planet/Instruments/Strings/Guitar.json');
+  const key = `Petit Planet/${guitar.id}`;
+  const { gameStore, mappings } = await createGameStore({ 'Petit Planet': guitar.id }, games => {
+    games[0] = {
+      ...readDefault('Games/Petit Planet/game.json'),
+      instruments: [guitar, readDefault('Games/Petit Planet/Instruments/Winds/Recorder.json')],
+      layouts: ['PetitPlanet_QWERTY', 'PetitPlanet_QWERTY_Chords'].map(id =>
+        normalizeKeyboardLayout(readDefault(`KeyboardLayouts/${id}.json`))),
+    };
+  }, [], { [key]: 'PetitPlanet_QWERTY', [`${key}/mode`]: 'keyboard' });
+
+  assert.equal(gameStore.isChordPadsMode, true);
+  assert.equal(await gameStore.hasPlaybackMapping(), true);
+  assert.deepEqual(mappings.at(-1), ['PetitPlanet_QWERTY_Chords', []]);
+  await gameStore.setInputMode('keyboard');
+  assert.equal(gameStore.activeInputMode, 'chords');
+  await gameStore.syncActiveInstrumentMapping('petitplanet-recorder');
+  assert.equal(gameStore.activeInputMode, 'keyboard');
+  assert.equal(gameStore.activeLayout.id, 'PetitPlanet_QWERTY');
+});
+
 test('Genshin stringed instruments support Keyboard and Chords modes under a single instrument entry', async () => {
   const readDefault = path => JSON.parse(readFileSync(new URL(`../src-tauri/resources/defaults/${path}`, import.meta.url), 'utf8'));
   const h = await createGameStore({}, games => {
@@ -577,11 +601,13 @@ test('Genshin stringed instruments support Keyboard and Chords modes under a sin
     await h.gameStore.setInputMode('chords');
     assert.equal(h.gameStore.activeInputMode, 'chords');
     assert.equal(h.gameStore.activeLayout.id, 'Genshin_QWERTY_Chords');
+    assert.equal(h.gameStore.isChordPadsMode, true);
     assert.equal(h.mappings.at(-1)[1].length, 0);
     assert.equal(h.contexts.at(-1).instrumentId, id);
 
     await h.gameStore.setInputMode('keyboard');
     assert.equal(h.gameStore.activeInputMode, 'keyboard');
+    assert.equal(h.gameStore.isChordPadsMode, false);
     assert.equal(h.gameStore.activeLayout.id, 'Genshin_QWERTY_Melody');
     assert.equal(h.mappings.at(-1)[1].length, 14);
   }

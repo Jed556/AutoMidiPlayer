@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import type { ChordDefinition } from '../../../../shared/types/games';
+  import { chordPadVoicing } from '../../utils/instrumentInput';
   import { PressHighlights } from '../../utils/pressHighlights';
   import { t } from '../../i18n';
   let { chords, bindings, activePitches, dispatchedPads, onpreview }: {
@@ -26,7 +27,7 @@
   {#each chords as chord, index}
     <button type="button" class:active={dispatchedPads !== undefined ? dispatchedPads.has(index) : previewPads.has(index)}
       disabled={!bindings[index]} aria-label={`${chord.name}${bindings[index] ? ` (${bindings[index]})` : ''}`}
-      onclick={() => onpreview(chord.pitchClasses.map(pitch => 60 + pitch))}>
+      onclick={() => onpreview(chordPadVoicing(chord))}>
       <span class="chord-name">{chord.name}</span><kbd>{bindings[index] ?? ''}</kbd>
     </button>
   {/each}

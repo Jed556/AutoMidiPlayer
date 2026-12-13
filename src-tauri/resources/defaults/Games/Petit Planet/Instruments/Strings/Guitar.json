@@ -7,7 +7,7 @@
   "keys": [
     [60, 62, 64, 65, 67, 69, 71]
   ],
-  "keyboardLayouts": ["PetitPlanet_QWERTY"],
+  "keyboardLayouts": [],
   "chordLayouts": ["PetitPlanet_QWERTY_Chords"],
   "fretLayouts": [],
   "chordMode": "pads",

@@ -70,6 +70,7 @@ struct Harness {
     output: KeyEvents,
     times: TimedKeyEvents,
     hits: Arc<Mutex<Vec<(u8, bool)>>>,
+    pads: Arc<Mutex<Vec<usize>>>,
 }
 
 impl Harness {
@@ -78,9 +79,15 @@ impl Harness {
         let times = Arc::new(Mutex::new(Vec::new()));
         let hits = Arc::new(Mutex::new(Vec::new()));
         let captured_hits = hits.clone();
+        let pads = Arc::new(Mutex::new(Vec::new()));
+        let captured_pads = pads.clone();
         let engine = PlaybackEngine::new(Some(song(events)), mapping(), true, None, move |event| {
-            if let PlayerEvent::NoteHit { note, is_on } = event {
-                captured_hits.lock().unwrap().push((note, is_on));
+            match event {
+                PlayerEvent::NoteHit { note, is_on } => captured_hits.lock().unwrap().push((note, is_on)),
+                PlayerEvent::Arrangement(state) if state.mode == Some("chords") => {
+                    if let Some(slot) = state.slot { captured_pads.lock().unwrap().push(slot); }
+                }
+                _ => {}
             }
         });
         engine.set_keyboard_output(Some(Box::new(Output {
@@ -90,7 +97,7 @@ impl Harness {
         engine.set_note_timing(true, 0);
         engine.set_hold_delay_ms(20);
         engine.flush().unwrap();
-        Self { engine, output, times, hits }
+        Self { engine, output, times, hits, pads }
     }
 
     fn key_time(&self, binding: &str, up: bool) -> Option<Instant> {
@@ -246,30 +253,223 @@ fn a_short_source_chord_does_not_cut_off_its_longer_pad_tap() {
 }
 
 #[test]
-fn both_genshin_chord_instruments_dispatch_only_the_inferred_pads_for_a_scale() {
-    let layout = serde_json::from_str(include_str!(
+fn genshin_and_petit_planet_harmonize_a_scale_on_their_own_pad_keys() {
+    let genshin = include_str!(
         "../../../src-tauri/resources/defaults/KeyboardLayouts/Genshin_QWERTY_Chords.json"
-    )).unwrap();
-    for source in [
-        include_str!("../../../src-tauri/resources/defaults/Games/Genshin Impact/Instruments/Strings/Ukulele.json"),
-        include_str!("../../../src-tauri/resources/defaults/Games/Genshin Impact/Instruments/Strings/LingeringEuphonia.json"),
+    );
+    let petit = include_str!(
+        "../../../src-tauri/resources/defaults/KeyboardLayouts/PetitPlanet_QWERTY_Chords.json"
+    );
+    for (source, layout, [c, f, g]) in [
+        (include_str!("../../../src-tauri/resources/defaults/Games/Genshin Impact/Instruments/Strings/Ukulele.json"),
+            genshin, ["q", "r", "t"]),
+        (include_str!("../../../src-tauri/resources/defaults/Games/Genshin Impact/Instruments/Strings/LingeringEuphonia.json"),
+            genshin, ["q", "r", "t"]),
+        (include_str!("../../../src-tauri/resources/defaults/Games/Petit Planet/Instruments/Strings/Guitar.json"),
+            petit, ["a", "f", "j"]),
     ] {
         let instrument = serde_json::from_str(source).unwrap();
-        let events = [60, 62, 64, 65, 67, 69, 71].into_iter().enumerate().flat_map(|(i, pitch)| {
+        let layout = serde_json::from_str(layout).unwrap();
+        let events: Vec<_> = [60, 62, 64, 65, 67, 69, 71].into_iter().enumerate().flat_map(|(i, pitch)| {
             let at = i as u64 * 500_000;
             [event(at, 0, pitch, true), event(at + 125_000, 0, pitch, false)]
         }).collect();
-        let h = Harness::new(events);
-        h.engine.set_mapping(NoteKeyMapping::from_pairs(KeyboardLayout::Diatonic21, &[])
-            .with_chord_pads(&instrument, &layout));
+        let mapping = NoteKeyMapping::from_pairs(KeyboardLayout::Diatonic21, &[])
+            .with_chord_pads(&instrument, &layout);
+        let h = Harness::new(events.clone());
+        h.engine.set_mapping(mapping.clone());
         h.engine.set_note_processing(settings(false));
         h.engine.set_speed(4.0);
         h.run_to_end();
-        let expected: Vec<_> = ["q", "w", "e", "r", "t", "y", "e"].into_iter()
+        let expected: Vec<_> = [c, c, c, f, g, g, g].into_iter()
             .flat_map(|binding| [(key(binding), false), (key(binding), true)])
             .collect();
         assert_eq!(*h.output.lock().unwrap(), expected);
+        let slots = h.pads.lock().unwrap().clone();
+        assert_eq!(slots, [0, 0, 0, 3, 4, 4, 4]);
+
+        let preview = Harness::new(events);
+        preview.engine.set_mapping(mapping);
+        preview.engine.set_send_input(false);
+        preview.engine.set_listen_mode(true);
+        preview.engine.set_synth_mode(SynthMode::Adapted);
+        preview.engine.set_game_preview_follow_note_timing(true);
+        preview.engine.set_note_processing(settings(false));
+        preview.engine.set_speed(4.0);
+        preview.engine.play();
+        wait(|| !preview.pads.lock().unwrap().is_empty());
+        wait(|| preview.engine.get_status() == PlaybackStatus::Stopped);
+        assert_eq!(*preview.pads.lock().unwrap(), slots);
+        let hits = preview.hits.lock().unwrap();
+        assert_eq!(hits.len(), slots.len() * 6);
+        for (strum, slot) in hits.chunks_exact(6).zip(slots) {
+            let pitches = match slot {
+                0 => [52, 55, 60],
+                3 => [57, 60, 65],
+                4 => [59, 62, 67],
+                _ => unreachable!(),
+            };
+            for (i, pitch) in pitches.into_iter().enumerate() {
+                assert_eq!(strum[i], (pitch, true));
+                assert_eq!(strum[i + 3], (pitch, false));
+            }
+        }
+        assert!(preview.output.lock().unwrap().is_empty());
     }
+}
+
+#[test]
+fn pad_preview_uses_one_strum_per_group_and_raw_preserves_the_source_register() {
+    let instrument = serde_json::from_str(include_str!(
+        "../../../src-tauri/resources/defaults/Games/Genshin Impact/Instruments/Strings/Ukulele.json"
+    )).unwrap();
+    let layout = serde_json::from_str(include_str!(
+        "../../../src-tauri/resources/defaults/KeyboardLayouts/Genshin_QWERTY_Chords.json"
+    ))
+    .unwrap();
+    for mode in [SynthMode::Adapted, SynthMode::Raw] {
+        let h = Harness::new(vec![
+            event(0, 0, 34, true),
+            event(10_000, 0, 62, true),
+            event(20_000, 0, 89, true),
+            event(30_000, 0, 34, false),
+            event(90_000, 0, 62, false),
+            event(100_000, 0, 89, false),
+            event(140_000, 0, 34, true),
+            event(150_000, 0, 62, true),
+            event(160_000, 0, 89, true),
+            event(170_000, 0, 34, false),
+            event(210_000, 0, 62, false),
+            event(220_000, 0, 89, false),
+        ]);
+        h.engine.set_mapping(
+            NoteKeyMapping::from_pairs(KeyboardLayout::Diatonic21, &[])
+                .with_chord_pads(&instrument, &layout),
+        );
+        h.engine.set_key_offset(2);
+        h.engine.set_note_processing(settings(false));
+        h.engine.set_listen_mode(true);
+        h.engine.set_synth_mode(mode);
+        h.engine.set_game_preview_follow_note_timing(false);
+        h.engine.play();
+        wait(|| !h.hits.lock().unwrap().is_empty());
+        wait(|| h.engine.get_status() == PlaybackStatus::Stopped);
+        let pitches = if mode == SynthMode::Adapted {
+            assert_eq!(*h.pads.lock().unwrap(), [0, 0]);
+            [52, 55, 60]
+        } else {
+            assert!(h.pads.lock().unwrap().is_empty());
+            [34, 62, 89]
+        };
+        let hits = h.hits.lock().unwrap();
+        for on in [true, false] {
+            assert_eq!(
+                hits.iter()
+                    .filter(|(_, active)| *active == on)
+                    .map(|(pitch, _)| *pitch)
+                    .collect::<Vec<_>>(),
+                pitches.repeat(2)
+            );
+        }
+        assert!(h.output.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn moving_pad_line_uses_the_same_attacks_in_game_and_in_preview() {
+    let instrument = serde_json::from_str(include_str!(
+        "../../../src-tauri/resources/defaults/Games/Petit Planet/Instruments/Strings/Guitar.json"
+    ))
+    .unwrap();
+    let layout = serde_json::from_str(include_str!(
+        "../../../src-tauri/resources/defaults/KeyboardLayouts/PetitPlanet_QWERTY_Chords.json"
+    ))
+    .unwrap();
+    let mapping = NoteKeyMapping::from_pairs(KeyboardLayout::Diatonic21, &[])
+        .with_chord_pads(&instrument, &layout);
+    let mut events = vec![event(0, 0, 28, true), event(1_250_000, 0, 28, false)];
+    for (i, pitch) in [52, 59, 56, 64].into_iter().enumerate() {
+        let at = i as u64 * 330_000;
+        events.push(event(at, 1, pitch, true));
+        events.push(event(at + 260_000, 1, pitch, false));
+    }
+    let game = Harness::new(events.clone());
+    let preview = Harness::new(events);
+    for h in [&game, &preview] {
+        h.engine.set_mapping(mapping.clone());
+        h.engine.set_speed(2.0);
+        h.engine.set_note_processing(settings(false));
+    }
+    preview.engine.set_listen_mode(true);
+    preview.engine.set_synth_mode(SynthMode::Adapted);
+    preview.engine.set_game_preview_follow_note_timing(true);
+    game.engine.play();
+    preview.engine.play();
+    wait(|| game.pads.lock().unwrap().len() == 4 && preview.pads.lock().unwrap().len() == 4);
+    wait(|| {
+        game.engine.get_status() == PlaybackStatus::Stopped
+            && preview.engine.get_status() == PlaybackStatus::Stopped
+    });
+    assert_eq!(*game.pads.lock().unwrap(), [2, 4, 3, 5]);
+    assert_eq!(*preview.pads.lock().unwrap(), *game.pads.lock().unwrap());
+    assert!(preview.output.lock().unwrap().is_empty());
+    let hits = preview.hits.lock().unwrap();
+    assert_eq!(hits.len(), 24);
+    // The fixed top voices of Em, G, F, Am rise, fall and rise with the tune.
+    let chords = [[55, 59, 64], [59, 62, 67], [57, 60, 65], [60, 64, 69]];
+    for (strum, chord) in hits.chunks_exact(6).zip(chords) {
+        for (i, pitch) in chord.into_iter().enumerate() {
+            assert_eq!(strum[i], (pitch, true));
+            assert_eq!(strum[i + 3], (pitch, false));
+        }
+    }
+}
+
+#[test]
+fn switching_between_adapted_pads_and_raw_releases_the_previous_voices() {
+    let h = Harness::new(vec![
+        event(0, 0, 24, true),
+        event(500_000, 0, 84, true),
+        event(950_000, 0, 84, false),
+        event(1_000_000, 0, 24, false),
+    ]);
+    h.engine.set_mapping(
+        NoteKeyMapping::from_pairs(KeyboardLayout::Diatonic21, &[]).with_chord_bindings(vec![
+            ChordPad {
+                slot: 4,
+                pitch_classes: vec![0, 4, 7],
+                binding: amp_core::input::mapping::ChordBinding::Key(
+                    parse_key_stroke("t").unwrap(),
+                ),
+                bass_pitch_class: None,
+            },
+        ]),
+    );
+    h.engine.set_listen_mode(true);
+    h.engine.set_synth_mode(SynthMode::Adapted);
+    h.engine.set_game_preview_follow_note_timing(false);
+    h.engine.play();
+    wait(|| h.pads.lock().unwrap().as_slice() == [4]);
+    h.engine.set_synth_mode(SynthMode::Raw);
+    wait(|| h.hits.lock().unwrap().contains(&(84, true)));
+    h.engine.set_synth_mode(SynthMode::Adapted);
+    h.engine.flush().unwrap();
+    assert_eq!(
+        *h.hits.lock().unwrap(),
+        [
+            (52, true),
+            (55, true),
+            (60, true),
+            (52, false),
+            (55, false),
+            (60, false),
+            (84, true),
+            (84, false),
+        ]
+    );
+    wait(|| h.engine.get_status() == PlaybackStatus::Stopped);
+    assert_eq!(*h.pads.lock().unwrap(), [4]);
+    assert!(h.output.lock().unwrap().is_empty());
 }
 
 #[test]

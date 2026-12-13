@@ -84,12 +84,14 @@ fn assign<'a>(
             chord_id,
             trigger: pos == 0,
             timbre,
+            exact_match: false,
         });
         notes[note.off] = Some(ChordNote {
             binding,
             chord_id,
             trigger: false,
             timbre,
+            exact_match: false,
         });
     }
 }
@@ -100,7 +102,73 @@ struct Beat {
     attacks: Vec<SourceNote>,
     weight: [u64; 12],
     bass_weight: [u64; 12],
-    written: Option<ChordBinding>,
+    present: u16,
+    bass: u8,
+    bass_line: Option<u8>,
+    // Multiple resolved strums can share a beat. Their first and last pads
+    // constrain the inferred harmony on either side independently.
+    written: Option<(usize, usize)>,
+}
+
+// A short octave in the bass can mark the whole interval between bass
+// attacks. Look ahead at most sixteen beats within this continuous phrase.
+// An isolated octave gets four beats, a single held note its own duration.
+fn follow_bass(song: &ParsedMidi, beats: &mut [Beat], tolerance_us: u64) {
+    let ppqn = u64::from(song.ppqn.max(1));
+    let shift = |note: &SourceNote| (note.pitch.unwrap() % 12 + 12 - note.original % 12) % 12;
+    let mut active: Option<(SourceNote, u64)> = None;
+    for i in 0..beats.len() {
+        let (beat, following) = beats[i..].split_first_mut().unwrap();
+        if beat.written.is_some() {
+            active = None;
+            continue;
+        }
+        let (position, &low) = beat
+            .attacks
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, n)| n.original)
+            .unwrap();
+        active = active.filter(|(prev, until)| {
+            beat.number < *until
+                && low.original > prev.original.saturating_add(7)
+                && shift(&low) == shift(prev)
+        });
+        let doubled = low.original < 48
+            && beat.attacks.iter().any(|n| {
+                n.original == low.original + 12 && n.start.abs_diff(low.start) <= tolerance_us
+            });
+        let release = song.tempo_map.us_to_tick(low.end);
+        let held = release >= song.tempo_map.us_to_tick(low.start) + ppqn
+            && (low.original < 48
+                || beat
+                    .attacks
+                    .iter()
+                    .any(|n| n.original.saturating_sub(low.original) >= 12));
+        if doubled || (active.is_none() && held) {
+            let mut until = (release + ppqn / 2) / ppqn;
+            if doubled {
+                let next_bass = following
+                    .iter()
+                    .take(16)
+                    .find(|b| b.attacks.iter().any(|n| n.original <= low.original + 7));
+                until = until.max(next_bass.map_or(beat.number + 4, |b| b.number));
+            }
+            active = Some((low, until));
+            // A high pickup can precede the actual change in the same beat.
+            // Strum on the bass unless that crowds the next attack.
+            let min_gap = (song.tempo_map.tick_to_us((beat.number + 1) * ppqn)
+                - song.tempo_map.tick_to_us(beat.number * ppqn))
+                / 3;
+            if following
+                .first()
+                .is_none_or(|next| next.attacks[0].start >= low.start + min_gap)
+            {
+                beat.attacks.swap(0, position);
+            }
+        }
+        beat.bass_line = active.map(|(note, _)| note.pitch.unwrap() % 12);
+    }
 }
 
 // Sweep releases as well as attacks so a sustained bass influences subsequent
@@ -118,6 +186,7 @@ fn weigh_beats(song: &ParsedMidi, beats: &mut [Beat], source: &[SourceNote]) {
     edges.sort_unstable();
     let mut sounding = BTreeMap::<(u8, u8), u64>::new();
     let mut classes = [0u64; 12];
+    let mut distinct = 0;
     let mut cursor = 0;
     for beat in beats {
         let ppqn = u64::from(song.ppqn.max(1));
@@ -127,10 +196,19 @@ fn weigh_beats(song: &ParsedMidi, beats: &mut [Beat], source: &[SourceNote]) {
         loop {
             let next = edges.get(cursor).map_or(until, |edge| edge.0.min(until));
             if next > at {
+                // Doubling the melody across octaves or tracks doesn't make it
+                // more reliable than the other voices.
                 for (weight, voices) in beat.weight.iter_mut().zip(classes) {
-                    *weight += (next - at) * voices;
+                    if voices > 0 {
+                        *weight += next - at;
+                    }
                 }
-                if let Some(((_, bass), _)) = sounding.first_key_value() {
+                // Count a separate lower voice, or a bass line below C3.
+                // Use the original register even when the key has shifted.
+                if let Some(((_, bass), _)) = sounding
+                    .first_key_value()
+                    .filter(|((original, _), _)| distinct > 1 || *original < 48)
+                {
                     beat.bass_weight[usize::from(bass % 12)] += next - at;
                 }
                 at = next;
@@ -142,6 +220,9 @@ fn weigh_beats(song: &ParsedMidi, beats: &mut [Beat], source: &[SourceNote]) {
             let class = &mut classes[usize::from(pitch % 12)];
             if on {
                 *sounding.entry((original, pitch)).or_default() += 1;
+                if *class == 0 {
+                    distinct += 1;
+                }
                 *class += 1;
             } else {
                 let count = sounding
@@ -152,8 +233,44 @@ fn weigh_beats(song: &ParsedMidi, beats: &mut [Beat], source: &[SourceNote]) {
                     sounding.remove(&(original, pitch));
                 }
                 *class -= 1;
+                if *class == 0 {
+                    distinct -= 1;
+                }
             }
             cursor += 1;
+        }
+        normalize_beat(beat, (until - from).max(1), &song.events);
+    }
+}
+
+// A whole beat is worth 100 points at any tempo. Give short but clearly
+// articulated notes some weight, once per pitch class.
+fn normalize_beat(beat: &mut Beat, duration: u64, events: &[TimedNoteEvent]) {
+    let mut accents = [0; 12];
+    for note in &beat.attacks {
+        let pc = usize::from(note.pitch.unwrap() % 12);
+        accents[pc] = accents[pc].max(events[note.index].velocity);
+    }
+    for (pc, velocity) in accents.into_iter().enumerate() {
+        beat.weight[pc] = beat.weight[pc] * 100 / duration + u64::from(velocity).div_ceil(2);
+        beat.bass_weight[pc] = beat.bass_weight[pc] * 100 / duration;
+    }
+    beat.present = pitch_classes((0..12).filter(|&pc| beat.weight[usize::from(pc)] > 0));
+    beat.bass = (0..12)
+        .filter(|&pc| beat.bass_weight[pc] > 0)
+        .max_by_key(|&pc| beat.bass_weight[pc])
+        .map(|pc| pc as u8)
+        .unwrap_or_else(|| {
+            let lowest = beat.attacks.iter().min_by_key(|n| n.original).unwrap();
+            lowest.pitch.unwrap() % 12
+        });
+    // A detached and a legato version of the same tune should imply similar
+    // harmony. Keep a lone melody tone below the cost of two pad changes.
+    if beat.present.count_ones() == 1 {
+        let pc = beat.present.trailing_zeros() as usize;
+        beat.weight[pc] = 65 + beat.weight[pc].min(100) / 4;
+        if beat.bass_weight[pc] > 0 {
+            beat.bass_weight[pc] = beat.weight[pc];
         }
     }
 }
@@ -172,6 +289,458 @@ fn root_class(mask: u16) -> Option<u8> {
         let has = |interval: u8| mask & (1 << ((root + interval) % 12)) != 0;
         has(0) && has(7) && (has(3) || has(4) || mask.count_ones() == 2)
     })
+}
+
+// A pad has one fixed voicing, independent of the source note. Put major
+// and minor triads in first inversion. Their roots form the top line, with
+// B on the G7 pad completing the seven distinct pitches of the default row.
+fn pad_top(mask: u16, root: Option<u8>) -> u8 {
+    if let Some(root) = root.filter(|_| mask.count_ones() == 3) {
+        return root;
+    }
+    (0..12).rev().find(|pc| mask & (1 << pc) != 0).unwrap_or(11)
+}
+
+pub(in crate::player) fn pad_voicing(classes: &[u8]) -> Vec<u8> {
+    let mask = pitch_classes(classes.iter().copied());
+    let top = pad_top(mask, root_class(mask));
+    let mut pitches: Vec<_> = classes
+        .iter()
+        .map(|&pc| if pc > top { 48 + pc } else { 60 + pc })
+        .collect();
+    pitches.sort_unstable();
+    pitches
+}
+
+fn nearest_pad_tone(mask: u16, pitch: u8) -> u8 {
+    (pitch.saturating_sub(6)..=pitch.saturating_add(6))
+        .filter(|n| mask & (1 << (n % 12)) != 0)
+        .min_by_key(|n| n.abs_diff(pitch))
+        .unwrap_or(pitch)
+}
+
+struct Harmony {
+    mask: u16,
+    root: Option<u8>,
+    required_bass: Option<u8>,
+}
+
+impl Harmony {
+    fn score(&self, beat: &Beat, phrase_edge: bool, available: u16, roots: u16) -> Option<i64> {
+        if self.required_bass.is_some_and(|pc| pc != beat.bass) {
+            return None;
+        }
+        // If every pitch is outside the palette, proximity breaks ties but
+        // cannot outweigh the harmony on either side of a chromatic passing note.
+        if beat.bass_line.is_none() && beat.present & available == 0 {
+            let anchor = beat.attacks[0].pitch.unwrap() % 12;
+            let distance = (0..12)
+                .filter(|pc| self.mask & (1 << pc) != 0)
+                .map(|pc| anchor.abs_diff(pc))
+                .map(|d| d.min(12 - d))
+                .min()?;
+            return Some(-i64::from(distance));
+        }
+        let tones = coverage(&beat.weight, self.mask);
+        let low = coverage(&beat.bass_weight, self.mask);
+        let root = self.root.map_or(0, |pc| {
+            let pc = usize::from(pc);
+            let anchor = phrase_edge && beat.present == 1 << pc;
+            beat.weight[pc] / 10 + beat.bass_weight[pc] * 3 / 4 + u64::from(anchor) * 30
+        });
+        // Reward a complete broken chord enough to follow a one-beat change.
+        // Larger pads (e.g. G7 vs G) should earn their extra tones.
+        let complete = if self.mask & beat.present == self.mask {
+            60
+        } else {
+            0
+        };
+        let extra = i64::from(self.mask.count_ones().saturating_sub(3)) * 35;
+        let fit = (tones + low / 3 + root) as i64 + complete - extra;
+        let Some(bass) = beat.bass_line else {
+            return Some(fit);
+        };
+        // A clear bass root is stronger evidence than two repeating upper
+        // notes. When unavailable, prefer pads sharing its third and fifth,
+        // or a nearby root that still fits the upper voice.
+        let bonus = if roots & (1 << bass) != 0 {
+            i64::from(self.root == Some(bass)) * 200
+        } else {
+            let has = |interval: u8| self.mask & (1 << ((bass + interval) % 12)) != 0;
+            let near = self
+                .root
+                .is_some_and(|pc| matches!(pc.abs_diff(bass), 1 | 11));
+            i64::from(near) * 120
+                + i64::from(has(0)) * 100
+                + i64::from(has(3) || has(4)) * 100
+                + i64::from(has(7)) * 100
+        };
+        Some(fit / 2 + bonus)
+    }
+}
+
+// Plan a whole run of occupied beats. A brief passing note rarely warrants
+// changing pads twice, while a new bass or a full arpeggio can do so easily.
+// Keep the ordinary change cost for passing notes, but let a new bass
+// start a fresh harmony without having to overcome that penalty.
+fn harmonize(beats: &[Beat], palette: &[Harmony]) -> Vec<Option<usize>> {
+    let change_cost = |i: usize| match beats.get(i) {
+        Some(b) if i > 0 && b.bass_line.is_some() && b.bass_line != beats[i - 1].bass_line => 0,
+        _ => 55,
+    };
+    let available = palette.iter().fold(0, |mask, pad| mask | pad.mask);
+    let roots = pitch_classes(palette.iter().filter_map(|pad| pad.root));
+    let mut scores = vec![None; palette.len()];
+    let mut choices = Vec::with_capacity(beats.len());
+    for (i, beat) in beats.iter().enumerate().rev() {
+        if let Some((first, last)) = beat.written {
+            scores.fill(None);
+            scores[first] = Some(0);
+            choices.push((Some(last), Vec::new()));
+            continue;
+        }
+        let phrase_edge = i == 0 || i + 1 == beats.len();
+        let change = scores
+            .iter()
+            .flatten()
+            .max()
+            .map_or(0, |best| best - change_cost(i + 1));
+        for (pad, score) in palette.iter().zip(&mut scores) {
+            let future = score.unwrap_or(change).max(change);
+            *score = pad
+                .score(beat, phrase_edge, available, roots)
+                .map(|fit| fit + future);
+        }
+        // Prefer the earlier layout slot on an exact tie. Remember which
+        // incoming pads can carry on instead of switching to the best one.
+        let best = scores
+            .iter()
+            .enumerate()
+            .rev()
+            .filter_map(|(index, score)| score.map(|value| (index, value)))
+            .max_by_key(|&(_, value)| value);
+        if let Some((index, top)) = best {
+            let stay = scores
+                .iter()
+                .map(|s| s.is_some_and(|v| v >= top - change_cost(i)))
+                .collect();
+            choices.push((Some(index), stay));
+        } else {
+            choices.push((None, Vec::new()));
+        }
+    }
+
+    let mut previous = None;
+    choices
+        .into_iter()
+        .rev()
+        .map(|(best, stay)| {
+            previous = previous.filter(|&i| stay.get(i) == Some(&true)).or(best);
+            previous
+        })
+        .collect()
+}
+
+const QUICK_RUN_US: u64 = 180_000;
+
+// MIDI quarter notes can be unrelated to the player's pulse, especially in
+// live recordings. Look for distinct attacks above the same bass. Fast rolls
+// and block chords still use the beat's single accompaniment strum.
+fn melody_attacks(section: &[(&Beat, Option<usize>)], tolerance_us: u64) -> Option<Vec<LeadStrum>> {
+    if section.len() < 2 {
+        return None;
+    }
+    let bass = section[0].0.bass_line?;
+    let mut groups = Vec::<LeadStrum>::new();
+    for (i, (beat, _)) in section.iter().enumerate() {
+        // follow_bass may have moved the bass to the front of the beat.
+        let mut attacks = beat.attacks.clone();
+        attacks.sort_unstable_by_key(|note| note.index);
+        for note in attacks {
+            let pitch = note.pitch.unwrap();
+            if let Some(group) = groups.last_mut() {
+                let gap = note.start - group.notes[0].start;
+                if gap <= tolerance_us {
+                    group.lead = group.lead.max(pitch);
+                    group.notes.push(note);
+                    continue;
+                }
+                if gap < QUICK_RUN_US {
+                    return None;
+                }
+            }
+            groups.push(LeadStrum {
+                beat: i,
+                notes: vec![note],
+                lead: pitch,
+                bass,
+            });
+        }
+    }
+    if groups.len() < 4 {
+        return None;
+    }
+    let pitches = pitch_classes(groups.iter().map(|g| g.lead));
+    let single = groups
+        .iter()
+        .filter(|g| pitch_classes(g.notes.iter().filter_map(|n| n.pitch)).count_ones() == 1)
+        .count();
+    (single * 3 >= groups.len() && pitches.count_ones() >= 3).then_some(groups)
+}
+
+// A separate high voice can have a different rhythm from an alternating
+// octave bass. Never replace an explicitly written strum or combine tracks
+// that occupy the same register.
+fn upper_track(beat: &Beat) -> Option<usize> {
+    if beat.written.is_some() {
+        return None;
+    }
+    let low = beat.attacks.iter().min_by_key(|n| n.original)?;
+    let high = beat
+        .attacks
+        .iter()
+        .filter(|n| n.track_index != low.track_index)
+        .max_by_key(|n| n.original)?;
+    beat.attacks
+        .iter()
+        .filter(|n| n.track_index == high.track_index)
+        .all(|n| n.original - low.original >= 12)
+        .then_some(high.track_index)
+}
+
+// A short upper attack answered by a lone note can be the entire phrase.
+// Require a release in the upper voice, even if another tone stays held.
+// A rolling chord or a fresh bass attack is not evidence of a reply.
+fn has_melodic_reply(beat: &Beat, track: usize, tolerance_us: u64) -> bool {
+    let start = beat.attacks[0].start;
+    let split = beat
+        .attacks
+        .partition_point(|n| n.start - start <= tolerance_us);
+    let (attack, rest) = beat.attacks.split_at(split);
+    let [reply] = rest else { return false };
+    reply.track_index == track
+        && attack
+            .iter()
+            .any(|n| n.track_index == track && n.end <= reply.start)
+}
+
+struct LeadStrum {
+    beat: usize,
+    notes: Vec<SourceNote>,
+    lead: u8,
+    bass: u8,
+}
+
+impl LeadStrum {
+    fn has_bass_attack(&self) -> bool {
+        let low = self.notes.iter().min_by_key(|n| n.original).unwrap();
+        low.pitch.unwrap() % 12 == self.bass
+            && (low.original < 48 || self.notes.iter().any(|n| n.original - low.original >= 12))
+    }
+}
+
+// A melody note anywhere inside a chord can be inaudible as a change of
+// pitch. Score the movement of the fixed top voice across the whole line.
+// The same path selects physical game keys and complete preview chords.
+fn match_upper_line(line: &[LeadStrum], palette: &[Harmony], backing: Option<usize>) -> Vec<usize> {
+    let candidates: Vec<_> = palette
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, pad)| {
+            if pad.required_bass.is_some() {
+                return None;
+            }
+            Some((slot, pad.root?, pad_top(pad.mask, pad.root)))
+        })
+        .collect();
+    if let Some(slot) = backing {
+        if !candidates.iter().any(|c| c.0 == slot) {
+            return vec![slot; line.len()];
+        }
+    }
+    if line.is_empty() || candidates.is_empty() {
+        return Vec::new();
+    }
+
+    let gap = |a: u8, b: u8| {
+        let d = a.abs_diff(b);
+        i64::from(d.min(12 - d))
+    };
+    // A wide arpeggio can have several different peaks separated by the
+    // same low note. Give each pitch a consistent place in the row even
+    // when a different bass chord interrupts the pattern. As with steps
+    // below, measure the compressed line in half-semitones.
+    let low = line.iter().map(|s| s.lead).min().unwrap();
+    let high = line.iter().map(|s| s.lead).max().unwrap();
+    let span = high - low;
+    let floor = (low % 12).min(11u8.saturating_sub(span / 2));
+    let mut history = Vec::with_capacity(line.len());
+    let mut previous = Vec::<i64>::new();
+    let mut last = line[0].lead;
+    for strum in line {
+        // An arpeggio interleaved with its bass can span several octaves.
+        // Pin the bass attacks and fit the intervening leaps into the pad row.
+        // A high pickup can precede the bass within the same MIDI beat.
+        let anchor = backing.filter(|_| strum.has_bass_attack());
+        let step = i32::from(strum.lead) - i32::from(last);
+        let wanted = if backing.is_some() { step } else { 2 * step };
+        let target = 60 + strum.lead % 12;
+        let height = (backing.is_some() && span >= 12).then_some(2 * floor + (strum.lead - low));
+        let mut back = Vec::with_capacity(candidates.len());
+        let mut current = Vec::with_capacity(candidates.len());
+        for &(slot, root, top) in &candidates {
+            if anchor.is_some_and(|fixed| fixed != slot) {
+                current.push(i64::MAX / 2);
+                back.push(0);
+                continue;
+            }
+            let mask = palette[slot].mask;
+            let tone = nearest_pad_tone(mask, target);
+            let fit = 12 * i64::from(tone.abs_diff(target))
+                + 2 * gap(root, strum.bass)
+                + 2 * gap(top, strum.lead % 12)
+                + height.map_or(0, |h| 6 * i64::from((2 * top).abs_diff(h)))
+                + 14 * i64::from(mask.count_ones().saturating_sub(3));
+            let (cost, pred) = previous
+                .iter()
+                .enumerate()
+                .map(|(k, &cost)| {
+                    let movement = 2 * (i32::from(top) - i32::from(candidates[k].2));
+                    // Prefer a smaller step to flattening or reversing the line.
+                    let turn = if movement.signum() == wanted.signum() {
+                        0
+                    } else if wanted == 0 || movement == 0 {
+                        48
+                    } else {
+                        80
+                    };
+                    (cost + 4 * i64::from(movement.abs_diff(wanted)) + turn, k)
+                })
+                .min()
+                .unwrap_or_default();
+            current.push(cost + fit);
+            back.push(pred);
+        }
+        history.push(back);
+        previous = current;
+        last = strum.lead;
+    }
+    let mut best = (0..previous.len()).min_by_key(|&i| previous[i]).unwrap();
+    let mut slots = vec![0; line.len()];
+    for i in (0..line.len()).rev() {
+        slots[i] = candidates[best].0;
+        best = history[i][best];
+    }
+    slots
+}
+
+fn plan_separate_tracks(
+    beats: &mut [Beat],
+    pads: &[ChordPad],
+    palette: &[Harmony],
+    tolerance_us: u64,
+    result: &mut [Option<ChordNote>],
+    id: &mut usize,
+) {
+    let mut tracks: Vec<_> = beats.iter().map(upper_track).collect();
+    let replies: Vec<_> = beats
+        .iter()
+        .zip(&tracks)
+        .map(|(beat, track)| track.is_some_and(|t| has_melodic_reply(beat, t, tolerance_us)))
+        .collect();
+    // A bass rest need not interrupt a melody that continues on both sides.
+    for i in 1..tracks.len().saturating_sub(1) {
+        if let Some(track) = tracks[i - 1] {
+            if tracks[i + 1] == Some(track)
+                && beats[i].written.is_none()
+                && beats[i].attacks.iter().all(|n| n.track_index == track)
+            {
+                tracks[i] = Some(track);
+            }
+        }
+    }
+    // Include a lone pickup or final note on the neighboring beat. Only
+    // extend from the original pair so we don't propagate across rests.
+    for (i, beat) in beats.iter().enumerate() {
+        let [note] = beat.attacks.as_slice() else {
+            continue;
+        };
+        let adjacent_reply = |j: usize| replies[j] && tracks[j] == Some(note.track_index);
+        if beat.written.is_none()
+            && ((i > 0 && adjacent_reply(i - 1)) || (i + 1 < beats.len() && adjacent_reply(i + 1)))
+        {
+            tracks[i] = Some(note.track_index);
+        }
+    }
+    let mut start = 0;
+    for run in tracks.chunk_by(|a, b| a == b) {
+        let answered = &replies[start..start + run.len()];
+        let (section, following) = beats[start..].split_at_mut(run.len());
+        start += run.len();
+        let Some(track) = run[0] else { continue };
+        if section.len() == 1 {
+            // Leave a longer line over sustained bass intact for melody_attacks.
+            let continues = following.first().is_some_and(|beat| {
+                beat.written.is_none() && beat.attacks.iter().all(|n| n.track_index == track)
+            });
+            if !answered[0] || continues {
+                continue;
+            }
+        }
+        let mut line = Vec::<LeadStrum>::new();
+        let mut bass = section[0].bass;
+        for (i, beat) in section.iter().enumerate() {
+            if let Some(low) = beat
+                .attacks
+                .iter()
+                .filter(|n| n.track_index != track)
+                .min_by_key(|n| n.original)
+            {
+                bass = low.pitch.unwrap() % 12;
+            }
+            for &note in beat.attacks.iter().filter(|n| n.track_index == track) {
+                let pitch = note.pitch.unwrap();
+                if let Some(last) = line.last_mut() {
+                    let gap = note.start - last.notes[0].start;
+                    let articulated = (answered[i] || answered[last.beat])
+                        && last.notes.iter().any(|n| n.end <= note.start);
+                    if gap <= tolerance_us || (gap < QUICK_RUN_US && !articulated) {
+                        // One pad for a doubled melody or a quick roll.
+                        last.lead = last.lead.max(pitch);
+                        last.notes.push(note);
+                        continue;
+                    }
+                }
+                line.push(LeadStrum {
+                    beat: i,
+                    notes: vec![note],
+                    lead: pitch,
+                    bass,
+                });
+            }
+        }
+        if line.len() < 2 {
+            continue;
+        }
+        let slots = match_upper_line(&line, palette, None);
+        if slots.is_empty() {
+            continue;
+        }
+        for (strum, slot) in line.iter().zip(slots) {
+            // The upper voice owns the strum and its release. The bass
+            // contributes harmony without tapping between melody notes.
+            assign(result, strum.notes.iter(), pads[slot].binding, *id, None);
+            section[strum.beat].written.get_or_insert((slot, slot)).1 = slot;
+            *id += 1;
+        }
+        // A roll across a beat boundary can consume every upper note on
+        // the following beat. Do not add a second strum for the bass alone.
+        for i in 1..section.len() {
+            if section[i].written.is_none() {
+                section[i].written = section[i - 1].written.map(|(_, slot)| (slot, slot));
+            }
+        }
+    }
 }
 
 pub(in crate::player) fn plan_pad_accompaniment(
@@ -193,11 +762,25 @@ pub(in crate::player) fn plan_pad_accompaniment(
     }
     let source = source_notes(song, &enabled, &transform);
     let mut beats = Vec::<Beat>::new();
+    let ppqn = u64::from(song.ppqn.max(1));
+    let tolerance_us = tolerance_ms.saturating_mul(1000);
     for note in &source {
         if note.pitch.is_none() || result[note.index].is_some_and(|chord| !chord.trigger) {
             continue;
         }
-        let number = song.tempo_map.us_to_tick(note.start) / u64::from(song.ppqn.max(1));
+        let number = song.tempo_map.us_to_tick(note.start) / ppqn;
+        // A rolled attack can start just before a beat boundary. Keep its
+        // original onset and count it once against the arriving harmony.
+        if let Some(beat) = beats
+            .last_mut()
+            .filter(|b| b.number + 1 == number && note.start - b.attacks[0].start <= tolerance_us)
+        {
+            let beat_us = song.tempo_map.tick_to_us((number + 1) * ppqn)
+                - song.tempo_map.tick_to_us(number * ppqn);
+            if note.start - beat.attacks[0].start <= beat_us / 4 {
+                beat.number = number;
+            }
+        }
         if beats.last().is_none_or(|beat| beat.number != number) {
             beats.push(Beat {
                 number,
@@ -206,7 +789,11 @@ pub(in crate::player) fn plan_pad_accompaniment(
         }
         let beat = beats.last_mut().unwrap();
         if let Some(exact) = result[note.index] {
-            beat.written = Some(exact.binding);
+            let index = pads
+                .iter()
+                .position(|p| p.binding == exact.binding)
+                .unwrap();
+            beat.written.get_or_insert((index, index)).1 = index;
         }
         beat.attacks.push(*note);
     }
@@ -214,69 +801,57 @@ pub(in crate::player) fn plan_pad_accompaniment(
     let palette: Vec<_> = pads
         .iter()
         .map(|pad| {
-            let mask = super::pitch_classes(pad.pitch_classes.iter().copied());
-            (pad, mask, root_class(mask))
+            let mask = pitch_classes(pad.pitch_classes.iter().copied());
+            Harmony {
+                mask,
+                root: root_class(mask),
+                required_bass: pad.bass_pitch_class,
+            }
         })
         .collect();
-    let mut previous = None;
     let mut id = result
         .iter()
         .flatten()
         .map(|note| note.chord_id + 1)
         .max()
         .unwrap_or(0);
-    for (i, beat) in beats.iter().enumerate() {
-        if let Some(written) = beat.written {
-            previous = Some(written);
-            continue;
-        }
-        let anchor = beat.attacks[0].pitch.unwrap() % 12;
-        let bass = (0..12).max_by_key(|&pc| beat.bass_weight[pc]).unwrap() as u8;
-        let mut context = [0; 12];
-        for other in [
-            i.checked_sub(1).and_then(|n| beats.get(n)),
-            beats.get(i + 1),
-        ]
-        .into_iter()
-        .flatten()
-        .filter(|other| beat.number.abs_diff(other.number) == 1)
-        {
-            // Each neighboring beat gets an equal vote even across tempo changes.
-            let total = other.weight.iter().sum::<u64>().max(1);
-            for (out, weight) in context.iter_mut().zip(other.weight) {
-                *out += weight.saturating_mul(1000) / total;
+    for phrase in beats.chunk_by_mut(|a, b| a.number + 1 == b.number) {
+        plan_separate_tracks(phrase, pads, &palette, tolerance_us, &mut result, &mut id);
+        follow_bass(song, phrase, tolerance_us);
+        let planned: Vec<_> = phrase.iter().zip(harmonize(phrase, &palette)).collect();
+        for section in planned.chunk_by(|(a, x), (b, y)| {
+            a.written.is_none() && b.written.is_none() && a.bass_line == b.bass_line && x == y
+        }) {
+            let (first, Some(index)) = section[0] else {
+                continue;
+            };
+            if first.written.is_some() {
+                continue;
             }
-        }
-        let best = palette
-            .iter()
-            .enumerate()
-            .filter(|(_, (pad, _, _))| pad.bass_pitch_class.is_none_or(|p| p == bass))
-            .max_by_key(|(order, (pad, mask, root))| {
-                let covered = coverage(&beat.weight, *mask);
-                let bass_score = root.map_or(0, |pc| beat.bass_weight[usize::from(pc)]);
-                let distance = pad
-                    .pitch_classes
-                    .iter()
-                    .map(|pc| {
-                        let delta = anchor.abs_diff(*pc);
-                        delta.min(12 - delta)
-                    })
-                    .min()
-                    .unwrap_or(12);
-                (
-                    covered > 0,
-                    covered * 8 + bass_score * 3,
-                    std::cmp::Reverse(distance),
-                    std::cmp::Reverse(mask.count_ones()),
-                    coverage(&context, *mask),
-                    previous == Some(pad.binding),
-                    std::cmp::Reverse(*order),
-                )
-            });
-        if let Some((_, (pad, _, _))) = best {
-            assign(&mut result, beat.attacks.iter(), pad.binding, id, None);
-            id += 1;
-            previous = Some(pad.binding);
+            if let Some(groups) = melody_attacks(section, tolerance_us) {
+                let slots = match_upper_line(&groups, &palette, Some(index));
+                for (group, slot) in groups.iter().zip(slots) {
+                    assign(
+                        &mut result,
+                        group.notes.iter(),
+                        pads[slot].binding,
+                        id,
+                        None,
+                    );
+                    id += 1;
+                }
+                continue;
+            }
+            for (beat, _) in section {
+                assign(
+                    &mut result,
+                    beat.attacks.iter(),
+                    pads[index].binding,
+                    id,
+                    None,
+                );
+                id += 1;
+            }
         }
     }
     result
@@ -1150,6 +1725,14 @@ mod tests {
     }
 
     fn pad_plan(instrument_file: &str, source: &ParsedMidi) -> Vec<(u64, usize)> {
+        pad_plan_with_tolerance(instrument_file, source, 30)
+    }
+
+    fn pad_plan_with_tolerance(
+        instrument_file: &str,
+        source: &ParsedMidi,
+        tolerance_ms: u64,
+    ) -> Vec<(u64, usize)> {
         let instrument: InstrumentConfigJson = serde_json::from_str(instrument_file).unwrap();
         let layout = serde_json::from_str(include_str!(
             "../../../../src-tauri/resources/defaults/KeyboardLayouts/Genshin_QWERTY_Chords.json"
@@ -1160,7 +1743,7 @@ mod tests {
         plan_pad_accompaniment(
             source,
             mapping.chord_pads(),
-            30,
+            tolerance_ms,
             |_, _| true,
             |p, _| Some(p),
         )
@@ -1183,14 +1766,497 @@ mod tests {
     const UKULELE: &str = include_str!("../../../../src-tauri/resources/defaults/Games/Genshin Impact/Instruments/Strings/Ukulele.json");
     const EUPHONIA: &str = include_str!("../../../../src-tauri/resources/defaults/Games/Genshin Impact/Instruments/Strings/LingeringEuphonia.json");
 
-    #[test]
-    fn pads_fill_seven_melody_beats_and_follow_arpeggiated_harmony() {
-        let scale: Vec<_> = [60, 62, 64, 65, 67, 69, 71]
-            .into_iter()
+    fn quarter_notes(pitches: &[u8], duration: u64) -> ParsedMidi {
+        let notes: Vec<_> = pitches
+            .iter()
             .enumerate()
-            .map(|(i, pitch)| (i as u64 * 500_000, i as u64 * 500_000 + 125_000, pitch))
+            .map(|(i, &pitch)| {
+                let at = i as u64 * 500_000;
+                (at, at + duration, pitch)
+            })
             .collect();
-        let arpeggios = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]];
+        song(&notes)
+    }
+
+    #[test]
+    fn broken_chords_across_beats_keep_their_harmony() {
+        // One note on each beat, with no simultaneous triad to detect.
+        let source = quarter_notes(
+            &[
+                60, 64, 67, 64, 57, 60, 64, 60, 53, 57, 60, 57, 55, 59, 62, 59,
+            ],
+            300_000,
+        );
+        let planned = pad_plan(UKULELE, &source);
+        assert_eq!(
+            planned.iter().map(|(_, slot)| *slot).collect::<Vec<_>>(),
+            [0, 0, 0, 0, 5, 5, 5, 5, 3, 3, 3, 3, 4, 4, 4, 4]
+        );
+    }
+
+    #[test]
+    fn passing_notes_between_written_strums_do_not_change_the_chord() {
+        let source = song(&[
+            (0, 300_000, 48),
+            (0, 300_000, 64),
+            (0, 300_000, 67),
+            (500_000, 580_000, 74),
+            (1_000_000, 1_300_000, 60),
+            (1_000_000, 1_300_000, 64),
+            (1_000_000, 1_300_000, 67),
+        ]);
+        assert_eq!(
+            pad_plan(UKULELE, &source),
+            [(0, 0), (500_000, 0), (1_000_000, 0)]
+        );
+    }
+
+    #[test]
+    fn a_short_pickup_and_downbeat_do_not_double_strum() {
+        let source = song(&[
+            (490_000, 530_000, 60),
+            (500_000, 850_000, 64),
+            (620_000, 900_000, 67),
+        ]);
+        assert_eq!(pad_plan(UKULELE, &source), [(490_000, 0)]);
+    }
+
+    #[test]
+    fn low_bass_line_keeps_its_root_changes_without_a_melody_track() {
+        for duration in [125_000, 400_000] {
+            let source = quarter_notes(&[36, 43, 45, 41, 36, 43, 45, 41], duration);
+            let planned = pad_plan(UKULELE, &source);
+            assert_eq!(
+                planned.iter().map(|(_, slot)| *slot).collect::<Vec<_>>(),
+                [0, 4, 5, 3, 0, 4, 5, 3]
+            );
+        }
+    }
+
+    #[test]
+    fn default_pads_have_distinct_top_notes_and_keep_all_their_chord_tones() {
+        let instrument: InstrumentConfigJson = serde_json::from_str(UKULELE).unwrap();
+        let voices: Vec<_> = instrument
+            .chords
+            .iter()
+            .map(|pad| pad_voicing(&pad.pitch_classes))
+            .collect();
+        assert_eq!(
+            voices,
+            [
+                vec![52, 55, 60],
+                vec![53, 57, 62],
+                vec![55, 59, 64],
+                vec![57, 60, 65],
+                vec![59, 62, 67],
+                vec![60, 64, 69],
+                vec![62, 65, 67, 71],
+            ]
+        );
+        for (pad, notes) in instrument.chords.iter().zip(voices) {
+            assert_eq!(
+                pitch_classes(notes),
+                pitch_classes(pad.pitch_classes.iter().copied())
+            );
+        }
+    }
+
+    #[test]
+    fn nearest_pad_tone_compares_across_octaves_and_breaks_ties_downward() {
+        let em = pitch_classes([4, 7, 11]);
+        assert_eq!(nearest_pad_tone(em, 60), 59);
+        assert_eq!(nearest_pad_tone(em, 64), 64);
+        assert_eq!(nearest_pad_tone(em, 69), 67);
+    }
+
+    #[test]
+    fn short_piano_phrases_keep_each_lower_reply_even_under_a_held_accent() {
+        let mut notes = vec![];
+        let mut onsets = vec![];
+        for (i, (bass, upper, accent, reply)) in [
+            (43, 66, None, 62),
+            (43, 64, None, 62),
+            (44, 66, None, 62),
+            (46, 62, None, 61),
+            (43, 66, Some(71), 62),
+            (43, 64, Some(69), 62),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let at = i as u64 * 1_500_000;
+            notes.extend([
+                (at, at + 1_290_000, bass),
+                (at, at + 283_000, upper),
+                (at + 299_000, at + 1_290_000, reply),
+            ]);
+            if let Some(pitch) = accent {
+                notes.push((at, at + 1_200_000, pitch));
+            }
+            onsets.extend([at, at + 299_000]);
+        }
+        let mut source = song(&notes);
+        for event in &mut source.events {
+            event.track_index = usize::from(event.note < 48);
+        }
+        let strums = pad_plan_with_tolerance(UKULELE, &source, 100);
+        assert_eq!(strums.iter().map(|p| p.0).collect::<Vec<_>>(), onsets);
+        let instrument: InstrumentConfigJson = serde_json::from_str(UKULELE).unwrap();
+        let tops: Vec<_> = strums
+            .iter()
+            .map(|&(_, slot)| {
+                *pad_voicing(&instrument.chords[slot].pitch_classes)
+                    .last()
+                    .unwrap()
+            })
+            .collect();
+        assert!(tops.chunks_exact(2).all(|pair| pair[0] > pair[1]));
+        assert_eq!(tops[0..2], tops[4..6]);
+        assert!(tops[8] > tops[0] && tops[10] > tops[2]);
+    }
+
+    #[test]
+    fn articulated_pickup_and_final_note_follow_the_run_across_tempo_changes() {
+        // A G pickup, F# over bass, a D reply and a final B on the next beat.
+        // Only the middle two attacks share a beat. The outer gaps are <180ms.
+        for quarter in [447_761, 480_000] {
+            let beat = u64::from(quarter);
+            let pickup = 500_000 - beat / 3;
+            let reply = 500_000 + beat * 2 / 3;
+            let tail = 500_000 + beat;
+            let mut source = song(&[
+                (pickup, 490_000, 50),
+                (pickup, 490_000, 67),
+                (500_000, tail, 44),
+                (500_000, reply - 10_000, 59),
+                (500_000, reply - 10_000, 66),
+                (reply, tail - 10_000, 62),
+                (tail, tail + 700_000, 59),
+            ]);
+            source.tempo_map = TempoMap::new(480, &[(480, quarter)]);
+            for event in &mut source.events {
+                event.track_index = usize::from(event.note < 57);
+            }
+            let strums = pad_plan_with_tolerance(UKULELE, &source, 100);
+            assert_eq!(
+                strums.iter().map(|p| p.0).collect::<Vec<_>>(),
+                [pickup, 500_000, reply, tail]
+            );
+            // The bundled row is ordered by ascending top voice.
+            assert!(strums.windows(2).all(|w| w[0].1 > w[1].1));
+        }
+    }
+
+    #[test]
+    fn a_rolled_or_unreleased_upper_chord_still_uses_one_pad() {
+        for (release, next) in [(90_000, 100_000), (400_000, 149_000)] {
+            let mut source = song(&[(0, 600_000, 43), (0, release, 66), (next, 450_000, 62)]);
+            for event in &mut source.events {
+                event.track_index = usize::from(event.note == 43);
+            }
+            assert_eq!(pad_plan_with_tolerance(UKULELE, &source, 100).len(), 1);
+        }
+    }
+
+    #[test]
+    fn separate_melody_keeps_syncopation_and_steps_over_alternating_octaves() {
+        let mut notes = vec![];
+        let mut melody = vec![];
+        for (bar, (bass, line)) in [
+            (30, [70, 70, 70, 71, 66, 70]),
+            (25, [68, 68, 68, 70, 61, 68]),
+            (27, [66, 66, 66, 66, 61, 68]),
+            (23, [66, 66, 66, 65, 66, 68]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let start = bar as u64 * 2_000_000;
+            for i in 0..8 {
+                let at = start + i * 250_000;
+                notes.push((at, at + 240_000, bass + 12 * (i % 2) as u8));
+            }
+            for (unit, pitch) in [0, 3, 6, 9, 12, 14].into_iter().zip(line) {
+                let at = start + unit * 125_000;
+                notes.push((at, at + 230_000, pitch));
+                melody.push((at, pitch));
+            }
+        }
+        let mut source = song(&notes);
+        for event in &mut source.events {
+            event.track_index = usize::from(event.note < 50);
+        }
+        let instrument: InstrumentConfigJson = serde_json::from_str(UKULELE).unwrap();
+        let strums = pad_plan(UKULELE, &source);
+        assert_eq!(
+            strums.iter().map(|s| s.0).collect::<Vec<_>>(),
+            melody.iter().map(|s| s.0).collect::<Vec<_>>()
+        );
+        let mut previous = None;
+        for ((_, slot), (_, pitch)) in strums.iter().zip(melody) {
+            let pad = &instrument.chords[*slot];
+            let top = *pad_voicing(&pad.pitch_classes).last().unwrap();
+            assert!(top.abs_diff(pitch) <= 1);
+            if let Some((prev, prev_top)) = previous {
+                assert_eq!(pitch.cmp(&prev), top.cmp(&prev_top));
+            }
+            previous = Some((pitch, top));
+        }
+    }
+
+    #[test]
+    fn upper_line_bridges_a_bass_rest_and_respects_rolls_and_written_strums() {
+        let mut source = song(&[
+            (0, 420_000, 30),
+            (0, 320_000, 82),
+            (485_000, 740_000, 71),
+            (505_000, 740_000, 83),
+            (1_000_000, 1_350_000, 25),
+            (1_000_000, 1_320_000, 85),
+            (1_500_000, 1_850_000, 48),
+            (1_505_000, 1_850_000, 64),
+            (1_510_000, 1_850_000, 67),
+        ]);
+        for event in &mut source.events {
+            event.track_index = usize::from(event.note < 50);
+        }
+        let instrument: InstrumentConfigJson = serde_json::from_str(UKULELE).unwrap();
+        let layout = serde_json::from_str(include_str!(
+            "../../../../src-tauri/resources/defaults/KeyboardLayouts/Genshin_QWERTY_Chords.json"
+        ))
+        .unwrap();
+        let mapping = NoteKeyMapping::from_pairs(KeyboardLayout::Diatonic21, &[])
+            .with_chord_pads(&instrument, &layout);
+        let plan = plan_pad_accompaniment(
+            &source,
+            mapping.chord_pads(),
+            30,
+            |_, _| true,
+            |p, _| Some(p),
+        );
+        let hits: Vec<_> = plan
+            .iter()
+            .zip(&source.events)
+            .filter_map(|(c, e)| c.filter(|c| c.trigger).map(|c| (e.time_us, c.exact_match)))
+            .collect();
+        assert_eq!(
+            hits,
+            [
+                (0, false),
+                (485_000, false),
+                (1_000_000, false),
+                (1_500_000, true)
+            ]
+        );
+        assert_eq!(pad_plan(UKULELE, &source).last(), Some(&(1_500_000, 0)));
+    }
+
+    #[test]
+    fn a_moving_line_above_bass_keeps_its_pulse_across_the_midi_grid() {
+        // The recorded subdivision is about 330ms, but MIDI quarters are 500ms.
+        let mut notes = vec![(0, 2_500_000, 28), (5_000, 2_500_000, 40)];
+        let attacks = [
+            0, 350_000, 680_000, 1_015_000, 1_340_000, 1_660_000, 1_990_000, 2_310_000,
+        ];
+        let line = [52, 59, 56, 64, 59, 52, 69, 59];
+        for (at, pitch) in attacks.into_iter().zip(line) {
+            notes.push((at, at + 290_000, pitch));
+        }
+        notes.extend([
+            (2_640_000, 3_000_000, 24),
+            (2_645_000, 3_000_000, 36),
+            (2_646_000, 2_970_000, 52),
+        ]);
+        let planned = pad_plan(UKULELE, &song(&notes));
+        assert_eq!(
+            planned.iter().map(|p| p.0).collect::<Vec<_>>(),
+            [attacks.as_slice(), &[2_640_000]].concat()
+        );
+        assert_eq!(planned[0].1, 2); // Em bass
+        assert_eq!(planned[8].1, 0); // C bass
+        let instrument: InstrumentConfigJson = serde_json::from_str(UKULELE).unwrap();
+        let tops: Vec<_> = planned
+            .iter()
+            .map(|&(_, slot)| {
+                *pad_voicing(&instrument.chords[slot].pitch_classes)
+                    .last()
+                    .unwrap()
+            })
+            .collect();
+        for (source, played) in line.windows(2).zip(tops.windows(2)) {
+            assert_eq!(source[1].cmp(&source[0]), played[1].cmp(&played[0]));
+        }
+        // E4 and the higher A4 both rise from the same short figure.
+        // Following just the direction used to play both peaks on Am.
+        assert!(tops[6] > tops[3]);
+        assert_eq!(tops[1], tops[4]);
+        assert_eq!(tops[1], tops[7]);
+    }
+
+    #[test]
+    fn a_high_pickup_before_the_bass_can_fall_into_the_downbeat() {
+        let source = song(&[
+            (0, 280_000, 71),
+            (315_000, 1_480_000, 28),
+            (317_000, 1_480_000, 40),
+            (320_000, 610_000, 52),
+            (650_000, 930_000, 59),
+            (980_000, 1_270_000, 56),
+            (1_310_000, 1_580_000, 64),
+        ]);
+        let strums = pad_plan(UKULELE, &source);
+        assert_eq!(strums.len(), 5);
+        assert_eq!(strums[1], (315_000, 2)); // Em on the actual octave bass.
+        let instrument: InstrumentConfigJson = serde_json::from_str(UKULELE).unwrap();
+        let top = |slot: usize| {
+            *pad_voicing(&instrument.chords[slot].pitch_classes)
+                .last()
+                .unwrap()
+        };
+        assert!(top(strums[0].1) > top(strums[1].1));
+    }
+
+    #[test]
+    fn changing_octave_bass_guides_a_repeated_upper_arpeggio() {
+        for duration in [70_000, 1_950_000] {
+            let mut notes = vec![];
+            for (bar, bass) in [28, 24, 26, 28].into_iter().enumerate() {
+                let start = bar as u64 * 2_000_000;
+                notes.push((start, start + duration, bass));
+                notes.push((start, start + duration, bass + 12));
+                for beat in 0..4 {
+                    for (i, pitch) in [64, 68, 71].into_iter().enumerate() {
+                        let at = start + beat * 500_000 + i as u64 * 150_000;
+                        notes.push((at, at + 120_000, pitch));
+                    }
+                }
+            }
+            let slots = |notes: &[_]| {
+                pad_plan(UKULELE, &song(notes))
+                    .into_iter()
+                    .map(|(_, slot)| slot)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                slots(&notes),
+                [2, 2, 2, 2, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2]
+            );
+
+            // A manual shift puts Ab and Bb outside the entire palette.
+            // They should still suggest different substitutes over C-E-G.
+            for (_, _, pitch) in &mut notes {
+                *pitch -= 4;
+            }
+            let shifted = slots(&notes);
+            assert_eq!(&shifted[..4], &[0; 4]);
+            assert_eq!(&shifted[4..8], &[5; 4]);
+            assert!(matches!(shifted[8], 1 | 6));
+            assert_eq!(&shifted[8..12], &[shifted[8]; 4]);
+            assert_eq!(&shifted[12..], &[0; 4]);
+        }
+    }
+
+    #[test]
+    fn short_bass_octaves_align_strums_and_reset_on_a_rest_or_written_chord() {
+        let mut notes = vec![
+            (0, 80_000, 28),
+            (0, 80_000, 40),
+            (5_300_000, 5_370_000, 24),
+            (5_300_000, 5_370_000, 36),
+            (5_500_000, 5_820_000, 62),
+            (5_500_000, 5_820_000, 65),
+            (5_500_000, 5_820_000, 69),
+            (6_000_000, 6_300_000, 65),
+            (7_000_000, 7_050_000, 28),
+            (7_000_000, 7_050_000, 40),
+            (8_000_000, 8_300_000, 65),
+        ];
+        for i in 0..=10 {
+            let at = i * 500_000;
+            notes.push((at, at + 200_000, 71));
+            notes.push((at + 100_000, at + 300_000, 74));
+        }
+        let plan = pad_plan(UKULELE, &song(&notes));
+        assert!(plan[..10].iter().all(|&(_, slot)| slot == 2));
+        assert_eq!(
+            &plan[10..],
+            &[
+                (5_300_000, 0),
+                (5_500_000, 1),
+                (6_000_000, 1),
+                (7_000_000, 2),
+                (8_000_000, 3)
+            ]
+        );
+    }
+
+    #[test]
+    fn two_exact_strums_in_one_beat_guide_opposite_sides_of_the_phrase() {
+        // G can belong to either C or Em. Follow the nearer written chord.
+        let source = song(&[
+            (0, 300_000, 67),
+            (500_000, 650_000, 60),
+            (500_000, 650_000, 64),
+            (500_000, 650_000, 67),
+            (750_000, 900_000, 64),
+            (750_000, 900_000, 67),
+            (750_000, 900_000, 71),
+            (1_000_000, 1_250_000, 67),
+        ]);
+        assert_eq!(
+            pad_plan(UKULELE, &source),
+            [(0, 0), (500_000, 0), (750_000, 2), (1_000_000, 2)]
+        );
+    }
+
+    #[test]
+    fn chromatic_pickups_follow_context_and_rests_reset_it() {
+        let source = song(&[
+            (0, 300_000, 70),
+            (500_000, 800_000, 67),
+            (1_000_000, 1_300_000, 71),
+            (1_500_000, 1_800_000, 62),
+            (3_000_000, 3_300_000, 70),
+        ]);
+        // Bb leads into G major. After the rest it should prefer a pad a
+        // semitone away (Dm, the first such pad).
+        assert_eq!(
+            pad_plan(UKULELE, &source),
+            [
+                (0, 4),
+                (500_000, 4),
+                (1_000_000, 4),
+                (1_500_000, 4),
+                (3_000_000, 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn short_and_held_scale_notes_keep_the_same_harmony_and_pulse() {
+        for duration in [50_000, 125_000, 500_000] {
+            let source = quarter_notes(&[60, 62, 64, 65, 67, 69, 71, 72], duration);
+            let expected: Vec<_> = [0, 0, 0, 3, 4, 4, 4, 0]
+                .into_iter()
+                .enumerate()
+                .map(|(i, slot)| (i as u64 * 500_000, slot))
+                .collect();
+            for inst in [UKULELE, EUPHONIA] {
+                assert_eq!(pad_plan(inst, &source), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn pads_follow_one_beat_arpeggios_including_the_dominant_seventh() {
+        let arpeggios: &[&[u8]] = &[
+            &[60, 64, 67],
+            &[57, 60, 64],
+            &[53, 57, 60],
+            &[55, 59, 62],
+            &[60, 64, 67],
+            &[55, 59, 62, 65],
+        ];
         let mut notes = vec![];
         for (i, pitches) in arpeggios.iter().enumerate() {
             for (j, &pitch) in pitches.iter().enumerate() {
@@ -1199,18 +2265,16 @@ mod tests {
             }
         }
         for inst in [UKULELE, EUPHONIA] {
-            let planned = pad_plan(inst, &song(&scale));
-            assert_eq!(
-                planned.iter().map(|(_, pad)| *pad).collect::<Vec<_>>(),
-                [0, 1, 2, 3, 4, 5, 2]
-            );
-            assert_eq!(
-                planned.iter().map(|(at, _)| *at).collect::<Vec<_>>(),
-                scale.iter().map(|(at, _, _)| *at).collect::<Vec<_>>()
-            );
             assert_eq!(
                 pad_plan(inst, &song(&notes)),
-                [(0, 0), (500_000, 5), (1_000_000, 3), (1_500_000, 4)]
+                [
+                    (0, 0),
+                    (500_000, 5),
+                    (1_000_000, 3),
+                    (1_500_000, 4),
+                    (2_000_000, 0),
+                    (2_500_000, 6)
+                ]
             );
         }
     }

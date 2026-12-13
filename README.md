@@ -36,7 +36,7 @@
 | **Heartopia** | Piano variations, plus string, wind, and percussion instruments in two-row and three-row layouts |
 | **Core Keeper** | Pocket Piano, Drumkit, Cello, Harp, Flute, and Ocarina |
 | **Harry Potter: Magic Awakened (HPMA)** | Piano (14-key and 36-key) |
-| **Petit Planet** | Melody Recorder, Melody Mini Guitar (Keyboard and pad-only Chords modes), Melody Maracas, and Melody Mini Snare Drum (F and J) |
+| **Petit Planet** | Melody Recorder, Melody Mini Guitar, Melody Maracas, and Melody Mini Snare Drum |
 
 See the [Support wiki page][wiki-support] for details on supported games, instruments, and keyboard layouts.
 
@@ -69,13 +69,14 @@ Here's where the main controls live. The annotated screenshots use the current i
 * **Hold Notes and Tap Threshold** - Choose between short key taps and held notes, or tap short notes while holding longer ones.
 * **Merge Notes** - Join repeated notes of the same pitch when they overlap or fall within your chosen gap. Try it on songs where repeated taps sound too busy.
 * **Guitar Pro & MIDI support** - Import and scan both standard MIDI (`.mid`, `.midi`) and Guitar Pro tabs (`.gp`, `.gpx`, `.gp5`, `.gp4`, `.gp3`). Guitar Pro files expand repeats, alternate endings, and Da Capo / Dal Segno / Coda jumps, and supply written chord marks and brush/strum directions to the guitar arranger.
-* **Chord & Fret Instruments** - Switch between **Keyboard** and pad-only **Chords** modes on Genshin's Ukulele and Lingering Euphonia, or use **Keyboard**, **Chords**, **Frets**, and **Mixed** modes on NTE's Guitar.
+* **Chord pads** - Switch from **Keyboard** to **Chords** on Genshin Impact's Ukulele or Lingering Euphonia, or on Petit Planet's Melody Mini Guitar.
+* **Guitar modes** - NTE's Guitar supports **Keyboard**, **Chords**, **Frets**, and **Mixed** modes.
 * **Default configuration updates** - Add missing bundled layouts and instruments on launch. A setup screen reviews changed JSON and duplicate IDs before the player initializes, with opt-in replacement and backed-up removal of older duplicates. See [custom configurations][wiki-config].
 * **Pedals and layouts** - Use sustain, sostenuto, and soft pedals where supported. Edit pedal bindings for the selected keyboard layout, and choose from QWERTY, QWERTZ, AZERTY, Dvorak, and other available mappings.
 
 Every game's instrument behaves a little differently. Preview your changes, then try a short section in-game to find what sounds best.
 
-For setup, page/mode synchronization, and limitations on NTE's **Guitar** (**Keyboard**, **Chords**, **Frets**, and **Mixed** modes) and pad-only **Chords** instruments (Genshin Impact's **Ukulele** and **Lingering Euphonia**), see the [Guitar Modes][wiki-guitar], [Chord Pads Mode][wiki-chords], and [custom configurations][wiki-config] guides on the wiki.
+For setup, page and mode synchronization, and limitations, see the [Guitar Modes][wiki-guitar], [Chord Pads Mode][wiki-chords], and [custom configurations][wiki-config] guides on the wiki.
 
 ### Listen Before You Play
 

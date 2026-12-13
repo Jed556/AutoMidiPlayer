@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
   import { playbackStore } from '../../state/playbackStore.svelte';
+  import { gameStore } from '../../state/gameStore.svelte';
   import { animationStore } from '../../state/animationStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import { popupScaleIn } from '../../utils/transitions';
@@ -111,7 +112,7 @@
   });
 
   let currentTransposeIcon = $derived.by(() => {
-    const mode = playbackStore.transposeMode;
+    const mode = playbackStore.effectiveTransposeMode;
     if (mode === 'Smart') return 'TransposeSmart';
     if (mode === 'Up') return 'TransposeUp';
     if (mode === 'Down') return 'TransposeDown';
@@ -120,7 +121,7 @@
 
   let isKeyActive = $derived(playbackStore.keyOffset !== 0);
   let isSpeedActive = $derived(playbackStore.playbackSpeed !== 1.0);
-  let isTransposeActive = $derived(playbackStore.transposeMode !== 'Ignore');
+  let isTransposeActive = $derived(playbackStore.effectiveTransposeMode !== 'Ignore');
 
   let openDownward = $state(false);
 
@@ -512,15 +513,16 @@
       class:compact={isCompact}
       class:active={isTransposeActive}
       class:open={transposeMenuOpen}
+      disabled={gameStore.isChordPadsMode}
       data-tooltip-disabled={transposeMenuOpen || isAnyMenuOpen ? 'true' : undefined}
       onclick={(e) => { e.stopPropagation(); tooltipManager.hide(); checkAvailableSpace(e); transposeDropdown.isOpen = !transposeMenuOpen; }}
-      title={transposeMenuOpen || isAnyMenuOpen ? undefined : `${t('player.transposeTooltip')} (${t('player.transpose' + playbackStore.transposeMode)})`}
+      title={transposeMenuOpen || isAnyMenuOpen ? undefined : `${t('player.transposeTooltip')} (${t('player.transpose' + playbackStore.effectiveTransposeMode)})`}
     >
       <FluentIcon name={currentTransposeIcon} size={20} class="btn-icon" />
-      <span class="btn-text" use:smoothWidth={{ text: t('player.transpose' + playbackStore.transposeMode), compact: isCompact }}>{t('player.transpose' + playbackStore.transposeMode)}</span>
+      <span class="btn-text" use:smoothWidth={{ text: t('player.transpose' + playbackStore.effectiveTransposeMode), compact: isCompact }}>{t('player.transpose' + playbackStore.effectiveTransposeMode)}</span>
     </button>
 
-    {#if transposeMenuOpen}
+    {#if transposeMenuOpen && !gameStore.isChordPadsMode}
       <div
         class="dropdown-popup transpose-popup"
         use:transposeDropdown.layer

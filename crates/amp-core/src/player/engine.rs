@@ -85,16 +85,57 @@ fn sync_game_pedals(simulator: &mut KeySimulator, mapping: &NoteKeyMapping, stat
         [state.sustain, state.sostenuto, state.una_corda], enabled);
 }
 
+// A pad is one timed attack with several sounding pitches. Keep one owner
+// so its source note's release cannot cut the strum short.
+enum LiveVoice {
+    Note {
+        pitch: Option<u8>,
+        synth_note: Option<(u8, u8)>,
+    },
+    Pad {
+        channel: u8,
+        pitches: Vec<u8>,
+    },
+}
+
+impl LiveVoice {
+    fn pitches(&self) -> &[u8] {
+        match self {
+            Self::Note { pitch, .. } => pitch.as_slice(),
+            Self::Pad { pitches, .. } => pitches,
+        }
+    }
+}
+
 struct LiveNote {
-    pitch: Option<u8>,
+    voice: LiveVoice,
     key: Option<Key>,
     track_index: usize,
-    synth_note: Option<(u8, u8)>,
     started: Instant,
     duration_us: Option<u64>,
     deadline: Option<Instant>,
     adapted_timing: bool,
     chord_pad: bool,
+}
+
+// Mixed layouts also have chord bindings, but switch between chords and frets.
+fn chord_preview_program(mapping: &NoteKeyMapping, mode: SynthMode) -> Option<u8> {
+    const STEEL_STRING_GUITAR: u8 = 25; // General MIDI, zero-based
+    (mode == SynthMode::Adapted && mapping.is_chord_only() && !mapping.is_mixed())
+        .then_some(STEEL_STRING_GUITAR)
+}
+
+// A pad strum owns its release even when the MIDI sustain pedal is down.
+fn sync_synth_timing(
+    synth: &AudioSynth,
+    listen: bool,
+    mode: SynthMode,
+    follow: bool,
+    mapping: &NoteKeyMapping,
+) {
+    synth.set_enforce_note_durations(
+        listen && mode == SynthMode::Adapted && (follow || mapping.is_pad_only()),
+    );
 }
 
 fn next_note_deadline(keys: &KeyReleases, notes: &HashMap<usize, LiveNote>) -> Option<Instant> {
@@ -106,12 +147,21 @@ fn finish_live_note(
     callback: &Arc<dyn Fn(PlayerEvent) + Send + Sync>,
 ) -> bool {
     let Some(note) = notes.remove(&owner) else { return false };
-    if let Some((channel, pitch)) = note.synth_note {
-        if !notes.values().any(|note| note.synth_note == Some((channel, pitch))) {
-            if let Some(synth) = synth { synth.note_off(channel, pitch); }
+    if let Some(synth) = synth {
+        match &note.voice {
+            LiveVoice::Note { synth_note: Some((channel, pitch)), .. } => {
+                if !notes.values().any(|n| matches!(&n.voice,
+                    LiveVoice::Note { synth_note: Some((c, p)), .. } if c == channel && p == pitch)) {
+                    synth.note_off(*channel, *pitch);
+                }
+            }
+            LiveVoice::Pad { channel, pitches } => {
+                for &pitch in pitches { synth.note_off(*channel, pitch); }
+            }
+            _ => {}
         }
     }
-    if let Some(pitch) = note.pitch {
+    for &pitch in note.voice.pitches() {
         callback(PlayerEvent::NoteHit { note: pitch, is_on: false });
     }
     true
@@ -121,8 +171,8 @@ fn publish_live_notes(
     notes: &HashMap<usize, LiveNote>, active: &mut HashSet<u8>, tracks: &mut HashSet<ActiveTrackNote>,
     callback: &Arc<dyn Fn(PlayerEvent) + Send + Sync>,
 ) {
-    let next_active: HashSet<_> = notes.values().filter_map(|note| note.pitch).collect();
-    let next_tracks: HashSet<_> = notes.values().filter_map(|note| note.pitch.map(|pitch| ActiveTrackNote {
+    let next_active: HashSet<_> = notes.values().flat_map(|note| note.voice.pitches().iter().copied()).collect();
+    let next_tracks: HashSet<_> = notes.values().flat_map(|note| note.voice.pitches().iter().map(|&pitch| ActiveTrackNote {
         pitch, track_index: note.track_index,
     })).collect();
     if *active != next_active || *tracks != next_tracks {
@@ -146,6 +196,16 @@ pub struct ArrangementState {
     pub timbre: Option<&'static str>,
     pub omitted_melody: usize,
     pub omitted_accompaniment: usize,
+}
+
+impl ArrangementState {
+    fn show_pad(&mut self, slot: usize) {
+        self.mode = Some("chords");
+        self.slot = Some(slot);
+        self.page = None;
+        self.strings = 0;
+        self.strum = None;
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -830,6 +890,7 @@ fn run_playback_loop(
     let mut rebuild_notes = note_processing.merge_notes;
     let mut rebuild_chords = true;
     let mut chord_notes: Vec<Option<ChordNote>> = Vec::new();
+    let mut pad_releases = HashMap::new();
     let mut triggered_chords = HashSet::new();
     let mut hold_notes = crate::settings::defaults::value("/defaultHoldNotes");
     let mut tap_threshold_ms = crate::settings::defaults::value("/defaultTapThresholdMs");
@@ -1264,10 +1325,11 @@ fn run_playback_loop(
                     if game_preview_follow_note_timing != enabled { midi.clear(&mut key_sim, &audio_synth); }
                     game_preview_follow_note_timing = enabled;
                     if let Some(ref synth) = audio_synth {
-                        synth.set_enforce_note_durations(listen_mode && synth_mode == SynthMode::Adapted && enabled);
+                        sync_synth_timing(synth, listen_mode, synth_mode, enabled, &mapping);
                     }
                     if listen_mode && synth_mode == SynthMode::Adapted {
                         for (&owner, note) in &mut live_notes {
+                            if note.chord_pad { continue; }
                             note.adapted_timing = enabled;
                             if !enabled {
                                 // Taps may outlive their source NoteOff. Finish those
@@ -1384,7 +1446,7 @@ fn run_playback_loop(
                     if listen_mode != enabled { midi.clear(&mut key_sim, &audio_synth); }
                     listen_mode = enabled;
                     if let Some(ref synth) = audio_synth {
-                        synth.set_enforce_note_durations(listen_mode && synth_mode == SynthMode::Adapted && game_preview_follow_note_timing);
+                        sync_synth_timing(synth, listen_mode, synth_mode, game_preview_follow_note_timing, &mapping);
                     }
                     active_held_notes.clear();
                     live_notes.clear();
@@ -1411,9 +1473,16 @@ fn run_playback_loop(
                 }
                 Command::SetSynthMode(mode) => {
                     if synth_mode != mode { midi.clear(&mut key_sim, &audio_synth); }
+                    if listen_mode && chord_preview_program(&mapping, synth_mode) != chord_preview_program(&mapping, mode) {
+                        active_held_notes.clear();
+                        while let Some(&owner) = live_notes.keys().next() {
+                            finish_live_note(owner, &mut live_notes, &audio_synth, &callback);
+                        }
+                        publish_live_notes(&live_notes, &mut active_notes, &mut active_track_notes, &callback);
+                    }
                     synth_mode = mode;
                     if let Some(ref synth) = audio_synth {
-                        synth.set_enforce_note_durations(listen_mode && synth_mode == SynthMode::Adapted && game_preview_follow_note_timing);
+                        sync_synth_timing(synth, listen_mode, synth_mode, game_preview_follow_note_timing, &mapping);
                     }
                 }
                 Command::SetMasterVolume(vol) => {
@@ -1439,7 +1508,7 @@ fn run_playback_loop(
                     audio_synth = s;
                     if let Some(ref synth) = audio_synth {
                         synth.set_volume_normalization(volume_normalization);
-                        synth.set_enforce_note_durations(listen_mode && synth_mode == SynthMode::Adapted && game_preview_follow_note_timing);
+                        sync_synth_timing(synth, listen_mode, synth_mode, game_preview_follow_note_timing, &mapping);
                     }
                 }
                 Command::SetMapping(new_mapping) => {
@@ -1474,12 +1543,17 @@ fn run_playback_loop(
                     max_pitch = new_max;
                     playable_notes = new_mapping.playable_notes().to_vec();
                     mapping = new_mapping;
+                    if let Some(ref synth) = audio_synth {
+                        sync_synth_timing(synth, listen_mode, synth_mode, game_preview_follow_note_timing, &mapping);
+                    }
                 }
                 Command::TapNote { pitch, listen_mode: tap_listen } => {
                     let now = Instant::now();
                     if tap_listen {
                         if let Some(synth) = &audio_synth {
-                            synth.for_source(2).note_on(0, pitch, 100);
+                            synth.for_source(2).note_on_with_program(
+                                0, pitch, 100, chord_preview_program(&mapping, synth_mode),
+                            );
                             preview_audio.insert(pitch, now + Duration::from_millis(150));
                         }
                     } else if send_input {
@@ -1627,7 +1701,7 @@ fn run_playback_loop(
                 let enabled = |index: usize, event: &crate::midi::TimedNoteEvent| frozen.get(index).is_none_or(Option::is_none)
                         && !muted_tracks.contains(&event.track_index)
                         && ((event.velocity as f32) * track_volumes.get(&event.track_index).copied().unwrap_or(1.0)).round() > 0.0;
-                let pad_only = !mapping.chord_pads().is_empty() && mapping.chord_wheel().is_none() && mapping.is_chord_only();
+                let pad_only = mapping.is_pad_only();
                 let transform = |pitch, time_us: u64| {
                     let marker = key_markers_enabled.then(|| get_active_marker(&key_markers, (time_us + 10_000) / 1000)).flatten();
                     let offset = marker.map(|m| m.key_offset).unwrap_or(key_offset);
@@ -1681,6 +1755,16 @@ fn run_playback_loop(
                 }
             }
             chord_notes = planned;
+            // When in-game durations are disabled, let the pad ring until
+            // its group's final MIDI release or the next strum, whichever comes first.
+            pad_releases.clear();
+            if let Some(song) = current_song.as_ref().filter(|_| mapping.is_pad_only()) {
+                for (event, note) in song.events.iter().zip(&chord_notes) {
+                    if let Some(note) = note.filter(|_| !event.is_note_on || event.velocity == 0) {
+                        pad_releases.insert(note.chord_id, event.time_us);
+                    }
+                }
+            }
             let previous = arrangement.clone();
             arrangement = ArrangementState { omitted_melody: omissions.0, omitted_accompaniment: omissions.1, ..Default::default() };
             arrangement_clear_at = None;
@@ -1834,7 +1918,10 @@ fn run_playback_loop(
                 && config_available.load(Ordering::Acquire));
 
         let now = Instant::now();
-        if arrangement_clear_at.is_some_and(|deadline| now >= deadline || status != PlaybackStatus::Playing || !send_input || listen_mode) {
+        let preview_program = chord_preview_program(&mapping, synth_mode);
+        let preview_pads = listen_mode && synth_mode == SynthMode::Adapted && mapping.is_pad_only();
+        if arrangement_clear_at.is_some_and(|deadline| now >= deadline || status != PlaybackStatus::Playing
+            || (!preview_pads && (!send_input || listen_mode))) {
             arrangement.slot = None;
             arrangement.strings = 0;
             arrangement.strum = None;
@@ -1858,11 +1945,7 @@ fn run_playback_loop(
             for owner in owners {
                 if let Some(chord) = chord_notes.get(owner).copied().flatten().filter(|c| c.trigger && c.binding == ChordBinding::Key(stroke)) {
                     if let Some(slot) = mapping.chord_slot(chord.binding).filter(|_| key_sim.dispatch_succeeded()) {
-                        arrangement.mode = Some("chords");
-                        arrangement.slot = Some(slot);
-                        arrangement.page = None;
-                        arrangement.strings = 0;
-                        arrangement.strum = None;
+                        arrangement.show_pad(slot);
                         arrangement_clear_at = Some(now + Duration::from_millis(tap_duration_ms));
                         callback(PlayerEvent::Arrangement(arrangement.clone()));
                     }
@@ -2240,7 +2323,74 @@ fn run_playback_loop(
 
             let track_vol = track_volumes.get(&ev.track_index).copied().unwrap_or(1.0);
 
-            if ev.is_note_on && ev.velocity > 0 {
+            if preview_pads {
+                // Only the planned trigger sounds. Its companion notes, MIDI
+                // releases and historical attacks restored on seek are silent.
+                let trigger = chord_notes
+                    .get(owner_index)
+                    .copied()
+                    .flatten()
+                    .filter(|note| {
+                        note.trigger && !restoring && !muted_tracks.contains(&ev.track_index)
+                    });
+                if let Some((chord, pad)) = trigger.and_then(|note| {
+                    mapping
+                        .chord_pads()
+                        .iter()
+                        .find(|pad| pad.binding == note.binding)
+                        .map(|pad| (note, pad))
+                }) {
+                    // There is at most one sounding pad. Release it before
+                    // retriggering even if the next strum shares pitches.
+                    if let Some(&previous) = live_notes.keys().next() {
+                        finish_live_note(previous, &mut live_notes, &audio_synth, &callback);
+                    }
+                    let started = Instant::now();
+                    // An inferred strum rings for its MIDI articulation. The
+                    // mechanical key tap still ends independently in game.
+                    let span_us = pad_releases[&chord.chord_id].saturating_sub(ev.time_us);
+                    let tap = chord.exact_match
+                        || is_tap(hold_notes, tap_threshold_ms, Some(span_us), speed);
+                    let duration = if game_preview_follow_note_timing && tap {
+                        Duration::from_millis(tap_duration_ms)
+                    } else {
+                        Duration::from_micros((span_us as f64 / speed).round() as u64)
+                    };
+                    let velocity =
+                        ((ev.velocity as f32) * track_vol).round().clamp(0.0, 127.0) as u8;
+                    // Match a manual pad press. The melody can guide the choice
+                    // of pad, but the whole chord shares one velocity and release.
+                    let pitches = super::note_processing::pad_voicing(&pad.pitch_classes);
+                    for &pitch in &pitches {
+                        if let Some(synth) = &audio_synth {
+                            synth.note_on_with_program(ev.channel, pitch, velocity, preview_program);
+                        }
+                        callback(PlayerEvent::NoteHit {
+                            note: pitch,
+                            is_on: true,
+                        });
+                    }
+                    live_notes.insert(
+                        owner_index,
+                        LiveNote {
+                            voice: LiveVoice::Pad {
+                                channel: ev.channel,
+                                pitches,
+                            },
+                            key: None,
+                            track_index: ev.track_index,
+                            started,
+                            duration_us: None,
+                            deadline: Some(started + duration),
+                            adapted_timing: false,
+                            chord_pad: true,
+                        },
+                    );
+                    arrangement.show_pad(pad.slot);
+                    arrangement_clear_at = Some(started + duration);
+                    callback(PlayerEvent::Arrangement(arrangement.clone()));
+                }
+            } else if ev.is_note_on && ev.velocity > 0 {
                 let effective_vel = ((ev.velocity as f32) * track_vol).round().clamp(0.0, 127.0) as u8;
 
                 // Look up dynamic key marker with 10ms lookahead (parity with WPF)
@@ -2267,14 +2417,18 @@ fn run_playback_loop(
                         continue;
                     }
                     // Apply transposition and smart mode adaptation for NoteOn
-                    let mapped_note = process_note_pitch(
-                        ev.note,
-                        active_key_offset,
-                        active_transpose_mode,
-                        min_pitch,
-                        max_pitch,
-                        &playable_notes,
-                    );
+                    let mapped_note = if listen_mode && synth_mode == SynthMode::Raw && mapping.is_pad_only() {
+                        Some(ev.note)
+                    } else {
+                        process_note_pitch(
+                            ev.note,
+                            active_key_offset,
+                            active_transpose_mode,
+                            min_pitch,
+                            max_pitch,
+                            &playable_notes,
+                        )
+                    };
                     let chord = (!listen_mode).then(|| chord_notes.get(owner_index).copied().flatten()).flatten();
                     let chord_pad = chord.is_some_and(|note| note.trigger && !restoring);
                     let mapped_stroke = match chord {
@@ -2315,14 +2469,15 @@ fn run_playback_loop(
                         }.map(|pitch| (ev.channel, pitch))
                     } else { None };
                     live_notes.insert(owner_index, LiveNote {
-                        pitch: mapped_note, key: mapped_key, track_index: ev.track_index,
-                        synth_note, started, duration_us: durations[owner_index], deadline, adapted_timing, chord_pad,
+                        voice: LiveVoice::Note { pitch: mapped_note, synth_note },
+                        key: mapped_key, track_index: ev.track_index,
+                        started, duration_us: durations[owner_index], deadline, adapted_timing, chord_pad,
                     });
 
                     if listen_mode {
                         if let Some(ref synth) = audio_synth {
                             if let Some((channel, note)) = synth_note {
-                                synth.note_on(channel, note, effective_vel);
+                                synth.note_on_with_program(channel, note, effective_vel, preview_program);
                             }
                         }
                     } else if send_input {
@@ -2424,13 +2579,11 @@ fn run_playback_loop(
                                     KeyPressAction::Deferred | KeyPressAction::Ignore => {}
                                 }
                                 if chord_pad && matches!(action, KeyPressAction::Press) && key_sim.dispatch_succeeded() {
-                                    arrangement.mode = Some("chords");
-                                    arrangement.slot = mapping.chord_slot(ChordBinding::Key(stroke));
-                                    arrangement.page = None;
-                                    arrangement.strings = 0;
-                                    arrangement.strum = None;
-                                    arrangement_clear_at = Some(started + Duration::from_millis(tap_duration_ms));
-                                    callback(PlayerEvent::Arrangement(arrangement.clone()));
+                                    if let Some(slot) = mapping.chord_slot(ChordBinding::Key(stroke)) {
+                                        arrangement.show_pad(slot);
+                                        arrangement_clear_at = Some(started + Duration::from_millis(tap_duration_ms));
+                                        callback(PlayerEvent::Arrangement(arrangement.clone()));
+                                    }
                                 }
                             }
                         }

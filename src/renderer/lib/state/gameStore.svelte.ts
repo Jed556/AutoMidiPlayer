@@ -1,7 +1,7 @@
 import type { GameInfo, GameStatus, GameConfigState, InstrumentConfig, InstrumentInputMode } from '../../../shared/types/games.js';
 import type { SongSettingsContext } from '../../../shared/types/ipc.js';
 import type { PedalBindings } from '../../../shared/types/settings.js';
-import { instrumentKeyPairs, instrumentLayoutIds } from '../../../shared/utils/instrumentLayout.js';
+import { instrumentChordMode, instrumentKeyPairs, instrumentLayoutIds } from '../../../shared/utils/instrumentLayout.js';
 import { api } from '../backend/index.js';
 import { notificationCenter } from '../ui/notificationCenter.svelte';
 
@@ -35,6 +35,10 @@ class GameStore {
   }
 
   get activeInputMode(): InstrumentInputMode { return this.getInputMode(this.activeGame); }
+
+  get isChordPadsMode() {
+    return this.activeInputMode === 'chords' && instrumentChordMode(this.activeInstrument, this.activeLayout) === 'pads';
+  }
 
   getInputMode(game: GameInfo | null, instrument = this.getGameInstrument(game)): InstrumentInputMode {
     if (!game || !instrument) return 'keyboard';

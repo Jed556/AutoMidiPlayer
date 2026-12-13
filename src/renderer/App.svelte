@@ -228,8 +228,8 @@
 
   $effect(() => {
     if (startupReady && playbackStore.activeSong) {
-      // Reapply the effective offset when the saved base key or transpose mode changes.
-      void playbackStore.syncKeyOffset().catch(error => console.error('Unable to apply key offset:', error));
+      // The same song can switch between a melody keyboard and chord pads.
+      void playbackStore.syncPitchSettings().catch(error => console.error('Unable to apply pitch settings:', error));
     }
   });
 

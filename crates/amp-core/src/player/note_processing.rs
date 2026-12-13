@@ -11,7 +11,7 @@ use crate::{
 
 #[path = "arrangement.rs"]
 mod arrangement;
-pub(super) use arrangement::{plan_guitar, plan_pad_accompaniment, GuitarPlanStart};
+pub(super) use arrangement::{pad_voicing, plan_guitar, plan_pad_accompaniment, GuitarPlanStart};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoteProcessingSettings {
@@ -37,6 +37,8 @@ pub(super) struct ChordNote {
     /// Only the first NoteOn presses the pad. Every other member is suppressed.
     pub trigger: bool,
     pub timbre: Option<GuitarTimbre>,
+    /// An exact MIDI chord uses the configured tap duration in game-timed previews.
+    pub exact_match: bool,
 }
 
 /// Both sides of each pair use the same FIFO identity as the playback engine.
@@ -161,7 +163,7 @@ where
             .max_by_key(|(index, _)| (pads[*index].bass_pitch_class.is_some(), std::cmp::Reverse(*index)))
             .map(|(index, _)| index) else { continue };
         for (member, &index) in members.iter().enumerate() {
-            let assignment = ChordNote { chord_id, binding: pads[pad].binding, trigger: member == 0, timbre: None };
+            let assignment = ChordNote { chord_id, binding: pads[pad].binding, trigger: member == 0, timbre: None, exact_match: true };
             result[index] = Some(assignment);
             result[partners[index].expect("Complete candidate note")] = Some(ChordNote { trigger: false, ..assignment });
         }

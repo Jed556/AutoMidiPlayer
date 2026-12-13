@@ -436,6 +436,27 @@ test('manual key offsets stay relative to the detected base and save to the sele
   await player.flushPendingSongSettings();
 });
 
+test('chord pads suppress Smart and preserve manual offsets, markers and the saved keyboard setting', async () => {
+  const { player, songs, gameStore, playbackCalls } = await createPlayer();
+  gameStore.activeInstrument = { id: 'ukulele', keyCount: 14 };
+  player.loadSong({ ...songs[0], baseKey: -4, baseKeyOffset: -4, keyOffset: 0, transposeMode: 'Smart' });
+  assert.equal(player.effectiveKeyOffset, -4);
+  gameStore.isChordPadsMode = true;
+  await player.syncPitchSettings();
+  assert.deepEqual(playbackCalls.slice(-2), [['setTransposeMode', 'Ignore'], ['setKeyOffset', 0]]);
+  assert.equal(player.activeKeyAdjustment, null);
+  assert.equal(player.activeSong.transposeMode, 'Smart');
+  player.setKeyOffset(2);
+  assert.equal(player.effectiveKeyOffset, 2);
+  player.enableKeyChangeMarkers = true;
+  player.activeSong.keyMarkers = [{ timeMs: 0, keyOffset: 3 }];
+  assert.equal(player.activeKeyAdjustment.offset, 3);
+  gameStore.isChordPadsMode = false;
+  await player.syncPitchSettings();
+  assert.deepEqual(playbackCalls.slice(-2), [['setTransposeMode', 'Smart'], ['setKeyOffset', -2]]);
+  await player.flushPendingSongSettings();
+});
+
 test('Smart applies the saved base only to instruments within the auto-correct threshold', async () => {
   const { player, songs, gameStore, settingsStore, playbackCalls } = await createPlayer();
   player.loadSong({ ...songs[0], baseKey: -2, baseKeyOffset: -2, keyOffset: 1 });

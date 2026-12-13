@@ -35,21 +35,31 @@ export function matchesKeyBinding(eventKey: string, binding: string | undefined)
   return normalized.toLowerCase() === 'space' && eventKey === ' ';
 }
 
+type PadChord = { pitchClasses: readonly number[]; stringPitches?: readonly (number | 'muted' | null)[] };
+
+/** Match the player's fixed first inversion for major and minor pad triads. */
+export function chordPadVoicing(chord: PadChord): number[] {
+  const stringNotes = chord.stringPitches?.filter((pitch): pitch is number => typeof pitch === 'number') ?? [];
+  if (stringNotes.length) return [...new Set(stringNotes)];
+  const tones = new Set(chord.pitchClasses);
+  const root = tones.size === 3 ? chord.pitchClasses.find(pc =>
+    tones.has((pc + 7) % 12) && (tones.has((pc + 3) % 12) || tones.has((pc + 4) % 12))
+  ) : undefined;
+  return chord.pitchClasses.map(pc => (root !== undefined && pc > root ? 48 : 60) + pc)
+    .sort((a, b) => a - b);
+}
+
 /** Resolve MIDI pitches for a pressed physical key against chord pad bindings. */
 export function chordPadPitches(
   key: string,
-  chords: readonly { pitchClasses: readonly number[]; stringPitches?: readonly (number | 'muted' | null)[] }[],
+  chords: readonly PadChord[],
   bindings: readonly string[],
 ): number[] {
   const exactIndex = bindings.findIndex((binding, index) => index < chords.length && !isMouseBinding(binding) && binding.trim() === key);
   const matchedIndex = exactIndex >= 0
     ? exactIndex
     : bindings.findIndex((binding, index) => index < chords.length && matchesKeyBinding(key, binding));
-  if (matchedIndex < 0) return [];
-  const chord = chords[matchedIndex];
-  const stringNotes = chord.stringPitches?.filter((pitch): pitch is number => typeof pitch === 'number') ?? [];
-  if (stringNotes.length) return [...new Set(stringNotes)];
-  return chord.pitchClasses.map(pc => 60 + pc);
+  return matchedIndex < 0 ? [] : chordPadVoicing(chords[matchedIndex]);
 }
 
 export type GuitarKeyAction =

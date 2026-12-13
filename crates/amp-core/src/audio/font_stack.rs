@@ -296,6 +296,30 @@ impl FontStack {
         }
     }
 
+    /// RustySynth selects the sample at note-on. Apply the GM preset just
+    /// for this attack so other previews and the song retain their own bank
+    /// and program, even on the same channel.
+    pub fn note_on_gm(&mut self, channel: u8, key: u8, velocity: u8, program: u8) {
+        let ch = usize::from(channel);
+        if ch >= 16 || ch == 9 {
+            // The percussion channel has its own bank numbering.
+            self.note_on(i32::from(channel), i32::from(key), i32::from(velocity));
+            return;
+        }
+        let channel = i32::from(channel);
+        let bank = self.banks[ch];
+        let previous = self.programs[ch];
+        if bank != 0 {
+            self.process_midi_message(channel, 0xB0, 0, 0);
+        }
+        self.process_midi_message(channel, 0xC0, i32::from(program), 0);
+        self.note_on(channel, i32::from(key), i32::from(velocity));
+        if bank != 0 {
+            self.process_midi_message(channel, 0xB0, 0, bank);
+        }
+        self.process_midi_message(channel, 0xC0, previous, 0);
+    }
+
     pub fn note_off(&mut self, channel: i32, key: i32) {
         if !(0..16).contains(&channel) || !(0..128).contains(&key) {
             return;

@@ -7,6 +7,7 @@ const source = stripTypeScriptTypes(readFileSync(new URL('../src/renderer/lib/ut
 const {
   InstrumentInput,
   chordPadPitches,
+  chordPadVoicing,
   isMouseBinding,
   keyboardPitches,
   matchesKeyBinding,
@@ -122,8 +123,25 @@ test('chord pad keyboard lookup resolves string voicings or falls back to pitch 
     { name: 'Dm', pitchClasses: [2, 5, 9] },
   ];
   assert.deepEqual(chordPadPitches('Q', chords, ['q', 'w']), [64, 60, 55, 52, 48]);
-  assert.deepEqual(chordPadPitches('w', chords, ['q', 'w']), [62, 65, 69]);
+  assert.deepEqual(chordPadPitches('w', chords, ['q', 'w']), [53, 57, 62]);
   assert.deepEqual(chordPadPitches('e', chords, ['q', 'w']), []);
+});
+
+test('manual pad clicks and keyboard shortcuts use the same complete chords as playback', () => {
+  const voices = [
+    [52, 55, 60], [53, 57, 62], [55, 59, 64], [57, 60, 65],
+    [59, 62, 67], [60, 64, 69], [62, 65, 67, 71],
+  ];
+  for (const [game, instrument, keys] of [
+    ['Genshin Impact', 'Ukulele', 'qwertyu'],
+    ['Genshin Impact', 'LingeringEuphonia', 'qwertyu'],
+    ['Petit Planet', 'Guitar', 'asdfjkl'],
+  ]) {
+    const file = new URL(`../src-tauri/resources/defaults/Games/${game}/Instruments/Strings/${instrument}.json`, import.meta.url);
+    const { chords } = JSON.parse(readFileSync(file, 'utf8'));
+    assert.deepEqual(chords.map(chordPadVoicing), voices);
+    assert.deepEqual([...keys].map(key => chordPadPitches(key, chords, [...keys])), voices);
+  }
 });
 
 test('key page resolver supports directKeys, pageKeys, and single-key cycleKey', () => {

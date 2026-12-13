@@ -45,6 +45,7 @@ pub enum AudioError {
 
 pub enum AudioCommand {
     NoteOn { channel: u8, note: u8, velocity: u8 },
+    GmNoteOn { channel: u8, note: u8, velocity: u8, program: u8 },
     NoteOff { channel: u8, note: u8 },
     ControlChange { channel: u8, controller: u8, value: u8 },
     ProgramChange { channel: u8, program: u8 },
@@ -275,6 +276,11 @@ impl SynthEngine {
                     }
                     if velocity == 0 {
                         for tail in &mut self.retiring { tail.stack.note_off(channel as i32, note as i32); }
+                    }
+                }
+                AudioCommand::GmNoteOn { channel, note, velocity, program } => {
+                    if let Some(s) = &mut self.synth {
+                        s.note_on_gm(channel, note, velocity, program);
                     }
                 }
                 AudioCommand::NoteOff { channel, note } => {
@@ -843,10 +849,18 @@ impl AudioSynth {
     pub fn for_source(&self, source: u8) -> Self { Self { source, ..self.clone() } }
 
     pub fn note_on(&self, channel: u8, note: u8, velocity: u8) {
+        self.note_on_with_program(channel, note, velocity, None);
+    }
+
+    pub(crate) fn note_on_with_program(&self, channel: u8, note: u8, velocity: u8, gm_program: Option<u8>) {
         if velocity == 0 { self.note_off(channel, note); return; }
         let mut ownership = self.ownership.lock().unwrap_or_else(|e| e.into_inner());
         ownership.on(self.source, channel, note);
-        let _ = self.cmd_tx.send(AudioCommand::NoteOn { channel, note, velocity });
+        let command = match gm_program {
+            Some(program) => AudioCommand::GmNoteOn { channel, note, velocity, program },
+            _ => AudioCommand::NoteOn { channel, note, velocity },
+        };
+        let _ = self.cmd_tx.send(command);
     }
 
     pub fn note_off(&self, channel: u8, note: u8) {

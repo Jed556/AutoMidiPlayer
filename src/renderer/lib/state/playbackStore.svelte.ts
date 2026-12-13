@@ -110,8 +110,14 @@ class PlaybackStore {
     return this.activeSong?.keyOffset ?? 0;
   }
 
+  // Pads infer harmony from the full register. Keep the song's saved
+  // keyboard setting intact when switching between layouts.
+  get effectiveTransposeMode(): TransposeMode {
+    return gameStore.isChordPadsMode ? 'Ignore' : this.transposeMode;
+  }
+
   get isAutoCorrectActive() {
-    if (!this.activeSong || this.transposeMode !== 'Smart') return false;
+    if (!this.activeSong || this.effectiveTransposeMode !== 'Smart') return false;
     const threshold = settingsStore.settings.autoCorrectThreshold;
     const instrument = gameStore.activeInstrument;
     const keyCount = instrument?.keyCount ?? instrument?.notes?.length ?? 0;
@@ -184,7 +190,7 @@ class PlaybackStore {
 
     const activeInst = gameStore.activeInstrument;
     const keyOffset = this.effectiveKeyOffset;
-    const transpose = this.transposeMode;
+    const transpose = this.effectiveTransposeMode;
 
     const minMidi = activeInst?.minMidiNote ?? 48;
     const maxMidi = activeInst?.maxMidiNote ?? 83;
@@ -247,7 +253,7 @@ class PlaybackStore {
 
     const activeInst = gameStore.activeInstrument;
     const keyOffset = this.effectiveKeyOffset;
-    const transpose = this.transposeMode;
+    const transpose = this.effectiveTransposeMode;
 
     const minMidi = activeInst?.minMidiNote ?? 48;
     const maxMidi = activeInst?.maxMidiNote ?? 83;
@@ -914,13 +920,19 @@ class PlaybackStore {
     return api.playback.setKeyOffset(this.effectiveKeyOffset);
   }
 
+  syncPitchSettings() {
+    return Promise.all([
+      api.playback.setTransposeMode(this.effectiveTransposeMode),
+      this.syncKeyOffset(),
+    ]);
+  }
+
   setTransposeMode(mode: TransposeMode) {
     this.transposeMode = mode;
     if (this.activeSong) {
       this.activeSong.transposeMode = mode;
     }
-    api.playback.setTransposeMode(mode);
-    void this.syncKeyOffset();
+    void this.syncPitchSettings();
     this.scheduleAutoSaveSongSettings();
   }
 
@@ -1436,8 +1448,7 @@ class PlaybackStore {
             await this.syncNoteTiming();
             await this.syncNoteProcessing();
             await api.playback.setSpeed(this.enginePlaybackSpeed);
-            await this.syncKeyOffset();
-            await api.playback.setTransposeMode(this.transposeMode);
+            await this.syncPitchSettings();
             await this.syncTrackSettings();
             if (playRequest !== this.playRequestRevision) return false;
             this._engineSettingsSynced = true;
@@ -2039,8 +2050,7 @@ class PlaybackStore {
       await api.playback.setKeyMarkersEnabled(this.enableKeyChangeMarkers);
       await this.syncTrackSettings(resetTrackVolumes);
       await api.playback.setSpeed(this.enginePlaybackSpeed);
-      await this.syncKeyOffset();
-      await api.playback.setTransposeMode(this.transposeMode);
+      await this.syncPitchSettings();
     }
   }
 

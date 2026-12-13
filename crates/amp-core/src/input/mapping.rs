@@ -381,6 +381,7 @@ impl NoteKeyMapping {
     pub fn timbre_key(&self) -> Option<KeyStroke> { self.timbre_key }
     pub fn is_mixed(&self) -> bool { self.mixed }
     pub fn is_chord_only(&self) -> bool { self.map.is_empty() && !self.chord_pads.is_empty() }
+    pub fn is_pad_only(&self) -> bool { self.is_chord_only() && self.chord_wheel().is_none() }
     pub fn string_pitches(&self, slot: usize) -> &[Option<u8>] {
         self.chord_strings.get(slot).map(Vec::as_slice).unwrap_or_default()
     }

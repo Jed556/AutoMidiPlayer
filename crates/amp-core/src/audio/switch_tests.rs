@@ -27,6 +27,213 @@ fn render(engine: &mut SynthEngine) -> Vec<f32> {
 }
 
 #[test]
+fn chord_preview_matches_steel_string_guitar_and_leaves_the_midi_voice_intact() {
+    let gm = font("GeneralUser GS.sf2");
+    let (mut actual, tx) = engine(gm.clone());
+    let (mut reference, expected) = engine(gm);
+    let set_preset = |sender: &Sender<AudioCommand>, bank, program| {
+        sender
+            .send(AudioCommand::ControlChange {
+                channel: 5,
+                controller: 0,
+                value: bank,
+            })
+            .unwrap();
+        sender
+            .send(AudioCommand::ProgramChange {
+                channel: 5,
+                program,
+            })
+            .unwrap();
+    };
+    // The source can change banks and instruments during the song. Compare
+    // with the GM steel-string preset, then a normal note on that channel.
+    for (bank, program) in [(8, 0), (0, 40)] {
+        set_preset(&tx, bank, program);
+        set_preset(&expected, 0, 25);
+        tx.send(AudioCommand::GmNoteOn {
+            channel: 5,
+            note: 60,
+            velocity: 88,
+            program: 25,
+        })
+        .unwrap();
+        expected
+            .send(AudioCommand::NoteOn {
+                channel: 5,
+                note: 60,
+                velocity: 88,
+            })
+            .unwrap();
+        // The mixer's lookahead delays the audio by one block.
+        let mut audible = false;
+        for _ in 0..8 {
+            let samples = render(&mut actual);
+            audible |= samples.iter().any(|s| s.abs() > 0.0001);
+            assert_eq!(samples, render(&mut reference));
+        }
+        assert!(audible);
+        assert_eq!(actual.channel_programs[5], program);
+        assert_eq!(actual.channel_controllers[5].get(&0), Some(&bank));
+        set_preset(&expected, bank, program);
+        for sender in [&tx, &expected] {
+            sender
+                .send(AudioCommand::NoteOn {
+                    channel: 5,
+                    note: 67,
+                    velocity: 92,
+                })
+                .unwrap();
+        }
+        for _ in 0..8 {
+            assert_eq!(render(&mut actual), render(&mut reference));
+        }
+        for sender in [&tx, &expected] {
+            sender.send(AudioCommand::AllNotesOff).unwrap();
+        }
+    }
+}
+
+fn capture_preview() -> (AudioSynth, Receiver<AudioCommand>) {
+    let (cmd_tx, cmd_rx) = unbounded();
+    let synth = AudioSynth {
+        loader: Arc::new(FontLoader::new(cmd_tx.clone(), SAMPLE_RATE)),
+        cmd_tx,
+        source: 0,
+        ownership: Arc::default(),
+        output_status: Arc::default(),
+        preview_engine: Default::default(),
+    };
+    (synth, cmd_rx)
+}
+
+#[test]
+fn inferred_pad_preview_plays_the_entire_chord_without_a_lead_accent() {
+    use crate::input::mapping::{ChordBinding, ChordPad};
+    use crate::{parse_key_stroke, KeyboardLayout, NoteKeyMapping, PlaybackEngine};
+
+    // Two single notes in different octaves (G2, B5) resolve to the same G7 pad.
+    let song = crate::midi::parse_midi_bytes(
+        b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0\0\x14\
+          \0\x95\x2b\x60\x50\x85\x2b\0\x10\x95\x53\x50\x50\x85\x53\0\0\xff\x2f\0",
+    )
+    .unwrap();
+    let mapping =
+        NoteKeyMapping::from_pairs(KeyboardLayout::Diatonic21, &[]).with_chord_bindings(vec![
+            ChordPad {
+                slot: 6,
+                pitch_classes: vec![2, 5, 7, 11],
+                binding: ChordBinding::Key(parse_key_stroke("u").unwrap()),
+                bass_pitch_class: None,
+            },
+        ]);
+    let (synth, commands) = capture_preview();
+    let player = PlaybackEngine::new(Some(song), mapping, false, Some(synth), |_| {});
+    player.set_listen_mode(true);
+    player.set_synth_mode(SynthMode::Adapted);
+    player.set_track_volume(0, 0.5);
+    player.set_speed(4.0);
+    player.play();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut attacks = Vec::new();
+    while attacks.len() < 8 {
+        match commands
+            .recv_deadline(deadline)
+            .expect("two full G7 strums")
+        {
+            AudioCommand::GmNoteOn {
+                channel: 5,
+                note,
+                velocity,
+                program: 25,
+            } => {
+                attacks.push((note, velocity));
+            }
+            AudioCommand::NoteOn { .. } | AudioCommand::GmNoteOn { .. } => {
+                panic!("unexpected voice")
+            }
+            _ => {}
+        }
+    }
+    for (strum, level) in attacks.chunks_exact(4).zip([48, 40]) {
+        assert_eq!(strum, [62, 65, 67, 71].map(|note| (note, level)));
+    }
+}
+
+#[test]
+fn steel_string_preview_is_scoped_to_adapted_chords_for_playback_and_manual_taps() {
+    use crate::{KeyboardLayout, KeyboardLayoutJson, NoteKeyMapping, PlaybackEngine};
+    // A C major chord on channel 5 with a violin program change.
+    let song = crate::midi::parse_midi_bytes(
+        b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0\0\x1f\0\xc5\x28\
+          \0\x95\x3c\x60\0\x95\x40\x60\0\x95\x43\x60\
+          \x60\x85\x3c\0\0\x85\x40\0\0\x85\x43\0\0\xff\x2f\0",
+    )
+    .unwrap();
+    let base = NoteKeyMapping::from_pairs(KeyboardLayout::Chromatic36, &[]);
+    let pads = base.clone().with_chord_pads(
+        &serde_json::from_str(include_str!("../../../../src-tauri/resources/defaults/Games/Genshin Impact/Instruments/Strings/Ukulele.json")).unwrap(),
+        &serde_json::from_str(include_str!("../../../../src-tauri/resources/defaults/KeyboardLayouts/Genshin_QWERTY_Chords.json")).unwrap(),
+    );
+    let mini_guitar = base.clone().with_chord_pads(
+        &serde_json::from_str(include_str!("../../../../src-tauri/resources/defaults/Games/Petit Planet/Instruments/Strings/Guitar.json")).unwrap(),
+        &serde_json::from_str(include_str!("../../../../src-tauri/resources/defaults/KeyboardLayouts/PetitPlanet_QWERTY_Chords.json")).unwrap(),
+    );
+    let guitar = serde_json::from_str(include_str!("../../../../src-tauri/resources/defaults/Games/Neverness to Everness/Instruments/Strings/Guitar.json")).unwrap();
+    let wheel: KeyboardLayoutJson = serde_json::from_str(include_str!(
+        "../../../../src-tauri/resources/defaults/KeyboardLayouts/NTE_Chord_Wheel.json"
+    ))
+    .unwrap();
+    let fretboard = serde_json::from_str(include_str!(
+        "../../../../src-tauri/resources/defaults/KeyboardLayouts/NTE_Fret_Wheel.json"
+    ))
+    .unwrap();
+    let chords = base
+        .clone()
+        .with_guitar_chords(&guitar, &wheel, &fretboard, false);
+    let mixed = base
+        .clone()
+        .with_guitar_chords(&guitar, &wheel, &fretboard, true);
+    let frets = base.with_frets(&guitar, &fretboard, wheel.chord_wheel.as_ref().unwrap());
+    let keyboard = NoteKeyMapping::new(KeyboardLayout::Chromatic36);
+    for (mapping, mode, program) in [
+        (pads.clone(), SynthMode::Adapted, Some(25)),
+        (mini_guitar, SynthMode::Adapted, Some(25)),
+        (chords.clone(), SynthMode::Adapted, Some(25)),
+        (pads, SynthMode::Raw, None),
+        (chords, SynthMode::Raw, None),
+        (mixed, SynthMode::Adapted, None),
+        (frets, SynthMode::Adapted, None),
+        (keyboard, SynthMode::Adapted, None),
+    ] {
+        let (synth, cmd_rx) = capture_preview();
+        let player = PlaybackEngine::new(Some(song.clone()), mapping, false, Some(synth), |_| {});
+        player.set_listen_mode(true);
+        player.set_synth_mode(mode);
+        player.tap_note(71, true);
+        player.play();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut attacks = Vec::new();
+        while attacks.len() < 4 {
+            match cmd_rx
+                .recv_deadline(deadline)
+                .expect("manual and song preview")
+            {
+                AudioCommand::NoteOn { channel, .. } => attacks.push((channel, None)),
+                AudioCommand::GmNoteOn {
+                    channel, program, ..
+                } => attacks.push((channel, Some(program))),
+                _ => {}
+            }
+        }
+        assert_eq!(
+            attacks,
+            [(0, program), (5, program), (5, program), (5, program)]
+        );
+    }
+}
+
+#[test]
 fn discovery_preview_matches_library_stereo_levels_across_chunks() {
     // A quiet middle C held for one second (covers four preview chunks).
     let midi = b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0\0\x0d\0\x90\x3c\x28\x81\x40\x80\x3c\0\0\xff\x2f\0";

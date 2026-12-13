@@ -81,19 +81,21 @@ fn bundled_petit_planet_configs_scan_cleanly() {
 }
 
 #[test]
-fn recorder_and_guitar_play_do_re_mi_on_home_row() {
+fn recorder_plays_do_re_mi_on_home_row() {
     let qwerty = layout("PetitPlanet_QWERTY");
-    for path in ["Winds/Recorder.json", "Strings/Guitar.json"] {
-        let instrument = instrument(path);
-        assert_eq!(instrument.notes, [60, 62, 64, 65, 67, 69, 71]);
-        assert_eq!(mapping(&instrument, &qwerty).playable_notes().len(), 7);
-    }
+    let recorder = instrument("Winds/Recorder.json");
+    assert!(recorder.supports_keyboard_layout(&qwerty.id));
+    assert_eq!(recorder.notes, [60, 62, 64, 65, 67, 69, 71]);
+    assert_eq!(mapping(&recorder, &qwerty).playable_notes().len(), 7);
 }
 
 #[test]
 fn guitar_chord_pads_are_c_dm_em_f_g_am_g7_on_home_row() {
     let guitar = instrument("Strings/Guitar.json");
     let chords = layout("PetitPlanet_QWERTY_Chords");
+    assert!(guitar.keyboard_layouts.is_empty());
+    assert_eq!(guitar.chord_layouts, [chords.id.as_str()]);
+    assert!(guitar.fret_layouts.is_empty());
     let names: Vec<_> = guitar.chords.iter().map(|chord| chord.name.as_str()).collect();
     assert_eq!(names, ["C", "Dm", "Em", "F", "G", "Am", "G7"]);
     let pads = NoteKeyMapping::from_key_pairs(KeyboardLayout::Diatonic21, &[])

@@ -54,7 +54,7 @@
   const displayPitch = $derived(createDisplayPitch({
     mode: 'Auto',
     keyOffset: playbackStore.effectiveKeyOffset,
-    transpose: playbackStore.transposeMode,
+    transpose: playbackStore.effectiveTransposeMode,
     markersEnabled: playbackStore.enableKeyChangeMarkers,
     markers: playbackStore.activeSong?.keyMarkers ?? [],
     playableNotes: [...pitchToKey.keys()],

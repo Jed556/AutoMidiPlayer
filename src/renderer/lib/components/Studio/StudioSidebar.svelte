@@ -189,6 +189,7 @@
                     <span class="group-label">Base Key Offset</span>
                     <Dropdown
                       value={playbackStore.baseKeyOffset}
+                      disabled={gameStore.isChordPadsMode}
                       options={baseKeyOptions}
                       onchange={(val) => playbackStore.setBaseKeyOffset(Number(val))}
                     />
@@ -206,7 +207,8 @@
                 <div class="setting-group">
                   <span class="group-label">{t('studio.transposeModeLabel') || 'Transpose Mode'}</span>
                   <Dropdown
-                    bind:value={playbackStore.transposeMode}
+                    value={playbackStore.effectiveTransposeMode}
+                    disabled={gameStore.isChordPadsMode}
                     options={transposeOptions}
                     onchange={(val) => playbackStore.setTransposeMode(val)}
                   />

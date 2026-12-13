@@ -38,7 +38,7 @@
       }
     }
     const offset = marker?.keyOffset ?? playbackStore.effectiveKeyOffset;
-    const followsTranspose = offset !== 0 || playbackStore.transposeMode !== 'Ignore';
+    const followsTranspose = offset !== 0 || playbackStore.effectiveTransposeMode !== 'Ignore';
     const source = marker
       ? t('studio.viewMarkerSource', { time: formatMarkerTime(marker.timeMs) })
       : t(followsTranspose ? 'studio.viewTransposeSource' : 'studio.viewSongDefault');
@@ -56,7 +56,7 @@
   const displayPitch = $derived(createDisplayPitch({
     mode: uiStore.studio.displayMode,
     keyOffset: playbackStore.effectiveKeyOffset,
-    transpose: playbackStore.transposeMode,
+    transpose: playbackStore.effectiveTransposeMode,
     markersEnabled: playbackStore.enableKeyChangeMarkers,
     markers: playbackStore.activeSong?.keyMarkers ?? [],
     playableNotes: gameStore.activeInstrument?.notes ?? [],

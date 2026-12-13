@@ -24,7 +24,7 @@
   import GameIcon from '../components/Common/GameIcon.svelte';
   import { toastOffset } from '../actions/toastOffset';
   import { createDropdownState } from '../ui/dropdownState.svelte';
-  import { chordPadPitches, InstrumentInput, keyboardPitches, mouseBindingI18nKey, resolveGuitarKeyAction, resolveKeyPageAction } from '../utils/instrumentInput';
+  import { chordPadPitches, chordPadVoicing, InstrumentInput, keyboardPitches, mouseBindingI18nKey, resolveGuitarKeyAction, resolveKeyPageAction } from '../utils/instrumentInput';
   import { PressHighlights } from '../utils/pressHighlights';
   import type { ArrangementState } from '../../../shared/types/ipc';
   import { createPianoRows, createPianoSlots, hasInGameInstrumentLayout, pianoRange, type PianoSlot } from '../utils/instrumentKeyboard';
@@ -374,7 +374,9 @@
   }
   const mixed = $derived(gameStore.activeInputMode === 'mixed');
   const supportsChords = $derived(chordMode !== null || mixed);
-  const performing = $derived(playbackStore.isPlaying && !playbackStore.isListenMode);
+  const showingActions = $derived(!playbackStore.isListenMode
+    || (gameStore.isChordPadsMode && playbackStore.synthMode === 'adapted'));
+  const performing = $derived(playbackStore.isPlaying && showingActions);
   type PhysicalMode = 'chords' | 'frets';
   let syncedMode = $state<PhysicalMode | null>(null);
   let modeRead = $state(false);
@@ -417,7 +419,7 @@
     if (revision === syncRevision) syncedMode = mode;
   }
   let highlightedActions = $state.raw<ArrangementState[]>([]);
-  const displayingDispatch = $derived(performing || (!playbackStore.isListenMode && highlightedActions.length > 0));
+  const displayingDispatch = $derived(showingActions && (performing || highlightedActions.length > 0));
   const displayedAction = $derived(highlightedActions.at(-1) ?? playbackStore.arrangement);
   const physicalMode = $derived<PhysicalMode | null>(mixed
     ? ((displayingDispatch && (displayedAction?.mode === 'frets' || displayedAction?.mode === 'chords') ? displayedAction.mode : null) ?? syncedMode)
@@ -571,8 +573,17 @@
   const selectedGameLayout = $derived(
     gameStore.activeGame?.layouts?.find(layout => layout.id === selectedLayoutId) ?? null
   );
-  const instrumentNotes = $derived(gameStore.activeInputMode === 'frets' || mixed || (gameStore.activeInputMode === 'chords' && selectedInstrument?.pluckStrings)
-    ? guitarNotes(selectedInstrument) : getInstrumentNotes(selectedInstrument));
+  const instrumentNotes = $derived.by(() => {
+    if (gameStore.activeInputMode === 'frets' || mixed || (gameStore.activeInputMode === 'chords' && selectedInstrument?.pluckStrings)) {
+      return guitarNotes(selectedInstrument);
+    }
+    const notes = getInstrumentNotes(selectedInstrument);
+    if (!gameStore.isChordPadsMode) return notes;
+    // Some instruments list just one keyboard octave. Include every sounding
+    // chord tone in the strip without changing the instrument's playable range.
+    const padNotes = selectedInstrument?.chords?.flatMap(chordPadVoicing) ?? [];
+    return [...new Set([...notes, ...padNotes])].sort((a, b) => a - b);
+  });
   const layoutStyle = $derived(instrumentLayoutStyle(selectedInstrument));
   const isGuitarStage = $derived(layoutStyle === 'guitar' && Boolean(selectedInstrument) && gameStore.activeInputMode !== 'keyboard');
   const mappedRows = $derived(instrumentKeyRows(selectedInstrument, selectedGameLayout));
@@ -642,7 +653,7 @@
   onMount(() => playbackStore.onInstrumentVisualUpdate(updateHighlights));
   $effect(() => {
     uiStore.activeTab; gameStore.activeGame?.id; selectedInstrumentId; selectedLayoutId;
-    gameStore.activeInputMode; playbackStore.activeSong?.filePath; playbackStore.isListenMode; playbackStore.isScrubbing;
+    gameStore.activeInputMode; playbackStore.activeSong?.filePath; playbackStore.isListenMode; playbackStore.synthMode; playbackStore.isScrubbing;
     return () => {
       pitchesToShow.clear();
       actionsToShow.clear();
