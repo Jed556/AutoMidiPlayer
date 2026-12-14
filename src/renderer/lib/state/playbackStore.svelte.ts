@@ -531,7 +531,7 @@ class PlaybackStore {
     const restoredSong = saved.activeSongId
       ? [...this.queue, ...libraryStore.songs].find(song => song.id === saved.activeSongId && !song.isMissing)
       : null;
-    if (restoredSong) this.loadSong(restoredSong);
+    if (restoredSong) this.loadSong(restoredSong, { restoreViewport: true });
     else {
       if (this.activeSong) this.clearActiveSongState();
       this.holdNotes = settingsStore.settings.defaultHoldNotes;
@@ -615,6 +615,7 @@ class PlaybackStore {
 
   private clearActiveSongState() {
     this.activeSong = null;
+    uiStore.studioFitSongId = null;
     this._currentLoadedPath = null;
     this._engineSettingsSynced = false;
     this._enginePositionSynced = false;
@@ -713,7 +714,7 @@ class PlaybackStore {
     }, 400);
   }
 
-  loadSong(song: MidiFile) {
+  loadSong(song: MidiFile, { restoreViewport = false } = {}) {
     if (this.isChangingSongContext) return;
     void this.flushSongSettings().catch(error => notificationCenter.error('Unable to save song settings', String(error)));
     this.loadedSongContext = gameStore.songSettingsContext;
@@ -724,6 +725,11 @@ class PlaybackStore {
     this.selectedMarkerId = null;
     const previousSong = this.activeSong;
     this.activeSong = loadedMidiToMidiFile(song);
+    if (previousSong?.id !== song.id) {
+      // The time scale is independent of song length. Only pitch fitting needs the notes.
+      if (!restoreViewport) uiStore.studio.zoomX = DEFAULT_UI_PREFERENCES.studio.zoomX;
+      uiStore.studioFitSongId = restoreViewport ? null : song.id;
+    }
     if (!this.activeSong.notes.length && previousSong?.id === song.id && previousSong.filePath === song.filePath) {
       this.applySongNotes(previousSong);
     }

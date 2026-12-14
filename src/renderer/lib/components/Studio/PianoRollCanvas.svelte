@@ -20,6 +20,7 @@
   import {
     calculateFitKeyHeight,
     calculateScrollYFromCenter,
+    visiblePitchRange,
   } from './studioDisplay';
 
   interface Props {
@@ -90,17 +91,18 @@
   let lastViewport = { x: 0, y: 0 };
   let viewportSaveTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // Viewport identity follows the song, while zoom and playhead locking remain global preferences.
+  // Restore manual positions when returning to Studio. A pending song fit takes precedence.
   $effect(() => {
     const key = persistenceKey;
     if (!mounted || !key) return;
     let disposed = false;
+    untrack(cancelZoomAnimations);
     viewportInitialized = false;
     viewportKey = key;
     void scrollPositionStore.ready().then(() => {
       if (disposed) return;
       untrack(() => {
-        const saved = scrollPositionStore.get(key);
+        const saved = uiStore.studioFitSongId === playbackStore.activeSong?.id ? undefined : scrollPositionStore.get(key);
         const containerH = canvasContainer?.clientHeight || 400;
         const maxY = Math.max(0, TOTAL_PITCHES * zoomY - containerH);
         scrollY = Math.min(maxY, saved?.y ?? Math.max(0, (MAX_PITCH - 60) * zoomY - containerH / 2));
@@ -379,25 +381,28 @@
     }
   }
 
-  export function fitKeyHeight() {
-    if (!canvasContainer) return;
-    const h = canvasContainer.clientHeight;
-    if (h <= 0) return;
+  function fittedKeys(h: number) {
+    const range = visiblePitchRange(renderTracks, MIN_PITCH, MAX_PITCH);
+    return calculateFitKeyHeight(h, range, MIN_PITCH, MAX_PITCH);
+  }
 
-    let lowest = Infinity;
-    let highest = -Infinity;
-    for (const track of renderTracks) {
-      if (track.muted) continue;
-      for (const note of track.notes) {
-        const pitch = note.pitch ?? note.noteNumber;
-        if (pitch < MIN_PITCH || pitch > MAX_PITCH) continue;
-        lowest = Math.min(lowest, pitch);
-        highest = Math.max(highest, pitch);
-      }
-    }
-    const range = Number.isFinite(lowest) ? { lowest, highest } : null;
-    const { targetZoom, targetCenterFromTop } = calculateFitKeyHeight(h, range, MIN_PITCH, MAX_PITCH);
+  export function fitKeyHeight() {
+    if (!canvasContainer || canvasContainer.clientHeight <= 0) return;
+    const { targetZoom, targetCenterFromTop } = fittedKeys(canvasContainer.clientHeight);
     zoomToY(targetZoom, targetCenterFromTop);
+  }
+
+  function fitNewSong() {
+    // Library records can arrive before the native MIDI notes.
+    if (!renderTracks.some(track => track.notes.length)) return;
+
+    uiStore.studioFitSongId = null;
+    zoomAnimationY.cancel();
+    const { targetZoom, targetCenterFromTop } = fittedKeys(height);
+    zoomY = targetZoom;
+    scrollY = calculateScrollYFromCenter(targetCenterFromTop, zoomY, height, TOTAL_PITCHES);
+    onScrollChange?.(scrollX, scrollY);
+    dirty = true;
   }
 
   // Note scrub preview tracking
@@ -496,6 +501,7 @@
     // leave its bitmap at an old position if a reactive invalidation was missed.
     const renderTime = playbackStore.getAnimatedTime();
     if (renderTime !== renderedTime || layeredTracks !== renderedTracks) dirty = true;
+    if (viewportInitialized && uiStore.studioFitSongId === playbackStore.activeSong?.id) fitNewSong();
     // Advance and paint in one callback, using the current time rather than an
     // RAF timestamp that may predate a wheel event or another frame callback.
     advanceZoomAnimations(performance.now());

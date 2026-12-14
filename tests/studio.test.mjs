@@ -9,6 +9,7 @@ import {
   getDisplayTiming,
   calculateFitKeyHeight,
   calculateScrollYFromCenter,
+  visiblePitchRange,
 } from '../src/renderer/lib/components/Studio/studioDisplay.ts';
 import { projectNoteTiming } from '../src/renderer/lib/utils/noteTiming.ts';
 import { StudioZoom } from '../src/renderer/lib/components/Studio/studioZoom.ts';
@@ -261,6 +262,16 @@ test('seeks reject queued old playback positions and accept engine acknowledgeme
   assert.equal(gate.accepts({ timeMs: 10000, seekId: first }), false);
   gate.reset();
   assert.equal(gate.accepts({ timeMs: 0, seekId: latest }), true);
+});
+
+test('Studio fits projected pitches from unmuted tracks within the keyboard range', () => {
+  const tracks = [
+    { muted: true, notes: [{ noteNumber: 21 }, { noteNumber: 108 }] },
+    { muted: false, notes: [{ noteNumber: 48, pitch: 72 }, { noteNumber: 120 }] },
+    { muted: false, notes: [{ noteNumber: 60 }, { noteNumber: 15 }] },
+  ];
+  assert.deepEqual(visiblePitchRange(tracks, 21, 108), { lowest: 60, highest: 72 });
+  assert.equal(visiblePitchRange([tracks[0]], 21, 108), null);
 });
 
 test('fit to height centers the padded note range and clamps scrolling to the piano', () => {

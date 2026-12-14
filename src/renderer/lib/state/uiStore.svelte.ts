@@ -72,6 +72,8 @@ class UiStore {
   studioSidebarCollapsed = $state<boolean>(DEFAULT_UI_PREFERENCES.studioSidebarCollapsed);
   discoverySidebarCollapsed = $state(true);
   studio = $state(normalizeStudio());
+  // A song can change while Studio is unmounted. The first ready canvas consumes this request.
+  studioFitSongId: string | null = null;
   songsSortMode = $state<NonNullable<UiPreferences['songsSortMode']>>(DEFAULT_UI_PREFERENCES.songsSortMode);
   songsSortDirection = $state<'asc' | 'desc'>(DEFAULT_UI_PREFERENCES.songsSortDirection);
   librarySongOrder = $state<string[]>([...DEFAULT_UI_PREFERENCES.librarySongOrder]);

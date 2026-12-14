@@ -1,6 +1,7 @@
 import type { KeyChangeMarker, RollNote, TransposeMode } from '$shared/types/midi';
 import type { StudioPreferences } from '$shared/types/settings';
 import type { NoteTimingSettings } from '../../utils/noteTiming';
+import type { StudioRenderTrack } from './studioNotes';
 
 export type StudioDisplayMode = StudioPreferences['displayMode'];
 
@@ -106,6 +107,25 @@ export function createDisplayPitch(settings: DisplaySettings): (note: RollNote) 
     cache.set(key, pitch);
     return pitch;
   };
+}
+
+export function visiblePitchRange(
+  tracks: readonly Pick<StudioRenderTrack, 'muted' | 'notes'>[],
+  minPitch: number,
+  maxPitch: number,
+) {
+  let lowest = Infinity;
+  let highest = -Infinity;
+  for (const track of tracks) {
+    if (track.muted) continue;
+    for (const note of track.notes) {
+      const pitch = note.pitch ?? note.noteNumber;
+      if (pitch < minPitch || pitch > maxPitch) continue;
+      lowest = Math.min(lowest, pitch);
+      highest = Math.max(highest, pitch);
+    }
+  }
+  return Number.isFinite(lowest) ? { lowest, highest } : null;
 }
 
 /** Fit to height parameters: target zoom and vertical center in pitch units from top. */

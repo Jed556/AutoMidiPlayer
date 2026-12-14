@@ -72,7 +72,7 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
     '../utils/libraryOrdering.js': libraryOrdering,
     '../ui/notificationCenter.svelte': { notificationCenter: new Proxy({}, { get: (_, method) => (...args) => notifications.push([method, ...args]) }) },
     '../utils/playbackPosition.js': { PlaybackPositionGate },
-    './uiStore.svelte.js': { uiStore: { init: async () => {} } },
+    './uiStore.svelte.js': { uiStore: { init: async () => {}, studio: { ...sharedDefaults.DEFAULT_UI_PREFERENCES.studio } } },
     './gameStore.svelte.js': { gameStore },
     './libraryStore.svelte.js': { libraryStore },
     './settingsStore.svelte.js': { settingsStore },
@@ -87,7 +87,8 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
   const { playbackStore: player } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
   delete globalThis[key];
   player.isListenMode = true;
-  return { player, songs, writes, playbackCalls, libraryStore, songSettingsWrites, gameStore, settingsStore, preferenceWrites, notifications };
+  const { uiStore } = mocks['./uiStore.svelte.js'];
+  return { player, songs, writes, playbackCalls, libraryStore, songSettingsWrites, gameStore, settingsStore, uiStore, preferenceWrites, notifications };
 }
 const ids = songs => songs.map(s => s.id);
 
@@ -171,6 +172,40 @@ test('system Next bypasses repeat-one and Previous retains restart/history behav
   assert.equal(player.currentTimeSeconds, 0);
   await player.handleMediaControl({ action: 'previous' });
   assert.equal(player.activeSong.id, 'a');
+});
+
+test('Studio resets the time scale and requests a vertical fit only when switching songs', async () => {
+  const { player, songs, uiStore } = await createPlayer();
+  songs[1].durationMs = 8000;
+  songs[2].durationMs = 900000;
+  uiStore.studio.zoomX = 150;
+  await player.setQueueList(songs.slice(0, 3));
+  await player.restoreSession({ playback: { activeSongId: 'a', isListenMode: true } });
+  assert.equal(uiStore.studioFitSongId, null, 'Session restoration keeps the saved viewport');
+  assert.equal(uiStore.studio.zoomX, 150);
+  await player.play(songs[1]);
+  assert.equal(uiStore.studioFitSongId, 'b');
+  assert.equal(uiStore.studio.zoomX, 80);
+  uiStore.studio.zoomX = 200;
+  await player.nextTrack();
+  assert.equal(uiStore.studioFitSongId, 'c', 'Only the latest song awaits a fit');
+  assert.equal(uiStore.studio.zoomX, 80, 'Long and short songs use the same scale');
+  uiStore.studioFitSongId = null; // Studio displayed C.
+  uiStore.studio.zoomX = 120;
+  await player.pause();
+  await player.play();
+  player.currentTimeSeconds = 10;
+  await player.prevTrack();
+  assert.equal(uiStore.studioFitSongId, null, 'Previous only sought to the start');
+  assert.equal(uiStore.studio.zoomX, 120);
+  await player.prevTrack();
+  assert.equal(uiStore.studioFitSongId, 'b', 'Returning to a previous song fits it again');
+  assert.equal(uiStore.studio.zoomX, 80);
+  uiStore.studioFitSongId = null;
+  uiStore.studio.zoomX = 40;
+  await player.handleSongFinished();
+  assert.equal(uiStore.studioFitSongId, 'c');
+  assert.equal(uiStore.studio.zoomX, 80);
 });
 
 test('system playback retains game checks and handles empty queues', async () => {
