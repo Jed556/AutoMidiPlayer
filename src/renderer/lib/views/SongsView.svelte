@@ -318,11 +318,15 @@
   }
 
   // Track scroll position to transition sticky headers from transparent to solid
-  let isScrolled = $state(false);
+  let scrollTop = $state(0);
+  let heroHeight = $state(0);
+  const isScrolled = $derived(scrollTop > 140);
+  // Match the Queue fade once the hero has scrolled past the sticky controls.
+  const rowFade = $derived(Math.min(1, Math.max(0, (scrollTop - heroHeight) / 28)));
 
   function handleViewScroll(e: Event) {
     const el = e.currentTarget as HTMLElement;
-    isScrolled = el.scrollTop > 140;
+    scrollTop = el.scrollTop;
   }
 
   function scrollToTop() {
@@ -337,6 +341,7 @@
   persistenceKey={`songs:${libraryStore.selectedPlaylistId}`}
   class="songs-view {isScrolled ? 'is-scrolled' : ''}"
   contentClass="songs-view-content"
+  contentStyle={`--song-row-fade: ${rowFade};`}
   bind:scrollContainer={scrollContainerEl}
   onscroll={handleViewScroll}
   fadeTop={false}
@@ -354,7 +359,7 @@
   ></div>
 
   <!-- Spotify Hero Banner: Big Text & Artwork, no username -->
-  <div class="hero-banner">
+  <div class="hero-banner" bind:offsetHeight={heroHeight}>
     <!-- Sweeping Album Artwork -->
     <div class="hero-artwork-host">
       {#if isSweeping && previousPlaylist}
@@ -968,7 +973,16 @@
 
   :global(.songs-view.is-scrolled .song-list-container.embedded .table-header) {
     background: var(--surface-color, #121212) !important;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  }
+
+  :global(.songs-view .song-list-container.embedded .table-header::before) {
+    content: '';
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 32px;
+    background: linear-gradient(to bottom, var(--surface-color, #121212), transparent);
+    opacity: var(--song-row-fade, 0);
+    pointer-events: none;
   }
 
   /* Ghost icon buttons (Search, Filter, Import, Refresh) */

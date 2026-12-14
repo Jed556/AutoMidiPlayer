@@ -641,6 +641,18 @@ test('formatBpm safely handles valid, null, undefined, and non-finite BPM values
   assert.equal(formatBpm(Number.NEGATIVE_INFINITY), '');
 });
 
+test('playlist rows fade below the sticky header only after the hero scrolls away', () => {
+  const view = readFileSync(new URL('../src/renderer/lib/views/SongsView.svelte', import.meta.url), 'utf8');
+  assert.match(view, /bind:offsetHeight=\{heroHeight\}/);
+  assert.match(view, /scrollTop - heroHeight/);
+  assert.match(view, /--song-row-fade: \$\{rowFade\}/);
+  const fade = view.match(/\.table-header::before\)\s*\{([^}]+)\}/)?.[1] ?? '';
+  assert.match(fade, /inset: 100% 0 auto/);
+  assert.match(fade, /background: linear-gradient/);
+  assert.match(fade, /opacity: var\(--song-row-fade, 0\)/);
+  assert.match(fade, /pointer-events: none/);
+});
+
 test('the sticky playlist title uses the space left by search and bounces on overflow', () => {
   const view = readFileSync(new URL('../src/renderer/lib/views/SongsView.svelte', import.meta.url), 'utf8');
   assert.match(view, /\.action-left\s*\{[^}]*container-type:\s*inline-size/);
