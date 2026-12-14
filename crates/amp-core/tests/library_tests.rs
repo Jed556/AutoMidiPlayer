@@ -37,6 +37,8 @@ fn test_library_schema_and_crud() {
         hold_notes: None,
         tap_threshold_ms: None,
         image_path: None,
+        image_missing: false,
+        provenance: None,
         cached_duration_ms: Some(60000),
         cached_native_bpm: Some(120.0),
         chord_detection_milliseconds: None,
@@ -100,11 +102,12 @@ fn test_library_schema_and_crud() {
     // The editor saves its complete draft, clears nullable overrides, and preserves
     // tracks/markers that are owned by the Studio controls.
     let details = amp_core::library::models::SongDetailsUpdate {
-        title: "Edited details".into(), artist: "".into(), album: "".into(),
+        title: Some("Edited details".into()), artist: Some("".into()), album: Some("".into()),
+        image_path: Some("Album Art/cover.png".into()),
+        remove_cover: false,
         base_key: None, key: -3, transpose: 3, bpm: None, speed: 1.5,
         merge_notes: true, merge_milliseconds: 175, hold_notes: true, tap_threshold_ms: 0,
         enable_key_change_markers: true,
-        date_added: "2026-10-22T02:00:00Z".into(),
     };
     db.update_song_details("test-song-1", &details, None).unwrap();
     let edited = db.get_song_by_id("test-song-1").unwrap().unwrap();
@@ -112,6 +115,7 @@ fn test_library_schema_and_crud() {
     assert_eq!(edited.artist, None);
     assert_eq!(edited.album, None);
     assert_eq!(edited.album_id, None);
+    assert_eq!(edited.image_path, details.image_path);
     assert_eq!(edited.base_key, None);
     assert_eq!(edited.key, -3);
     assert_eq!(edited.transpose, 3);
@@ -120,7 +124,7 @@ fn test_library_schema_and_crud() {
     assert_eq!(edited.merge_notes, Some(true));
     assert_eq!(edited.merge_milliseconds, Some(175));
     assert_eq!(edited.hold_notes, Some(true));
-    assert_eq!(edited.date_added.as_deref(), Some("2026-10-22T02:00:00Z"));
+    assert_eq!(edited.date_added, test_song.date_added);
     assert_eq!(edited.disabled_tracks.as_deref(), Some("0,3"));
     assert!(edited.key_changes.unwrap().contains("Chorus"));
     assert!(db.update_song_details("nonexistent", &details, None).is_err());
@@ -320,6 +324,8 @@ fn test_queue_persistence_and_reorder() {
             hold_notes: None,
         tap_threshold_ms: None,
             image_path: None,
+            image_missing: false,
+            provenance: None,
             cached_duration_ms: Some(60000),
             cached_native_bpm: Some(120.0),
             chord_detection_milliseconds: None,

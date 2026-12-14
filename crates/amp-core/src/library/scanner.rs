@@ -1,14 +1,14 @@
 use std::path::{Path, PathBuf};
 use std::collections::{HashMap, HashSet};
-use chrono::Utc;
 use rayon::prelude::*;
 use walkdir::WalkDir;
 use uuid::Uuid;
 use serde::{Deserialize, Serialize};
 
 use crate::library::db::LibraryDatabase;
-use crate::library::metadata::extract_metadata;
+use crate::library::metadata::extract_for_import;
 use crate::library::models::{SongDefaults, SongRecord};
+use crate::library::provenance::SongProvenance;
 use crate::library::issues::{FileIssueKind, LibraryFileIssue};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,11 +45,11 @@ fn create_new_song_record(
         key,
         path: path_str,
         file_hash: Some(meta.file_hash.clone()),
-        title: Some(meta.title.clone()),
+        title: (!meta.title.is_empty()).then(|| meta.title.clone()),
         artist: meta.artist.clone(),
         album: None,
         album_id: None,
-        date_added: Some(Utc::now().to_rfc3339()),
+        date_added: Some(meta.modified.to_rfc3339()),
         transpose: defaults.transpose_mode_int(),
         speed: Some(defaults.default_speed),
         bpm: Some(meta.native_bpm),
@@ -59,6 +59,8 @@ fn create_new_song_record(
         hold_notes: Some(defaults.default_hold_notes),
         tap_threshold_ms: Some(defaults.default_tap_threshold_ms),
         image_path: None,
+        image_missing: false,
+        provenance: Some(SongProvenance::imported(!meta.title.is_empty(), meta.artist.is_some())),
         cached_duration_ms: Some(meta.duration_ms),
         cached_native_bpm: Some(meta.native_bpm),
         chord_detection_milliseconds: Some(defaults.default_chord_detection_milliseconds),
@@ -115,10 +117,11 @@ pub fn scan_folder(
     }
 
     // 2. Extract metadata in parallel using rayon
+    let default_settings = defaults.cloned().unwrap_or_default();
     let extracted: Vec<(PathBuf, Result<crate::library::metadata::ExtractedMetadata, String>)> = entries
         .into_par_iter()
         .map(|path| {
-            let meta = extract_metadata(&path);
+            let meta = extract_for_import(&path, default_settings.resolve_song_details_from_filename);
             (path, meta)
         })
         .collect();
@@ -126,8 +129,6 @@ pub fn scan_folder(
     let mut updated = 0;
     let mut skipped = 0;
     let mut issues = HashMap::new();
-    let default_settings = defaults.cloned().unwrap_or_default();
-
     // 3. Sequential DB updates
     for (path, meta_result) in extracted {
         let path_str = path.to_string_lossy().to_string();
@@ -258,7 +259,7 @@ pub fn import_files(
             continue;
         }
 
-        let meta = match extract_metadata(path) {
+        let meta = match extract_for_import(path, default_settings.resolve_song_details_from_filename) {
             Ok(m) => m,
             Err(e) => {
                 log::warn!("Failed to extract metadata for {}: {}", path.display(), e);

@@ -329,6 +329,8 @@ pub struct AppState {
     pub config_manager: Arc<Mutex<ConfigManager>>,
     pub config_watcher: Mutex<Option<DirectoryWatcher>>,
     pub soundfont_watchers: Mutex<Vec<DirectoryWatcher>>,
+    artwork_watchers: Arc<Mutex<Vec<DirectoryWatcher>>>,
+    discovery_index: Arc<Mutex<discovery::matching::Index>>,
     pub config_sources: Arc<Mutex<Vec<PathBuf>>>,
     pub song_defaults: Arc<RwLock<SongDefaults>>,
     pub playback_telemetry: Arc<Mutex<telemetry::PlaybackTelemetryTracker>>,
@@ -373,21 +375,22 @@ fn load_midi_file(
     state: State<AppState>,
     app: AppHandle,
 ) -> Result<MidiFilePayload, String> {
-    let payload = read_midi_payload(path, &state, true)?;
+    let payload = read_midi_payload(path, &state, Some(&app))?;
     let _ = app.emit("playback:song_loaded", &payload);
     Ok(payload)
 }
 
 #[tauri::command]
 fn read_midi_file(path: String, state: State<AppState>) -> Result<MidiFilePayload, String> {
-    read_midi_payload(path, &state, false)
+    read_midi_payload(path, &state, None)
 }
 
 fn read_midi_payload(
     path: String,
     state: &AppState,
-    load_for_playback: bool,
+    playback_app: Option<&AppHandle>,
 ) -> Result<MidiFilePayload, String> {
+    let load_for_playback = playback_app.is_some();
     let path_buf = PathBuf::from(&path);
     if !path_buf.exists() {
         return Err(format!("File does not exist: {}", path));
@@ -430,10 +433,12 @@ fn read_midi_payload(
             record.disabled_tracks,
         ),
         _ => {
-            if load_for_playback {
+            if let Some(app) = playback_app {
                 // Auto-import only when loading for playback.
                 let def = state.song_defaults.read().unwrap().clone();
-                let _ = import_files(&state.db, std::slice::from_ref(&path_buf), Some(&def));
+                if import_files(&state.db, std::slice::from_ref(&path_buf), Some(&def)).is_ok_and(|songs| !songs.is_empty()) {
+                    let _ = app.emit("library:updated", ());
+                }
             }
             match state.db.get_song_by_path(&path) {
                 Ok(Some(r)) => (
@@ -950,12 +955,32 @@ fn md5_hash(input: &str) -> u64 {
     hasher.finish()
 }
 
+fn watch_song_covers(app: &AppHandle, songs: &[SongRecord]) {
+    let folders: std::collections::HashSet<_> = songs.iter()
+        .filter_map(|song| song.image_path.as_deref())
+        .map(Path::new).filter(|p| p.is_absolute())
+        .filter_map(Path::parent).collect();
+    let state = app.state::<AppState>();
+    let mut watchers = state.artwork_watchers.lock().unwrap();
+    watchers.retain(|watcher| folders.contains(watcher.path()));
+    for folder in folders {
+        if watchers.iter().any(|watcher| watcher.path() == folder) || !folder.is_dir() { continue; }
+        let handle = app.clone();
+        match DirectoryWatcher::watch_artwork(folder, move || {
+            let _ = handle.emit("library:updated", ());
+        }) {
+            Ok(watcher) => watchers.push(watcher),
+            Err(error) => log::warn!("Album art watcher failed: {error}"),
+        }
+    }
+}
+
 fn allow_song_cover_art(app: &AppHandle, songs: &[SongRecord]) {
     let scope = app.asset_protocol_scope();
     for song in songs {
         if let Some(ref image_path) = song.image_path {
             let path = Path::new(image_path);
-            if path.is_file() {
+            if path.is_absolute() && !song.image_missing {
                 let _ = scope.allow_file(path);
             }
         }
@@ -966,8 +991,16 @@ fn allow_song_cover_art(app: &AppHandle, songs: &[SongRecord]) {
 #[tauri::command]
 async fn get_library_songs(context: Option<SongSettingsContext>, state: State<'_, AppState>, app: AppHandle) -> Result<Vec<SongRecord>, String> {
     let db = Arc::clone(&state.db);
+    let index = Arc::clone(&state.discovery_index);
+    let preferences = Arc::clone(&state.settings);
+    let updates = Arc::clone(&state.library_updates);
     tauri::async_runtime::spawn_blocking(move || {
-        let songs = db.get_all_songs().map_err(|e| e.to_string())?;
+        let _update = updates.lock().unwrap();
+        let mut songs = db.get_all_songs().map_err(|e| e.to_string())?;
+        if let Err(error) = index.lock().unwrap().sync(&amp_core::paths::app_data_dir(), &preferences.get()?, &db, &mut songs) {
+            log::warn!("Discover matching failed: {error}");
+        }
+        watch_song_covers(&app, &songs);
         let songs = db.available_songs(songs)?;
         let resolved = db.resolve_song_settings(songs, context.as_ref()).map_err(|e| e.to_string())?;
         allow_song_cover_art(&app, &resolved);
@@ -1169,11 +1202,16 @@ async fn update_app_settings(
     // File writes and process-monitor locks must not block the window's event
     // loop when settings are changed repeatedly.
     tauri::async_runtime::spawn_blocking(move || {
+        let matching_enabled = settings.get("fetchSongDetailsFromSources").and_then(|v| v.as_bool()) == Some(true)
+            && preferences.get()?["fetchSongDetailsFromSources"].as_bool() == Some(false);
         if let Some(sources) = settings.get("midiSources") {
+            let changed = &preferences.get()?["midiSources"] != sources;
             discovery::auth::change_sources(&preferences, sources, || preferences.update(&settings))?;
+            if changed { let _ = app.emit("library:updated", ()); }
         } else {
             preferences.update(&settings)?;
         }
+        if matching_enabled { let _ = app.emit("library:updated", ()); }
         if settings.get("debugModeEnabled").is_some() || settings.get("logPlayedNotes").is_some() {
             engine.set_note_logging(played_note_logging_enabled(&preferences.get().map_err(|e| e.to_string())?));
         }
@@ -1242,6 +1280,7 @@ async fn clear_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<()
     let db = Arc::clone(&state.db);
     let settings = Arc::clone(&state.settings);
     let watcher = Arc::clone(&state.watcher);
+    let artwork_watchers = Arc::clone(&state.artwork_watchers);
     let watcher_epoch = Arc::clone(&state.watcher_epoch);
     let updates = Arc::clone(&state.library_updates);
     let configs = Arc::clone(&state.config_manager);
@@ -1257,6 +1296,7 @@ async fn clear_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<()
         watcher_epoch.fetch_add(1, Ordering::SeqCst);
         *watcher.lock().map_err(|e| e.to_string())? = None;
         let _update = updates.lock().map_err(|e| e.to_string())?;
+        artwork_watchers.lock().map_err(|e| e.to_string())?.clear();
         amp_core::legacy_migration::prevent_reimport().map_err(|e| e.to_string())?;
         storage::clear_data_files()?;
         configs.lock().map_err(|e| e.to_string())?.reset()?;
@@ -1337,35 +1377,41 @@ fn save_song_metadata(
     state: State<AppState>,
     app: AppHandle,
 ) -> Result<bool, String> {
-    if let Some(ref album_title) = metadata.album {
-        if metadata.album_id.is_none() && !album_title.trim().is_empty() {
-            if let Ok(album_id) = state.db.get_or_create_album(album_title.trim(), metadata.artist.as_deref()) {
-                metadata.album_id = Some(album_id);
-            }
-        }
+    // Only a completed Discover download can register source details through this command.
+    if !state.settings.get()?["fetchSongDetailsFromSources"].as_bool().unwrap_or(true) { return Ok(true); }
+    let song = state.db.get_song_by_id(&id).map_err(|e| e.to_string())?.ok_or("Song not found")?;
+    let origin = state.db.discovery_downloads(&amp_core::paths::app_data_dir().join("MIDIs"))
+        .map_err(|e| e.to_string())?.into_iter().find(|(_, _, path)| path == Path::new(&song.path))
+        .ok_or("The download is no longer registered")?;
+    if let Some(path) = metadata.image_path.as_deref().map(Path::new) {
+        if !app.asset_protocol_scope().is_allowed(path) || !path.is_file() { return Err("Cover is unavailable".into()); }
     }
-    if let Some(ref image_path) = metadata.image_path {
-        let path = Path::new(image_path);
-        if path.is_file() {
-            let _ = app.asset_protocol_scope().allow_file(path);
-        }
+    // The library has already resolved its ranked cache. This response may fill gaps
+    // (for example, from a signed-in download) without displacing a higher priority match.
+    if let Some(editor) = &song.provenance {
+        use amp_core::library::provenance::Editor;
+        if editor.title == Editor::Source { metadata.title = None; }
+        if editor.artist == Editor::Source { metadata.artist = None; }
+        if editor.album == Editor::Source { metadata.album = None; }
+        if editor.cover == Editor::Source { metadata.image_path = None; }
     }
-    state.db.update_song_metadata(&id, &metadata).map_err(|e| e.to_string())?;
+    state.db.apply_source_details(&id, song.file_hash.as_deref().ok_or("Missing MIDI hash")?,
+        &metadata, Some(&origin.0)).map_err(|e| e.to_string())?;
     let _ = app.emit("library:updated", ());
     Ok(true)
 }
 
 #[tauri::command]
-fn save_song_details(
+async fn save_song_details(
     id: String,
-    details: SongDetailsUpdate,
+    mut details: SongDetailsUpdate,
     scope: SongSettingsScope,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<bool, String> {
     scope.validate()?;
     let base_key = details.base_key.unwrap_or(0);
-    if details.title.trim().is_empty()
+    if details.title.as_deref().is_some_and(|title| title.trim().is_empty())
         || !(-27..=27).contains(&base_key)
         || !(-27..=27).contains(&(base_key + details.key))
         || !(0..=3).contains(&details.transpose)
@@ -1375,12 +1421,28 @@ fn save_song_details(
     {
         return Err("Invalid song details".to_string());
     }
-    let album_id = if details.album.trim().is_empty() {
-        None
-    } else {
-        Some(state.db.get_or_create_album(details.album.trim(), Some(&details.artist)).map_err(|e| e.to_string())?)
-    };
-    state.db.update_song_details_scoped(&id, &details, album_id.as_deref(), &scope).map_err(|e| e.to_string())?;
+    if details.remove_cover && details.image_path.is_some() {
+        return Err("A cover cannot be removed and replaced together.".into());
+    }
+    let settings = state.settings.get().map_err(|e| e.to_string())?;
+    if let Some(source) = details.image_path.take() {
+        let assets = app.asset_protocol_scope();
+        let settings = settings.clone();
+        let cover = tauri::async_runtime::spawn_blocking(move || {
+            let path = Path::new(&source);
+            if !assets.is_allowed(path) || !path.is_file() {
+                return Err("The selected cover is unavailable. Choose an image again.".to_string());
+            }
+            discovery::save_local_artwork(&amp_core::paths::app_data_dir(), &settings, path)
+        }).await.map_err(|e| e.to_string())??;
+        details.image_path = Some(cover.to_string_lossy().into_owned());
+    }
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        db.update_song_details_with_cleanup(&id, &details, None, &scope,
+            |song| discovery::recycle_cover(&amp_core::paths::app_data_dir(), &settings, song))
+            .map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())??;
     let _ = app.emit("library:updated", ());
     Ok(true)
 }
@@ -1398,11 +1460,10 @@ fn analyze_song_file(path: String) -> Result<SongFileAnalysis, String> {
     // Analysis never loads the playback engine or changes the currently playing song.
     let path = PathBuf::from(path);
     let metadata = amp_core::extract_metadata(&path)?;
-    let modified = std::fs::metadata(&path).and_then(|meta| meta.modified()).map_err(|e| e.to_string())?;
     Ok(SongFileAnalysis {
         native_bpm: metadata.native_bpm,
         detected_base_key: metadata.detected_key_offset,
-        file_date: chrono::DateTime::<chrono::Utc>::from(modified).to_rfc3339(),
+        file_date: metadata.modified.to_rfc3339(),
     })
 }
 
@@ -2841,6 +2902,8 @@ pub fn run() {
                         config_manager,
                         config_watcher: Mutex::new(config_watcher),
                         soundfont_watchers: Mutex::new(watch_soundfonts(&app, &preferences)),
+                        artwork_watchers: Arc::new(Mutex::new(Vec::new())),
+                        discovery_index: Arc::new(Mutex::new(discovery::matching::Index::default())),
                         config_sources,
                         song_defaults: Arc::new(RwLock::new(SongDefaults::default())),
                         playback_telemetry,

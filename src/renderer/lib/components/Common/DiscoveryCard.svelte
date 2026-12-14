@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import { animationStore } from '../../state/animationStore.svelte';
+  import type { DiscoverySong } from '../../utils/discoveryPool';
   import type { OnlineMidiItem, DiscoverySource } from '$shared/types/onlineMidi';
   import { t, i18n } from '../../i18n';
   import DiscoveryArtwork from './DiscoveryArtwork.svelte';
@@ -7,8 +10,9 @@
   import PlayPauseIcon from '../Icons/PlayPauseIcon.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
 
-  let { item, source, selected, active, importing, added, visibleArtwork, onselect, onpreview, onimport }: {
+  let { item, source, variants, nextSource, selected, active, importing, added, visibleArtwork, onselect, onpreview, onimport, onswitch }: {
     item: OnlineMidiItem; source: DiscoverySource; selected: boolean; active: boolean;
+    variants: DiscoverySong[]; nextSource: DiscoverySource; onswitch: () => void;
     importing: boolean; added: boolean; visibleArtwork: boolean; onselect: () => void; onpreview: () => void; onimport: () => void;
   } = $props();
   const credit = $derived(['Artist', 'Arranger', 'Uploader'].map(label => item.details.find(d => d.label === label)).find(Boolean));
@@ -16,9 +20,38 @@
   const downloads = $derived(item.details.find(d => d.label === 'Downloads')?.value);
   const saveLabel = $derived(t(added ? 'discover.added' : importing ? 'discover.downloading' : 'discover.add'));
   const previewLabel = $derived(t(active ? 'discover.pausePreview' : 'discover.playPreview'));
+  const switchLabel = $derived(t('discover.switchSource', { name: nextSource.name }));
+  let card: HTMLElement;
+  let flipping = $state(false);
+
+  async function flipSource() {
+    if (flipping) return;
+    const duration = animationStore.durationMs;
+    if (!duration || animationStore.isOff || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      onswitch();
+      return;
+    }
+    const node = card;
+    const current = item;
+    flipping = true;
+    const face = (angle: number) => ({ transform: `perspective(800px) rotateY(${angle}deg)` });
+    const front = node.animate([face(0), face(90)], { duration, easing: 'ease-in', fill: 'forwards' });
+    try {
+      await front.finished;
+      // Virtualized slots may have been reused during the first half of the flip.
+      if (!node.isConnected || item !== current) return;
+      onswitch();
+      await tick();
+      front.cancel();
+      if (node.isConnected) await node.animate([face(-90), face(0)], { duration, easing: 'ease-out' }).finished;
+    } finally {
+      front.cancel();
+      flipping = false;
+    }
+  }
 </script>
 
-<article class:selected>
+<article bind:this={card} class:selected class:flipping>
   <svg class="outline" aria-hidden="true"><rect x="1" y="1" pathLength="1" /></svg>
   <div class="card-head">
     <DiscoveryArtwork sourceId={source.id} artwork={item.artwork} size={44} iconSize={18} dataShape="artwork"
@@ -38,16 +71,27 @@
       {/if}
       <div class="stats">
         <button class="select" onclick={onselect} aria-label={[item.title, source.name, t('discover.details')].join(' · ')} aria-pressed={selected}>
-          <span class="source-icon" data-shape="source-icon" title={source.name}>
-            <DiscoverySourceIcon sourceId={source.id} icon={source.icon} size={16}
-              fallback={source.verified ? 'ShieldCheckmark' : 'GlobeSearch'} />
-          </span>
+          {#each variants.slice(0, variants.length > 2 ? 1 : 2) as variant (variant.source.id)}
+            {@const provider = variant.source}
+            <span class="source-icon" class:chosen={variants.length === 2 && provider.id === source.id}
+              data-shape="source-icon" title={provider.name}>
+              <DiscoverySourceIcon sourceId={provider.id} icon={provider.icon} size={16}
+                fallback={provider.verified ? 'ShieldCheckmark' : 'GlobeSearch'} />
+            </span>
+          {/each}
+          {#if variants.length > 2}
+            <span class="source-count" title={variants.slice(1).map(v => v.source.name).join(', ')}>+{variants.length - 1}</span>
+          {/if}
         </button>
         {#if downloads}<span data-shape="stat"><FluentIcon name="ArrowDownload" size={12} />{Number.isFinite(Number(downloads)) ? Number(downloads).toLocaleString(i18n.currentLocale) : downloads}</span>{/if}
         {#if bpm}<span data-shape="stat">{bpm} BPM</span>{/if}
       </div>
     </div>
     <div class="actions">
+      {#if variants.length > 1}
+        <button type="button" class="switch-source theme-ghost-button" aria-label={switchLabel} title={switchLabel}
+          aria-busy={flipping} onclick={flipSource}><span aria-hidden="true"></span></button>
+      {/if}
       {#if source.endpoints.download && item.canDownload}
         <button class="save theme-ghost-button" data-shape="save" disabled={importing || added}
           aria-label={saveLabel + ' · ' + item.title} title={saveLabel} onclick={onimport}>
@@ -75,6 +119,14 @@
   .select:focus-visible { outline: none; }
   .select:focus-visible::before { outline: 2px solid var(--accent-color); outline-offset: -2px; }
   .source-icon { position: relative; z-index: 2; }
+  .select { gap: 4px; align-items: center; }
+  .source-icon.chosen { box-shadow: 0 0 0 1px var(--accent-color); border-radius: 4px; }
+  .stats .source-count {
+    position: relative; z-index: 2; justify-content: center; min-width: 16px; height: 16px;
+    border-radius: 4px; background: var(--control-fill-hover); font-size: 10px; font-weight: 600;
+  }
+  .switch-source span { width: 16px; height: 16px; background: currentColor; mask: url('@fluentui/svg-icons/icons/arrow_swap_16_regular.svg') center / contain no-repeat; }
+  .flipping { pointer-events: none; will-change: transform; }
   .outline { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); pointer-events: none; z-index: 2; }
   rect {
     width: calc(100% - 2px); height: calc(100% - 2px); rx: var(--radius-lg); fill: none;

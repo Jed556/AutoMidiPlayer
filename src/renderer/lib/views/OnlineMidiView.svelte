@@ -7,6 +7,7 @@
   import { uiStore } from '../state/uiStore.svelte';
   import { animationStore } from '../state/animationStore.svelte';
   import { libraryStore } from '../state/libraryStore.svelte';
+  import { settingsStore } from '../state/settingsStore.svelte';
   import { playbackStore } from '../state/playbackStore.svelte';
   import { discoveryPreviewStore } from '../state/discoveryPreviewStore.svelte';
   import { notificationCenter } from '../ui/notificationCenter.svelte';
@@ -16,8 +17,8 @@
   } from '../utils/discoveryReflow';
   import { importMidiFilesWithFeedback } from '../utils/playlistActions';
   import {
-    appendDiscoveryPage, createDiscoveryFeeds, discoveryKey, discoverySong, interleaveSources,
-    type DiscoveryFeed, type DiscoverySong,
+    appendDiscoveryPage, createDiscoveryFeeds, discoveryKey, discoverySong, groupDiscoverySongs, interleaveSources,
+    type DiscoveryFeed, type DiscoveryGroup, type DiscoverySong,
   } from '../utils/discoveryPool';
   import {
     availableDiscoverySorts, discoveryItem, sortDiscoveryItems,
@@ -55,6 +56,7 @@
   let history = $state<Record<string, RecentItem[]>>({});
   let busy = $state<string[]>([]);
   let imported = $state<Record<string, string>>({});
+  let sourceChoices = $state<Record<string, string>>({});
   let scrollPane = $state<HTMLDivElement>();
   let toolbar: HTMLDivElement;
   let searchTimer: ReturnType<typeof setTimeout>;
@@ -102,7 +104,9 @@
   const recentItems = $derived(interleaveSources(sources.map(source =>
     (history[source.id] ?? []).map(item => discoverySong(source, item))
   )).sort((a, b) => b.previewedAt - a.previewedAt));
-  const resultItems = $derived(recent ? recentItems : interleaveSources(feeds.map(feed => feed.items)));
+  const resultItems = $derived(groupDiscoverySongs(
+    recent ? recentItems : interleaveSources(feeds.map(feed => feed.items)), sources,
+  ));
   const sortLabels = {
     default: 'discover.sortDefault', newest: 'discover.newest', oldest: 'discover.oldest',
     likes: 'discover.mostLiked', views: 'discover.mostViewed', downloads: 'discover.sortDownloads', title: 'discover.sortTitle',
@@ -111,6 +115,7 @@
   const effectiveSort = $derived(sortOptions.some(option => option.value === sort) ? sort : 'default');
   const visible = $derived(sortDiscoveryItems(resultItems, effectiveSort, i18n.currentLocale));
   let savedPaths = $derived(new Set(libraryStore.songs.map((song) => song.filePath)));
+  const savedHashes = $derived(new Set(libraryStore.songs.map(song => song.fileHash).filter(Boolean)));
 
   const gridTop = $derived(
     headerHeight + toolbarHeight + 8 +
@@ -233,7 +238,7 @@
       anchor = Math.max(0, visible.length - 1);
     } else if (selectedKey) {
       const end = Math.ceil(origin + endVisibleRow * span);
-      const offset = visible.slice(first, end).findIndex(item => item.key === selectedKey);
+      const offset = visible.slice(first, end).findIndex(group => group.variants.some(item => item.key === selectedKey));
       if (offset >= 0) anchor += offset;
     }
     return Math.max(-row, discoveryAnchorShift(anchor, { span, origin }, next));
@@ -314,6 +319,19 @@
     });
   });
 
+  function currentItem(group: DiscoveryGroup) {
+    const choice = sourceChoices[group.key];
+    return group.variants.find(item => item.key === choice)
+      ?? group.variants.find(item => item.key === selectedKey)
+      ?? group.variants[0];
+  }
+  function switchSource(group: DiscoveryGroup, next: DiscoverySong) {
+    sourceChoices[group.key] = next.key;
+    if (selectedKey) {
+      selectedKey = next.key;
+      detailTarget = next;
+    }
+  }
   function selectItem(item: DiscoverySong) {
     if (selectedKey === item.key && !uiStore.discoverySidebarCollapsed) {
       clearSelection();
@@ -325,13 +343,15 @@
     uiStore.setDiscoverySidebarCollapsed(false);
   }
   function mergeItemDetails(source: DiscoverySource, detail: OnlineMidiItem) {
-    const song = discoverySong(source, detail);
     const feed = feeds.find(feed => feed.source.id === source.id);
     const entry = feed?.items.find(item => item.id === detail.id);
+    const list = history[source.id];
+    const knownHash = entry?.fileHash ?? list?.find(item => item.id === detail.id)?.fileHash;
+    if (!detail.fileHash && knownHash) detail = { ...detail, fileHash: knownHash };
+    const song = discoverySong(source, detail);
     if (entry) Object.assign(entry, detail, { artwork: detail.artwork });
     if (detailTarget?.key === song.key) detailTarget = song;
     discoveryPreviewStore.mergeItem(source.id, detail);
-    const list = history[source.id];
     if (list?.some(entry => entry.id === detail.id)) {
       history[source.id] = list.map(entry =>
         entry.id === detail.id ? { ...detail, previewedAt: entry.previewedAt } : entry
@@ -396,6 +416,7 @@
   function list() {
     scrollToResults();
     clearSelection();
+    sourceChoices = {};
     submitted = activeFilter?.value ?? query.trim();
     submittedField = activeFilter?.field;
     feeds = createDiscoveryFeeds(sources, submitted);
@@ -465,7 +486,15 @@
     }
     await discoveryPreviewStore.preview(source, item, rememberPreview);
   }
+  function rememberHash(source: string, id: string, fileHash?: string) {
+    if (!fileHash || disposed) return;
+    const entry = feeds.find(feed => feed.source.id === source)?.items.find(item => item.id === id);
+    if (entry) entry.fileHash = fileHash;
+    const previous = history[source]?.find(item => item.id === id);
+    if (previous) previous.fileHash = fileHash;
+  }
   function rememberPreview(id: string, item: OnlineMidiItem) {
+    rememberHash(id, item.id, item.fileHash);
     const privateSource = sources.find(source => source.id === id)?.auth;
     if (disposed && privateSource) return;
     const existing = disposed ? readRecent(id) : history[id] ?? [];
@@ -501,7 +530,8 @@
         if (disposed || (answer !== 'Custom' && answer !== 'Confirmed')) return;
         result = await api.onlineMidi.download(source, item, { path, action: answer === 'Custom' ? 'overwrite' : 'keepBoth' });
       }
-      const { path, artworkPath } = result;
+      const { path, artworkPath, fileHash } = result;
+      rememberHash(source, item.id, fileHash);
       for (const [other, saved] of Object.entries(imported)) {
         if (other !== token && saved === path) delete imported[other];
       }
@@ -512,17 +542,18 @@
         await libraryStore.reload();
         savedSong = libraryStore.songs.find((song) => song.filePath === path);
       }
-      if (savedSong) {
+      if (savedSong && settingsStore.settings.fetchSongDetailsFromSources) {
         const artist = ['artist', 'arranger', 'uploader']
           .map((label) => item.details.find((d) => d.label.trim().toLowerCase() === label)?.value?.trim())
           .find(Boolean);
         await api.songs.saveSongMetadata(savedSong.id, {
           title: item.title.trim() || undefined,
           artist,
+          album: item.details.find(d => d.label.trim().toLowerCase() === 'album')?.value.trim(),
           imagePath: artworkPath,
         });
         await libraryStore.reload();
-      } else if (!count) {
+      } else if (!savedSong && !count) {
         notificationCenter.info(t('discover.add'), t('discover.importSkipped'));
       }
     } catch (e) {
@@ -619,17 +650,21 @@
             <div class="row-window" style:top={reflowing ? -windowTop + 'px' : null}
               style:transform={stripTransform} style:width={stripWidth}>
               {#each cells as { index, row, column, slot } (slot)}
-                {@const item = visible[index]}
-                <div class="cell" data-discovery-song={item?.key}
+                {@const group = visible[index]}
+                {@const item = group && currentItem(group)}
+                <div class="cell" data-discovery-song={group?.key}
                   style:transform={cardTransform(column)}
                   style:top={row * rowHeight + 'px'}>
                   <DiscoveryReveal pending={!item} {index}>
                     {#if item}
+                      {@const variants = group.variants}
+                      {@const next = variants[(variants.indexOf(item) + 1) % variants.length]}
                       <DiscoveryCard {item} source={item.source} selected={selectedKey === item.key && !uiStore.discoverySidebarCollapsed}
+                        {variants} nextSource={next.source} onswitch={() => switchSource(group, next)}
                         active={discoveryPreviewStore.isPlaying && discoveryPreviewStore.sourceId === item.source.id && discoveryPreviewStore.item?.id === item.id}
                         visibleArtwork={row >= firstVisibleRow && row < endVisibleRow}
-                        importing={busy.includes(item.key)}
-                        added={!!imported[item.key] && savedPaths.has(imported[item.key])}
+                        importing={variants.some(v => busy.includes(v.key))}
+                        added={!!group.fileHash && savedHashes.has(group.fileHash) || variants.some(v => savedPaths.has(imported[v.key]))}
                         onselect={() => selectItem(item)} onpreview={() => preview(item)} onimport={() => add(item)} />
                     {/if}
                   </DiscoveryReveal>

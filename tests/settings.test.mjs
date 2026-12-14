@@ -162,14 +162,20 @@ test('doNotRepeatPlayedSongs defaults on, persists when disabled, notifies liste
 
 test('song, note, hotkey and full resets restore the shared defaults without mutating them', async () => {
   const h = await harness({ defaultHoldNotes: false, defaultMergeNotes: true,
+    fetchSongDetailsFromSources: false, resolveSongDetailsFromFilename: false,
     defaultTranspose: 'Down', defaultSpeed: 2, defaultMergeToleranceMs: 300 });
   await h.store.init();
+  for (const key of ['fetchSongDetailsFromSources', 'resolveSongDetailsFromFilename']) {
+    assert.equal(DEFAULT_APP_SETTINGS[key], true);
+    assert.equal(h.store.settings[key], false);
+  }
   const nativeDefaults = [];
   h.api.settings.updateSongDefaults = async value => { nativeDefaults.push(value); return true; };
   h.store.resetSongDefaults();
   h.store.resetNotesDefaults();
   await settle();
   for (const key of ['defaultBaseKeyOffset', 'defaultKeyOffset', 'autoDetectBaseKey', 'defaultTranspose',
+    'fetchSongDetailsFromSources', 'resolveSongDetailsFromFilename',
     'defaultSpeed', 'defaultHoldNotes', 'defaultMergeNotes', 'defaultMergeToleranceMs', 'defaultTapThresholdMs']) {
     assert.equal(h.store.settings[key], DEFAULT_APP_SETTINGS[key], key);
     assert.equal(h.saved()[key], DEFAULT_APP_SETTINGS[key], `saved ${key}`);

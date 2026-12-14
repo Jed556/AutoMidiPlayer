@@ -376,6 +376,85 @@ fn image_validation_caching_and_source_lookup() {
 }
 
 #[test]
+fn matching_uses_priority_per_field_without_confusing_metadata_with_download_origin() {
+    use amp_core::library::provenance::Editor;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let db = amp_core::LibraryDatabase::new(Some(root.join("library.db"))).unwrap();
+    let midi = b"MThd\x00\x00\x00\x06\x00\x00\x00\x01\x00\x60MTrk\x00\x00\x00\x0c\x00\x90\x3c\x50\x60\x80\x3c\x00\x00\xff\x2f\x00";
+    let path = root.join("MIDIs/File - Name.mid");
+    write_atomic(&path, midi).unwrap();
+    let mut songs = amp_core::import_files(&db, &[path], None).unwrap();
+    let mut index = matching::Index::default();
+    let high = fixture_source();
+    let mut middle = high.clone();
+    middle.id = "second".into();
+    let mut low = high.clone();
+    low.id = "third".into();
+    let mut sources = [high, middle, low];
+    let dir = root.join("cache/discover");
+    write_atomic(&dir.join("fixture/catalog/1"), json!({"items":[
+        {"id":"unverified","title":"File","artist":"Wrong","fileHash":"invalid"},
+        {"id":"one","title":"First title","artist":" ","artwork":"/first.png"}
+    ]}).to_string().as_bytes()).unwrap();
+    write_atomic(&dir.join("fixture/midi").join(format!("{}.mid", digest("one"))), midi).unwrap();
+    write_atomic(&dir.join("second/catalog/2"), json!({"items":[
+        {"id":"two","title":"Second title","sha256":digest(midi).to_uppercase(),"artwork":"/second.png"}
+    ]}).to_string().as_bytes()).unwrap();
+    write_atomic(&dir.join("second/catalog/details"), json!({
+        "id":"two","title":"Second title","details":[{"label":"Artist","value":"Second artist"}]
+    }).to_string().as_bytes()).unwrap();
+    write_atomic(&dir.join("third/catalog/3"), json!({"items":[
+        {"id":"three","fileHash":digest(midi),"title":"Third title","artist":"Third artist","album":"Only album"}
+    ]}).to_string().as_bytes()).unwrap();
+    let image = |source: &str, name: &str, data: &[u8]| {
+        let key = digest(format!("https://source.example/{name}.png"));
+        write_atomic(&dir.join(source).join("images").join(format!("{key}.png")), data).unwrap();
+    };
+    let first_image = include_bytes!("../icons/32x32.png");
+    let second_image = include_bytes!("../icons/64x64.png");
+    image("second", "second", second_image);
+    let off = json!({"fetchSongDetailsFromSources":false});
+    index.sync_sources(root, &off, &db, &mut songs, &sources).unwrap();
+    assert_eq!(songs[0].title.as_deref(), Some("File"));
+    assert_eq!(songs[0].provenance.as_ref().unwrap().last_edited_by, Editor::Auto);
+    assert!(songs[0].image_path.is_none());
+    let mut page = json!({"items":[{"id":"one"},{"id":"unverified"}]});
+    assert!(!index.annotate(&sources[0], &mut page));
+    assert_eq!(page["items"][0]["fileHash"], digest(midi));
+    assert!(page["items"][1].get("fileHash").is_none());
+    index.sync_sources(root, &Value::Null, &db, &mut songs, &sources).unwrap();
+    let matched = &songs[0];
+    assert_eq!(matched.title.as_deref(), Some("First title"));
+    assert_eq!(matched.artist.as_deref(), Some("Second artist"));
+    assert_eq!(matched.album.as_deref(), Some("Only album"));
+    assert_eq!(fs::read(matched.image_path.as_ref().unwrap()).unwrap(), second_image);
+    let origin = matched.provenance.as_ref().unwrap();
+    assert_eq!(origin.last_edited_by, Editor::Source);
+    assert_eq!(origin.downloaded_from, None);
+    assert!(index.art_ready("fixture", "/first.png"));
+    image("fixture", "first", first_image);
+    index.sync_sources(root, &Value::Null, &db, &mut songs, &sources).unwrap();
+    assert_eq!(fs::read(songs[0].image_path.as_ref().unwrap()).unwrap(), first_image);
+    sources.reverse();
+    index.sync_sources(root, &Value::Null, &db, &mut songs, &sources).unwrap();
+    assert_eq!(songs[0].title.as_deref(), Some("Third title"));
+    assert_eq!(songs[0].artist.as_deref(), Some("Third artist"));
+    let copied = songs[0].image_path.clone().unwrap();
+    assert_eq!(fs::read(&copied).unwrap(), second_image);
+    fs::remove_file(&copied).unwrap();
+    songs = db.get_all_songs().unwrap();
+    index.sync_sources(root, &Value::Null, &db, &mut songs, &sources).unwrap();
+    assert!(songs[0].image_missing && !Path::new(&copied).exists());
+    assert_eq!(songs[0].image_path.as_deref(), Some(copied.as_str()));
+    db.publish_discovery_download("File - Name.mid", "fixture", "one", || Ok(())).unwrap();
+    index.sync_sources(root, &off, &db, &mut songs, &sources).unwrap();
+    let origin = songs[0].provenance.as_ref().unwrap();
+    assert_eq!(origin.downloaded_from.as_deref(), Some("fixture"));
+    assert_eq!(songs[0].title.as_deref(), Some("Third title"));
+}
+
+#[test]
 fn cached_midi_supports_offline_preview_and_flat_download() {
     let temp = tempfile::tempdir().unwrap();
     let s = &fixture_source();
@@ -523,6 +602,27 @@ fn full_preview_renders_the_note_after_twenty_seconds() {
     }
     assert!(audible);
     assert_eq!(remaining, 23 * MidiPreview::SAMPLE_RATE as usize - (21.9 * MidiPreview::SAMPLE_RATE as f64) as usize);
+}
+
+#[test]
+fn local_covers_survive_source_changes_and_never_replace_another_image() {
+    let temp = tempfile::tempdir().unwrap();
+    let selected = temp.path().join("Cover.png");
+    let settings = json!({ "midiFolder": temp.path().join("Music") });
+    let first = include_bytes!("../icons/32x32.png");
+    fs::write(&selected, first).unwrap();
+    let saved = save_local_artwork(temp.path(), &settings, &selected).unwrap();
+    assert_eq!(saved.parent().unwrap(), temp.path().join("Music/Album Art"));
+    assert_eq!(save_local_artwork(temp.path(), &settings, &selected).unwrap(), saved);
+
+    let second = include_bytes!("../icons/64x64.png");
+    fs::write(&selected, second).unwrap();
+    let replacement = save_local_artwork(temp.path(), &settings, &selected).unwrap();
+    assert_ne!(saved, replacement);
+    fs::write(&selected, b"not an image").unwrap();
+    assert!(save_local_artwork(temp.path(), &settings, &selected).is_err());
+    assert_eq!(fs::read(saved).unwrap(), first);
+    assert_eq!(fs::read(replacement).unwrap(), second);
 }
 
 #[test]

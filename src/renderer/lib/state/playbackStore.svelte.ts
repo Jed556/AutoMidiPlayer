@@ -358,6 +358,7 @@ class PlaybackStore {
       libraryStore.onSongsUnavailable = async (ids) => {
         await this.prepareSongRemoval(ids);
       };
+      libraryStore.onMetadataReloaded = songs => this.refreshLibraryMetadata(songs);
       await libraryStore.init();
       this.registerListener(gameStore.onSettingsContextChange(() => {
         void this.refreshSongSettingsContext().catch(error => {
@@ -527,10 +528,12 @@ class PlaybackStore {
     const byId = new Map(this.queue.map(song => [song.id, song]));
     this.shuffledQueue = saved.shuffledSongIds.flatMap(id => byId.has(id) ? [byId.get(id)!] : []);
     this.syncShuffledQueue();
-    const restoredSong = [...this.queue, ...libraryStore.songs].find(song => song.id === saved.activeSongId && !song.isMissing);
-    const initialSong = restoredSong ?? this.queue.find(song => !song.isMissing) ?? libraryStore.songs.find(song => !song.isMissing);
-    if (initialSong) this.loadSong(initialSong);
+    const restoredSong = saved.activeSongId
+      ? [...this.queue, ...libraryStore.songs].find(song => song.id === saved.activeSongId && !song.isMissing)
+      : null;
+    if (restoredSong) this.loadSong(restoredSong);
     else {
+      if (this.activeSong) this.clearActiveSongState();
       this.holdNotes = settingsStore.settings.defaultHoldNotes;
       this.tapThresholdMs = settingsStore.settings.defaultTapThresholdMs;
       this.mergeNotes = settingsStore.settings.defaultMergeNotes ?? DEFAULT_APP_SETTINGS.defaultMergeNotes;
@@ -2012,6 +2015,22 @@ class PlaybackStore {
     const task = this.contextRefresh.then(refresh, refresh);
     this.contextRefresh = task.catch(() => {});
     await task;
+  }
+
+  // Artwork and catalog changes must not reset notes, settings, position, or queue order.
+  refreshLibraryMetadata(songs: MidiFile[]) {
+    const byId = new Map(songs.map(song => [song.id, song]));
+    const update = (entry: MidiFile) => {
+      const song = byId.get(entry.id);
+      if (!song || song === entry) return;
+      const { title, artist, album, coverArtUrl, coverArtPath, fileHash, provenance } = song;
+      Object.assign(entry, { title, artist, album, coverArtUrl, coverArtPath, fileHash, provenance });
+    };
+    if (this.activeSong) update(this.activeSong);
+    this.queue.forEach(update);
+    this.shuffledQueue.forEach(update);
+    this.autoplayQueue.forEach(item => update(item.song));
+    this.historyStack.forEach(update);
   }
 
   async applyEditedSong(song: MidiFile, resetTrackVolumes = false) {

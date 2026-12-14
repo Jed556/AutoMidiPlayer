@@ -108,6 +108,10 @@ Live input works with Listen Mode or game output, including note velocity and su
 ### Your Library, Playlists, and Queue
 
 * Import MIDI and Guitar Pro files (or drag and drop them in), scan a library folder, and sort by title, artist, duration, or date added.
+* **Date Added** uses the file's last modified date when a song first enters your library. Rescanning, reimporting, or editing the song keeps that date.
+* In **Edit Song Metadata**, click the cover to preview a PNG, JPEG, WebP, or GIF. **Save Changes** copies it to the `Album Art` folder and applies it to that song across all games and instruments. Use the trash button and save to clear a cover and recycle the copy when no other song uses it. Removing the image outside AMP hides it until you restore it at the same path.
+* **Last edited by** tracks changes to the title, artist, album, and cover. Playback and instrument settings leave it unchanged. **File source** shows the add-on name for a Discover download. A metadata match alone leaves the file source blank.
+* Under **Settings → New Song Defaults → Song Details**, both automatic options start enabled. Filename resolution reads `Title - Artist` on import. Discover can fill or improve each field independently, leaving your edits and deliberately cleared covers in place.
 * Search your library, playlists, and queue using spaces, hyphens, or underscores interchangeably. Searching for `Moon Light` also finds `Moon-Light` and `Moon_Light`.
 * Organize favorites into **Playlists** and **Liked Songs**, or switch to custom order to drag songs into the order you want. AMP remembers your ordering and scroll positions.
 * Add songs to the queue, reorder what's coming next, and use shuffle or repeat for longer listening sessions.
@@ -123,11 +127,12 @@ Live input works with Listen Mode or game output, including note velocity and su
 
 ### Discover online MIDI
 
-Discover combines songs from your connected MIDI catalogs. Hover over the icon beside a card’s download count to see its source. Open a card for **Details**, select an artist, arranger, or uploader to filter, or play a seekable SoundFont preview. Public previews are cached under **Recents**. Previews from sources that use accounts stay in memory.
+Discover combines songs from your connected MIDI catalogs. Identical files share a card when AMP can verify the same SHA-256 from a cached MIDI, completed download, or published hash. The card opens with the highest-priority source. Use the switch beside Download to flip through sources and update the open **Details** panel. Select an artist, arranger, or uploader to filter, or play a seekable SoundFont preview. Public previews are cached under **Recents**. Previews from sources that use accounts stay in memory.
 
 * **Manage add-ons in Settings** - Enable an official preset or import any compatible custom catalog by its public HTTPS `manifest.json` URL under **Settings → MIDI Sources**. See [MIDI Sources setup][wiki-midi-sources] and [Discover guide][wiki-discover].
 * **Connect a source account** - Use the green plug to disconnect a source or the unplugged icon to reconnect. Sources that offer sign-in have an account icon beside the trash button. You can enter a source-issued app cookie or sign in on the source’s website when supported. The app keeps the session in your operating system’s credential store. Open the account dialog to check its status or remove it.
-* **Auto-populated metadata & album art** - Downloads save directly to your MIDI library folder (or the `MIDIs` folder in app data when unset/disabled), store cover art in an adjacent `Album Art` folder, and fill in the song title and artist automatically.
+* **Source priority** - Drag the numbered handles under **Settings → MIDI Sources** or focus a handle and use the up and down arrows. For each field, AMP checks enabled sources from top to bottom until it finds a usable value. Automatic matching uses the public Discover cache and published hashes without fetching extra previews.
+* **Downloads and artwork** - Downloads go to your MIDI library folder or the `MIDIs` folder in app data. AMP saves cover copies under `Album Art`.
 * **Conflict handling & durability** - On a filename conflict, choose **Overwrite**, **Keep both** (adds a number), or **Cancel**. Downloaded songs stay intact across cache cleanup and app data resets and can be re-imported anytime.
 * **Build your own add-on** - Start with the [AMP Discovery Source Template][amp-source-template]. See [source account support](CONTRIBUTING.md#source-account-support) to add sign-in.
 

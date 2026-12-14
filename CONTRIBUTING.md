@@ -28,6 +28,8 @@ Official sources publish their current paths at `/manifest.json` on their regist
 
 User-installed sources keep the API paths accepted at installation. AMP checks their published version and sign-in method before sending a saved session cookie. Updating the template version in a deployed manifest clears the add-on warning on the next compatible connection check.
 
+To support exact matches before a download, include the SHA-256 digest of the MIDI file as a 64-character hexadecimal `fileHash` or `sha256` on each catalog item. Use the same item ID on browse, search, and detail responses. AMP can read `artist` and `album` as top-level strings or labeled entries in `details`. Public catalog matches use artwork already present in the Discover image cache.
+
 ## Source account support
 
 A version 1 MIDI source can declare an optional `auth` object in its public manifest. Use paths on the manifest’s HTTPS origin and issue a dedicated app session. Public catalogs can omit this object.

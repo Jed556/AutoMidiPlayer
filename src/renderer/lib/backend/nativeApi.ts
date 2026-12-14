@@ -205,7 +205,7 @@ export function createAppApi(): AppWindowApi {
         const parsed = loadedMidiToMidiFile(await invokeTauri<RawLoadedMidiFile>('Playback', 'load_midi_file', { path }));
         const record = await invokeTauri<RawSongRecord | null>('Songs', 'get_song_settings', { id: parsed.id, context });
         if (!record) return parsed;
-        const saved = songRecordToMidiFile(record);
+        const saved = await mapSong(record);
         const disabled = new Set((saved.disabledTracks ?? '').split(',').filter(Boolean).map(Number));
         return {
           ...saved, durationMs: parsed.durationMs, durationSeconds: parsed.durationSeconds,
@@ -249,6 +249,16 @@ export function createAppApi(): AppWindowApi {
         invokeTauri<boolean>('Songs', 'save_song_metadata', { id, metadata }),
       saveSongDetails: (id, details, scope) =>
         invokeTauri<boolean>('Songs', 'save_song_details', { id, details, scope }),
+      chooseSongCover: async (title) => {
+        const convertFileSrc = await getConvertFileSrc();
+        if (!convertFileSrc) return null;
+        const { open } = await import('@tauri-apps/plugin-dialog');
+        const path = await open({
+          title, multiple: false,
+          filters: [{ name: title, extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+        });
+        return path ? { path, url: convertFileSrc(path) } : null;
+      },
       analyzeSongFile: (path) => invokeTauri('Songs', 'analyze_song_file', { path }),
       revealSongFile: (path) => invokeTauri('Songs', 'reveal_song_file', { path }),
       deleteSong: (id) => invokeTauri<boolean>('Songs', 'delete_song', { id }),

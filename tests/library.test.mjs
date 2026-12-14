@@ -1,5 +1,5 @@
 import * as discovery from '../src/shared/types/onlineMidi.ts';
-import { appendDiscoveryPage, createDiscoveryFeeds, interleaveSources } from '../src/renderer/lib/utils/discoveryPool.ts';
+import { appendDiscoveryPage, createDiscoveryFeeds, groupDiscoverySongs, interleaveSources } from '../src/renderer/lib/utils/discoveryPool.ts';
 import * as sharedDefaults from '../src/shared/defaults/settings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -143,11 +143,33 @@ test('Discover interleaves sources with colliding song IDs and independent curso
   assert.equal(b.items[0].source.endpoints.preview, '/v2/preview/{id}');
 });
 
+test('Discover groups exact MIDI hashes in priority order and preserves each source’s controls and details', () => {
+  const sources = ['first', 'second', 'third'].map(id => ({ id, endpoints: { browse: '/browse' } }));
+  const feeds = createDiscoveryFeeds(sources, '');
+  const hash = 'ab'.repeat(32);
+  for (const [i, feed] of feeds.entries()) {
+    appendDiscoveryPage(feed, discovery.discoveryPage({ items: [
+      { id: 'different-' + i, title: feed.source.id, album: 'Album ' + i, canPreview: i === 2,
+        ...(i === 0 ? { sha256: hash.toUpperCase() } : { fileHash: hash }) },
+      { id: 'same', title: 'No reliable hash', fileHash: 'invalid' },
+    ] }));
+  }
+  const groups = groupDiscoverySongs(interleaveSources(feeds.reverse().map(feed => feed.items)), sources);
+  assert.equal(groups.length, 4);
+  assert.deepEqual(groups[0].variants.map(v => v.source.id), ['first', 'second', 'third']);
+  assert.equal(groups[0].title, 'first');
+  assert.equal(groups[0].variants[2].canPreview, true);
+  assert.equal(groups[0].variants[2].details[0].value, 'Album 2');
+  assert.equal(groupDiscoverySongs(groups[0].variants, sources.reverse())[0].title, 'third');
+});
+
 let harnessId = 0;
 
-async function nativeHarness() {
+async function nativeHarness({ openDialog } = {}) {
   const calls = [];
   const mocks = {
+    '@tauri-apps/plugin-dialog': { open: openDialog },
+    '@tauri-apps/api/core': { convertFileSrc: path => `asset://localhost/${encodeURIComponent(path)}` },
     '$shared/types/onlineMidi.js': discovery,
     '../../../shared/defaults/settings.js': sharedDefaults,
     '../infrastructure/logger.js': { logger: {} },
@@ -166,13 +188,30 @@ async function nativeHarness() {
   };
   const key = `__nativeLibraryHarness${++harnessId}`;
   globalThis[key] = mocks;
-  const source = stripTypeScriptTypes(readFileSync(new URL('../src/renderer/lib/backend/nativeApi.ts', import.meta.url), 'utf8'))
+  const source = `const modules = globalThis.${key};\n` + stripTypeScriptTypes(readFileSync(new URL('../src/renderer/lib/backend/nativeApi.ts', import.meta.url), 'utf8'))
+    .replaceAll("await import('@tauri-apps/plugin-dialog')", "modules['@tauri-apps/plugin-dialog']")
+    .replaceAll("await import('@tauri-apps/api/core')", "modules['@tauri-apps/api/core']")
     .replace(/^import \{([\s\S]*?)\} from '([^']+)';/gm,
-      (_, names, path) => `const {${names}} = globalThis.${key}[${JSON.stringify(path)}];`);
+      (_, names, path) => `const {${names}} = modules[${JSON.stringify(path)}];`);
   const { createAppApi } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
   delete globalThis[key];
   return { api: createAppApi(), calls };
 }
+
+test('the cover picker previews one local image without saving and treats cancellation as no change', async () => {
+  const path = 'C:/Pictures/Album Art/cover #1.jpg';
+  const selections = [path, null];
+  const { api, calls } = await nativeHarness({ openDialog: async options => {
+    assert.equal(options.multiple, false);
+    assert.deepEqual(options.filters[0].extensions, ['png', 'jpg', 'jpeg', 'webp', 'gif']);
+    return selections.shift();
+  } });
+  assert.deepEqual(await api.songs.chooseSongCover('Choose cover'), {
+    path, url: 'asset://localhost/C%3A%2FPictures%2FAlbum%20Art%2Fcover%20%231.jpg',
+  });
+  assert.equal(await api.songs.chooseSongCover('Change cover'), null);
+  assert.deepEqual(calls, []);
+});
 
 test('saving a song strips legacy label offsets while preserving numeric marker metadata', async () => {
   const { api, calls } = await nativeHarness();
@@ -718,4 +757,11 @@ test('songRecordToMidiFile converts saved Album Art imagePath into coverArtUrl',
     isMissing: false,
   });
   assert.equal(withoutArt.coverArtUrl, undefined);
+  const missingArt = songRecordToMidiFile({
+    id: 'song-art-3', path: 'song.mid', imagePath: 'saved.png', imageMissing: true,
+    provenance: { lastEditedBy: 'source', downloadedFrom: null },
+  }, () => assert.fail('a missing cover must not be served from the browser cache'));
+  assert.equal(missingArt.coverArtPath, 'saved.png');
+  assert.equal(missingArt.coverArtUrl, undefined);
+  assert.equal(missingArt.provenance.downloadedFrom, null);
 });

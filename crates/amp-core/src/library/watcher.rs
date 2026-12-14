@@ -73,12 +73,24 @@ impl DirectoryWatcher {
     {
         let parent = file.parent().ok_or("SoundFont path has no parent")?;
         let name = PathBuf::from(file.file_name().ok_or("SoundFont path has no filename")?);
-        Self::watch_filtered_mode(parent, RecursiveMode::NonRecursive, move |root, event| {
+        Self::watch_filtered_mode(parent, RecursiveMode::NonRecursive, 500, move |root, event| {
             if event.need_rescan() { return true; }
             if matches!(event.kind, EventKind::Access(_) | EventKind::Modify(ModifyKind::Metadata(_))) { return false; }
             event.paths.iter().any(|path| {
                 path.strip_prefix(root).is_ok_and(|relative| relative == name)
             })
+        }, on_change)
+    }
+
+    /// Refresh artwork independently of the MIDI scan switch, including external deletions.
+    pub fn watch_artwork<F>(folder: &Path, on_change: F) -> Result<Self, String>
+    where F: Fn() + Send + 'static,
+    {
+        Self::watch_filtered_mode(folder, RecursiveMode::NonRecursive, 80, |_, event| {
+            event.need_rescan() || (!matches!(event.kind,
+                EventKind::Access(_) | EventKind::Modify(ModifyKind::Metadata(_))) &&
+                event.paths.iter().any(|p| p.extension().and_then(|s| s.to_str()).is_some_and(|ext|
+                    matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "ico"))))
         }, on_change)
     }
 
@@ -134,10 +146,10 @@ impl DirectoryWatcher {
     fn watch_filtered<F, P>(folder: &Path, needs_scan: P, on_change: F) -> Result<Self, String>
     where F: Fn() + Send + 'static, P: Fn(&Path, &Event) -> bool + Send + 'static,
     {
-        Self::watch_filtered_mode(folder, RecursiveMode::Recursive, needs_scan, on_change)
+        Self::watch_filtered_mode(folder, RecursiveMode::Recursive, 500, needs_scan, on_change)
     }
 
-    fn watch_filtered_mode<F, P>(folder: &Path, mode: RecursiveMode, needs_scan: P, on_change: F) -> Result<Self, String>
+    fn watch_filtered_mode<F, P>(folder: &Path, mode: RecursiveMode, debounce_ms: u64, needs_scan: P, on_change: F) -> Result<Self, String>
     where F: Fn() + Send + 'static, P: Fn(&Path, &Event) -> bool + Send + 'static,
     {
         if !folder.exists() || !folder.is_dir() {
@@ -161,7 +173,7 @@ impl DirectoryWatcher {
 
         // Background thread with debouncing
         std::thread::spawn(move || {
-            let debounce_duration = Duration::from_millis(500);
+            let debounce_duration = Duration::from_millis(debounce_ms);
             let mut deadline: Option<Instant> = None;
 
             while active_clone.load(Ordering::Acquire) {

@@ -55,6 +55,11 @@ pub struct SongRecord {
     #[serde(default)]
     pub tap_threshold_ms: Option<u32>,
     pub image_path: Option<String>,
+    /// Runtime availability is independent of the saved image registration.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub image_missing: bool,
+    #[serde(default)]
+    pub provenance: Option<super::provenance::SongProvenance>,
     pub cached_duration_ms: Option<i64>,
     pub cached_native_bpm: Option<f64>,
     pub chord_detection_milliseconds: Option<u32>,
@@ -111,8 +116,8 @@ pub struct SongSettingsUpdate {
     pub enable_key_change_markers: Option<bool>,
 }
 
-/// Metadata payload for explicit Save button from EditDialog.svelte
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Optional details supplied by a Discover item.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SongMetadataUpdate {
     pub title: Option<String>,
@@ -128,9 +133,14 @@ pub struct SongMetadataUpdate {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SongDetailsUpdate {
-    pub title: String,
-    pub artist: String,
-    pub album: String,
+    /// Omitted fields leave global details untouched when saving playback settings.
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    /// Set only when replacing the song's global cover art.
+    pub image_path: Option<String>,
+    #[serde(default)]
+    pub remove_cover: bool,
     pub base_key: Option<i32>,
     pub key: i32,
     pub transpose: i32,
@@ -143,7 +153,6 @@ pub struct SongDetailsUpdate {
     pub tap_threshold_ms: u32,
     #[serde(default = "default_enable_key_change_markers")]
     pub enable_key_change_markers: bool,
-    pub date_added: String,
 }
 
 fn default_enable_key_change_markers() -> bool { true }
@@ -155,6 +164,8 @@ pub struct SongDefaults {
     pub default_base_key_offset: i32,
     pub default_key_offset: i32,
     pub auto_detect_base_key: bool,
+    pub fetch_song_details_from_sources: bool,
+    pub resolve_song_details_from_filename: bool,
     pub default_transpose: String,
     pub default_speed: f64,
     pub default_merge_notes: bool,
@@ -171,6 +182,8 @@ impl Default for SongDefaults {
             default_base_key_offset: crate::settings::defaults::value("/defaultBaseKeyOffset"),
             default_key_offset: crate::settings::defaults::value("/defaultKeyOffset"),
             auto_detect_base_key: crate::settings::defaults::value("/autoDetectBaseKey"),
+            fetch_song_details_from_sources: crate::settings::defaults::value("/fetchSongDetailsFromSources"),
+            resolve_song_details_from_filename: crate::settings::defaults::value("/resolveSongDetailsFromFilename"),
             default_transpose: crate::settings::defaults::value("/defaultTranspose"),
             default_speed: crate::settings::defaults::value("/defaultSpeed"),
             default_merge_notes: crate::settings::defaults::value("/defaultMergeNotes"),

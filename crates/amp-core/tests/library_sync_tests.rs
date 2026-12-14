@@ -51,6 +51,92 @@ fn write_midi(path: &Path, pitch: u8) {
 }
 
 #[test]
+fn filename_resolution_controls_only_new_details_and_records_their_origin() {
+    use amp_core::library::provenance::Editor;
+    for resolve in [false, true] {
+        let temp = TestDirectory::new();
+        let db = temp.db();
+        let dir = temp.folder("songs");
+        let path = dir.join("Title - Artist.mid");
+        write_midi(&path, 63);
+        let defaults = amp_core::SongDefaults {
+            resolve_song_details_from_filename: resolve, ..Default::default()
+        };
+        let song = import_files(&db, &[path], Some(&defaults)).unwrap().remove(0);
+        assert_eq!(song.title.as_deref(), resolve.then_some("Title"));
+        assert_eq!(song.artist.as_deref(), resolve.then_some("Artist"));
+        let expected = if resolve { Editor::Auto } else { Editor::None };
+        let origin = song.provenance.as_ref().unwrap();
+        assert_eq!((origin.last_edited_by, origin.title, origin.artist), (expected, expected, expected));
+        assert_eq!(origin.downloaded_from, None);
+        let json = serde_json::to_value(origin).unwrap();
+        assert_eq!(json.get("downloadedFrom"), Some(&serde_json::Value::Null));
+        scan_folder(&db, &dir, Some(&amp_core::SongDefaults {
+            resolve_song_details_from_filename: !resolve, ..Default::default()
+        })).unwrap();
+        let reopened = temp.db().get_song_by_id(&song.id).unwrap().unwrap();
+        assert_eq!(reopened.title, song.title);
+        assert_eq!(reopened.provenance, song.provenance);
+    }
+}
+
+#[test]
+fn deleting_and_restoring_a_cover_refreshes_visibility_without_forgetting_the_path() {
+    let temp = TestDirectory::new();
+    let db = temp.db();
+    let path = temp.0.join("song.mid");
+    write_midi(&path, 66);
+    let song = import_files(&db, &[path], None).unwrap().remove(0);
+    let folder = temp.folder("Album Art");
+    let cover = folder.join("sample.png");
+    std::fs::write(&cover, b"cover").unwrap();
+    let image_path = Some(cover.to_string_lossy().into_owned());
+    db.update_song_metadata(&song.id, &amp_core::SongMetadataUpdate {
+        image_path: image_path.clone(), ..Default::default()
+    }).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let _watcher = DirectoryWatcher::watch_artwork(&folder, move || { let _ = tx.send(()); }).unwrap();
+    for removed in [true, false] {
+        if removed { std::fs::remove_file(&cover).unwrap(); }
+        else { std::fs::write(&cover, b"cover").unwrap(); }
+        rx.recv_timeout(Duration::from_secs(4)).unwrap();
+        let refreshed = db.get_song_by_id(&song.id).unwrap().unwrap();
+        assert_eq!(refreshed.image_missing, removed);
+        assert_eq!(refreshed.image_path, image_path);
+    }
+}
+
+#[test]
+fn imports_and_scans_use_the_file_date_only_for_new_songs() {
+    for via_scan in [false, true] {
+        let temp = TestDirectory::new();
+        let db = temp.db();
+        let folder = temp.folder("songs");
+        let path = folder.join("song.mid");
+        write_midi(&path, 60);
+        let modified = std::time::UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(modified).unwrap();
+
+        let song = if via_scan {
+            assert_eq!(scan_folder(&db, &folder, None).unwrap().added, 1);
+            db.get_all_songs().unwrap().remove(0)
+        } else {
+            import_files(&db, std::slice::from_ref(&path), None).unwrap().remove(0)
+        };
+        let expected = chrono::DateTime::<chrono::Utc>::from(modified).to_rfc3339();
+        assert_eq!(song.date_added.as_deref(), Some(expected.as_str()));
+
+        // Rewriting the file changes both its contents and its modification time.
+        write_midi(&path, 67);
+        assert_eq!(scan_folder(&db, &folder, None).unwrap().updated, 1);
+        assert_eq!(db.get_song_by_id(&song.id).unwrap().unwrap().date_added, song.date_added);
+        let reimported = import_files(&db, &[path], None).unwrap().remove(0);
+        assert_eq!(reimported.id, song.id);
+        assert_eq!(reimported.date_added, song.date_added);
+    }
+}
+
+#[test]
 fn imports_with_missing_options_use_the_shared_json_defaults() {
     let temp = TestDirectory::new();
     let db = temp.db();

@@ -130,6 +130,8 @@ class SettingsStore {
       defaultBaseKeyOffset: this.settings.defaultBaseKeyOffset ?? DEFAULT_APP_SETTINGS.defaultBaseKeyOffset,
       defaultKeyOffset: this.settings.defaultKeyOffset ?? DEFAULT_APP_SETTINGS.defaultKeyOffset,
       autoDetectBaseKey: this.settings.autoDetectBaseKey ?? DEFAULT_APP_SETTINGS.autoDetectBaseKey,
+      fetchSongDetailsFromSources: this.settings.fetchSongDetailsFromSources,
+      resolveSongDetailsFromFilename: this.settings.resolveSongDetailsFromFilename,
       defaultTranspose: this.settings.defaultTranspose ?? DEFAULT_APP_SETTINGS.defaultTranspose,
       defaultSpeed: this.settings.defaultSpeed ?? DEFAULT_APP_SETTINGS.defaultSpeed,
       defaultHoldNotes: this.settings.defaultHoldNotes ?? DEFAULT_APP_SETTINGS.defaultHoldNotes,
@@ -489,6 +491,8 @@ class SettingsStore {
     this.settings.defaultBaseKeyOffset = DEFAULT_APP_SETTINGS.defaultBaseKeyOffset;
     this.settings.defaultKeyOffset = DEFAULT_APP_SETTINGS.defaultKeyOffset;
     this.settings.autoDetectBaseKey = DEFAULT_APP_SETTINGS.autoDetectBaseKey;
+    this.settings.fetchSongDetailsFromSources = DEFAULT_APP_SETTINGS.fetchSongDetailsFromSources;
+    this.settings.resolveSongDetailsFromFilename = DEFAULT_APP_SETTINGS.resolveSongDetailsFromFilename;
     this.settings.defaultTranspose = DEFAULT_APP_SETTINGS.defaultTranspose;
     this.settings.defaultSpeed = DEFAULT_APP_SETTINGS.defaultSpeed;
     this.save();

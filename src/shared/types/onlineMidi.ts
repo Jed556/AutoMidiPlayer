@@ -47,6 +47,7 @@ export interface MidiSourceInstallation {
 export interface OnlineMidiItem {
   id: string;
   title: string;
+  fileHash?: string;
   artwork?: string;
   tags: string[];
   instruments: string[];
@@ -104,6 +105,8 @@ export function discoveryItem(value: unknown): OnlineMidiItem {
   if (typeof v.id !== 'string' || !v.id || typeof v.title !== 'string' || !v.title.trim())
     throw Error('Missing Discovery item identity');
   const artwork = typeof v.artwork === 'string' && v.artwork.trim() ? v.artwork.trim() : undefined;
+  const hash = v.fileHash ?? v.sha256;
+  const fileHash = typeof hash === 'string' && /^[\da-f]{64}$/i.test(hash) ? hash.toLowerCase() : undefined;
   const details: DiscoveryDetail[] = Array.isArray(v.details)
     ? v.details.flatMap((d) => {
         if (!d || typeof d.label !== 'string' || typeof d.value !== 'string' || !d.value.trim()) return [];
@@ -124,9 +127,13 @@ export function discoveryItem(value: unknown): OnlineMidiItem {
       details.push({ label, value: v[key].trim(), ...(avatar ? { avatar } : {}) });
     }
   }
+  if (typeof v.album === 'string' && v.album.trim() && !details.some(d => d.label.trim().toLowerCase() === 'album')) {
+    details.push({ label: 'Album', value: v.album.trim() });
+  }
   return {
     id: v.id,
     title: v.title,
+    ...(fileHash ? { fileHash } : {}),
     ...(artwork ? { artwork } : {}),
     details,
     tags: strings(v.tags),

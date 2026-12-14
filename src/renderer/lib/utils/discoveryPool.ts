@@ -1,6 +1,23 @@
 import type { DiscoveryPage, DiscoverySource, OnlineMidiItem } from '$shared/types/onlineMidi';
 
 export type DiscoverySong = OnlineMidiItem & { source: DiscoverySource; key: string };
+export type DiscoveryGroup = DiscoverySong & { variants: DiscoverySong[] };
+
+/** Keep the first occurrence's grid position. Source priority determines the front of a card. */
+export function groupDiscoverySongs(items: DiscoverySong[], sources: DiscoverySource[]): DiscoveryGroup[] {
+  const priority = new Map(sources.map((source, index) => [source.id, index]));
+  const groups = new Map<string, DiscoverySong[]>();
+  for (const item of items) {
+    const key = item.fileHash || item.key;
+    const variants = groups.get(key);
+    if (!variants) groups.set(key, [item]);
+    else if (!variants.some(entry => entry.source.id === item.source.id)) variants.push(item);
+  }
+  return Array.from(groups, ([key, variants]) => {
+    variants.sort((a, b) => priority.get(a.source.id)! - priority.get(b.source.id)!);
+    return { ...variants[0], key, variants };
+  });
+}
 
 export function discoveryKey(sourceId: string, itemId: string) {
   return JSON.stringify([sourceId, itemId]);

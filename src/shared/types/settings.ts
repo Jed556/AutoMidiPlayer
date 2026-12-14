@@ -124,6 +124,8 @@ export interface AppSettings {
   defaultBaseKeyOffset: number;
   defaultKeyOffset: number;
   autoDetectBaseKey: boolean;
+  fetchSongDetailsFromSources: boolean;
+  resolveSongDetailsFromFilename: boolean;
   defaultTranspose: 'Ignore' | 'Up' | 'Down' | 'Smart';
   defaultSpeed: number;
   defaultHoldNotes: boolean;

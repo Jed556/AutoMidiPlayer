@@ -6,6 +6,7 @@ use uuid::Uuid;
 use chrono::Utc;
 use crate::library::models::{AlbumRecord, PlaylistRecord, SongDetailsUpdate, SongMetadataUpdate, SongRecord, SongSettingsUpdate};
 use crate::library::models::{SongDefaults, SongSettingsContext, SongSettingsScope};
+use super::provenance::{Editor, SongProvenance};
 
 // One source for schema validation and additive upgrades, including early WPF libraries.
 const SONG_COLUMNS: &[(&str, &str)] = &[
@@ -31,11 +32,15 @@ const SONG_SELECT_COLUMNS: &str =
     "s.Id, s.BaseKey, s.Key, s.Path, s.FileHash, s.Title, s.Artist, s.Album, s.AlbumId, s.DateAdded,
      s.Transpose, s.Speed, s.Bpm, s.DisabledTracks, s.MergeNotes, s.MergeMilliseconds, s.HoldNotes,
      s.ImagePath, s.CachedDurationMs, s.CachedNativeBpm, s.ChordDetectionMilliseconds,
-     s.KeyChanges, s.EnableKeyChangeMarkers, s.TapThresholdMs";
+     s.KeyChanges, s.EnableKeyChangeMarkers, s.TapThresholdMs,
+     (SELECT json_extract(Settings, '$.metadata') FROM SongSettings
+        WHERE SongId = s.Id AND GameId = '' AND InstrumentId = '')";
 
 fn song_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SongRecord> {
     let path_str: String = row.get(3)?;
     let is_missing = !Path::new(&path_str).exists();
+    let image_path: Option<String> = row.get(17)?;
+    let image_missing = image_path.as_deref().map(Path::new).is_some_and(|p| p.is_absolute() && !p.is_file());
     Ok(SongRecord {
         id: row.get(0)?,
         base_key: row.get(1)?,
@@ -55,7 +60,10 @@ fn song_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SongRecord> {
         merge_milliseconds: row.get(15)?,
         hold_notes: row.get::<_, Option<i32>>(16)?.map(|v| v != 0),
         tap_threshold_ms: row.get(23)?,
-        image_path: row.get(17)?,
+        image_path,
+        image_missing,
+        provenance: row.get::<_, Option<String>>(24)?.map(|raw| serde_json::from_str(&raw))
+            .transpose().map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?,
         cached_duration_ms: row.get(18)?,
         cached_native_bpm: row.get(19)?,
         chord_detection_milliseconds: row.get(20)?,
@@ -573,12 +581,33 @@ impl LibraryDatabase {
     }
 
     pub fn update_song_details_scoped(&self, id: &str, details: &SongDetailsUpdate, album_id: Option<&str>, scope: &SongSettingsScope) -> Result<(), rusqlite::Error> {
+        self.update_song_details_with_cleanup(id, details, album_id, scope, |_| Ok(()))
+    }
+
+    fn write_song_details(conn: &Connection, song: &SongRecord, details: &SongDetailsUpdate, album_id: Option<&str>) -> rusqlite::Result<()> {
+        if details.title.is_none() && details.artist.is_none() && details.album.is_none()
+            && details.image_path.is_none() && !details.remove_cover { return Ok(()); }
+        let new_album = match (album_id, details.album.as_deref()) {
+            (None, Some(name)) if !name.is_empty() => Some(Self::album_id(conn, name,
+                details.artist.as_deref().or(song.artist.as_deref()))?),
+            _ => None,
+        };
+        conn.execute("UPDATE Songs SET Title = COALESCE(?1, Title),
+            Artist = CASE WHEN ?2 IS NULL THEN Artist ELSE NULLIF(?2, '') END,
+            Album = CASE WHEN ?3 IS NULL THEN Album ELSE NULLIF(?3, '') END,
+            AlbumId = CASE WHEN ?3 IS NULL THEN AlbumId ELSE ?4 END,
+            ImagePath = CASE WHEN ?6 THEN NULL ELSE COALESCE(?5, ImagePath) END WHERE Id = ?7",
+            params![details.title, details.artist, details.album, album_id.or(new_album.as_deref()),
+                details.image_path, details.remove_cover, song.id])?;
+        SongProvenance::record_edit(conn, song, details)
+    }
+
+    pub fn update_song_details_with_cleanup(&self, id: &str, details: &SongDetailsUpdate, album_id: Option<&str>,
+        scope: &SongSettingsScope, recycle: impl FnOnce(&SongRecord) -> std::io::Result<()>) -> rusqlite::Result<()> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
-        let changed = tx.execute("UPDATE Songs SET Title = ?1, Artist = NULLIF(?2, ''), Album = NULLIF(?3, ''),
-            AlbumId = ?4, DateAdded = ?5 WHERE Id = ?6",
-            params![details.title, details.artist, details.album, album_id, details.date_added, id])?;
-        if changed == 0 { return Err(rusqlite::Error::QueryReturnedNoRows); }
+        let old = tx.query_row(&format!("SELECT {SONG_SELECT_COLUMNS} FROM Songs s WHERE s.Id = ?1"), [id], song_from_row)?;
+        Self::write_song_details(&tx, &old, details, album_id)?;
         let patch = serde_json::json!({
             "baseKey": details.base_key, "key": details.key, "transpose": details.transpose,
             "bpm": details.bpm, "speed": details.speed, "mergeNotes": details.merge_notes,
@@ -587,6 +616,11 @@ impl LibraryDatabase {
             "enableKeyChangeMarkers": details.enable_key_change_markers,
         });
         Self::write_song_settings_patch(&tx, id, scope, &patch)?;
+        if details.remove_cover && old.image_path.is_some() {
+            let shared: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM Songs WHERE ImagePath = ?1 COLLATE NOCASE
+                UNION ALL SELECT 1 FROM Albums WHERE CoverArtPath = ?1 COLLATE NOCASE)", [&old.image_path], |row| row.get(0))?;
+            if !shared { recycle(&old).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?; }
+        }
         tx.commit()
     }
 
@@ -626,7 +660,7 @@ impl LibraryDatabase {
         // Keep unrelated Studio settings (tracks and key markers) intact.
         if !matches!(scope, SongSettingsScope::Instrument { .. }) {
             let mut stmt = conn.prepare("SELECT GameId, InstrumentId, Settings FROM SongSettings
-                WHERE SongId = ?1 AND (?2 = '' OR (GameId = ?2 AND InstrumentId != ''))")?;
+                WHERE SongId = ?1 AND GameId != '' AND (?2 = '' OR (GameId = ?2 AND InstrumentId != ''))")?;
             let rows = stmt.query_map(params![id, game_id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?
                 .collect::<Result<Vec<_>, _>>()?;
             for (game, instrument, json) in rows {
@@ -715,7 +749,8 @@ impl LibraryDatabase {
 
     /// Insert a new song or update an existing one
     pub fn upsert_song(&self, song: &SongRecord) -> Result<(), rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
+        let mut connection = self.conn.lock().unwrap();
+        let conn = connection.transaction()?;
         // Legacy EF databases only guarantee that Id is unique; Path has no
         // UNIQUE constraint. Resolve the existing path's ID in the same statement
         // so rescanning preserves references without requiring a schema rebuild.
@@ -768,8 +803,12 @@ impl LibraryDatabase {
                 song.tap_threshold_ms,
             ],
         )?;
-
-        Ok(())
+        if let Some(provenance) = &song.provenance {
+            conn.execute("INSERT OR IGNORE INTO SongSettings (SongId, GameId, InstrumentId, Settings)
+                SELECT Id, '', '', json_object('metadata', json(?2)) FROM Songs WHERE Id = ?1",
+                params![song.id, serde_json::json!(provenance).to_string()])?;
+        }
+        conn.commit()
     }
 
     /// Relink a moved file without replacing its song ID or cascading saved settings.
@@ -812,6 +851,57 @@ impl LibraryDatabase {
         Ok(())
     }
 
+    /// Apply a verified match without overwriting any field edited after it was indexed.
+    pub fn apply_source_details(&self, id: &str, hash: &str, metadata: &SongMetadataUpdate,
+        downloaded_from: Option<&str>) -> rusqlite::Result<bool> {
+        let mut connection = self.conn.lock().unwrap();
+        let tx = connection.transaction()?;
+        let Some(song) = tx.query_row(&format!("SELECT {SONG_SELECT_COLUMNS} FROM Songs s WHERE s.Id = ?1 AND s.FileHash = ?2"),
+            params![id, hash], song_from_row).optional()? else { return Ok(false); };
+        let mut origin = song.provenance.clone().unwrap_or_else(|| SongProvenance::infer(&song));
+        if let Some(source) = downloaded_from {
+            origin.downloaded_from = Some(source.to_owned());
+            if song.provenance.is_none() {
+                // A pre-existing download may already contain the source's values.
+                if song.title.is_some() && song.title == metadata.title { origin.title = Editor::Source; }
+                if song.artist.is_some() && song.artist == metadata.artist { origin.artist = Editor::Source; }
+                if song.album.is_some() && song.album == metadata.album { origin.album = Editor::Source; }
+                if song.image_path.as_deref().is_some_and(|path|
+                    Path::new(path).file_stem() == Path::new(&song.path).file_stem()) { origin.cover = Editor::Source; }
+                let fields = [origin.title, origin.artist, origin.album, origin.cover];
+                if !fields.contains(&Editor::User) && fields.contains(&Editor::Source) {
+                    origin.last_edited_by = Editor::Source;
+                }
+            }
+        }
+        fn field(value: &Option<String>, proposed: &Option<String>, owner: &mut Editor) -> Option<String> {
+            if *owner == Editor::User { return None; }
+            let proposed = proposed.as_deref()?.trim();
+            if proposed.is_empty() || (*owner == Editor::Source && value.as_deref() == Some(proposed)) { return None; }
+            *owner = Editor::Source;
+            Some(proposed.to_owned())
+        }
+        let title = field(&song.title, &metadata.title, &mut origin.title);
+        let artist = field(&song.artist, &metadata.artist, &mut origin.artist);
+        let album = field(&song.album, &metadata.album, &mut origin.album);
+        let image = if song.image_path.is_none() || (!song.image_missing && origin.cover == Editor::Source) {
+            field(&song.image_path, &metadata.image_path, &mut origin.cover)
+        } else { None };
+        let changed = title.is_some() || artist.is_some() || album.is_some() || image.is_some();
+        if changed {
+            let album_id = album.as_deref().map(|name|
+                Self::album_id(&tx, name, artist.as_deref().or(song.artist.as_deref()))).transpose()?;
+            tx.execute("UPDATE Songs SET Title = COALESCE(?1, Title), Artist = COALESCE(?2, Artist),
+                Album = COALESCE(?3, Album), AlbumId = COALESCE(?4, AlbumId), ImagePath = COALESCE(?5, ImagePath)
+                WHERE Id = ?6", params![title, artist, album, album_id, image, id])?;
+            origin.last_edited_by = Editor::Source;
+        }
+        if song.provenance.as_ref() == Some(&origin) && !changed { return Ok(false); }
+        origin.save(&tx, id)?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Explicit save from Edit Song Details dialog
     pub fn update_song_metadata(&self, id: &str, metadata: &SongMetadataUpdate) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
@@ -839,19 +929,20 @@ impl LibraryDatabase {
 
     /// Save the complete editor draft atomically, including clearing a BPM override.
     pub fn update_song_details(&self, id: &str, details: &SongDetailsUpdate, album_id: Option<&str>) -> Result<(), rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
-        let changed = conn.execute(
-            "UPDATE Songs SET Title = ?1, Artist = NULLIF(?2, ''), Album = NULLIF(?3, ''),
-                AlbumId = ?4, BaseKey = ?5, Key = ?6, Transpose = ?7, Bpm = ?8,
-                Speed = ?9, MergeNotes = ?10, MergeMilliseconds = ?11, HoldNotes = ?12,
-                EnableKeyChangeMarkers = ?13, DateAdded = ?14, TapThresholdMs = ?16 WHERE Id = ?15",
-            params![details.title, details.artist, details.album, album_id, details.base_key,
+        let mut connection = self.conn.lock().unwrap();
+        let conn = connection.transaction()?;
+        let old = conn.query_row(&format!("SELECT {SONG_SELECT_COLUMNS} FROM Songs s WHERE s.Id = ?1"), [id], song_from_row)?;
+        Self::write_song_details(&conn, &old, details, album_id)?;
+        conn.execute(
+            "UPDATE Songs SET BaseKey = ?1, Key = ?2, Transpose = ?3, Bpm = ?4,
+                Speed = ?5, MergeNotes = ?6, MergeMilliseconds = ?7, HoldNotes = ?8,
+                EnableKeyChangeMarkers = ?9, TapThresholdMs = ?10 WHERE Id = ?11",
+            params![details.base_key,
                 details.key, details.transpose, details.bpm, details.speed, details.merge_notes,
                 details.merge_milliseconds, details.hold_notes,
-                details.enable_key_change_markers, details.date_added, id, details.tap_threshold_ms],
+                details.enable_key_change_markers, details.tap_threshold_ms, id],
         )?;
-        if changed == 0 { return Err(rusqlite::Error::QueryReturnedNoRows); }
-        Ok(())
+        conn.commit()
     }
 
     /// Delete song from database
@@ -866,6 +957,10 @@ impl LibraryDatabase {
     /// Gets or creates album by title and returns its ID
     pub fn get_or_create_album(&self, title: &str, artist: Option<&str>) -> Result<String, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
+        Self::album_id(&conn, title, artist)
+    }
+
+    fn album_id(conn: &Connection, title: &str, artist: Option<&str>) -> rusqlite::Result<String> {
         let existing: Option<String> = conn
             .query_row("SELECT Id FROM Albums WHERE Title = ?1", [title], |r| r.get(0))
             .optional()?;

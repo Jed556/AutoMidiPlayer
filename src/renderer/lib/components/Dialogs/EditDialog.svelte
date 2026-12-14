@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { MidiFile, TransposeMode } from '$shared/types/midi';
+  import type { DiscoverySource } from '$shared/types/onlineMidi';
   import type { SongDetailsUpdate, SongSettingsScope } from '$shared/types/ipc';
   import { uiStore } from '../../state/uiStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
@@ -44,6 +45,23 @@
   let title = $state(initial.title);
   let artist = $state(initial.artist);
   let album = $state(initial.album);
+  let selectedCover = $state<{ path: string; url: string } | null>(null);
+  let removeCover = $state(false);
+  const savedSong = $derived(libraryStore.songs.find(item => item.id === song.id) ?? song);
+  const editor = $derived(savedSong.provenance?.lastEditedBy ?? 'none');
+  const sourceId = $derived(savedSong.provenance?.downloadedFrom);
+  let presets = $state<DiscoverySource[]>([]);
+  const sourceName = $derived(settingsStore.settings.midiSources.find(entry => entry.id === sourceId)?.custom?.manifest.name
+    ?? presets.find(source => source.id === sourceId)?.name);
+  let isChoosingCover = $state(false);
+  let coverError = $state('');
+  let brokenCoverUrl = $state<string>();
+  let coverUrl = $derived(selectedCover?.url ?? (removeCover ? undefined : savedSong.coverArtUrl));
+  let hasCover = $derived(!!coverUrl && coverUrl !== brokenCoverUrl);
+  let coverLabel = $derived(hasCover ? t('dialogs.changeCover') : t('dialogs.chooseCover'));
+  $effect(() => {
+    if (!coverUrl) brokenCoverUrl = undefined;
+  });
   let baseKey = $state<number | null>(initial.baseKey);
   let key = $state(initial.key);
   let transpose = $state<TransposeMode>(initial.transpose);
@@ -55,9 +73,11 @@
   let holdNotes = $state(initial.holdNotes);
   let tapThresholdMs = $state(initial.tapThresholdMs);
   let enableKeyChangeMarkers = $state(initial.enableKeyChangeMarkers);
+  // Show the current file date here. Date Added is set only when the library entry is created.
   let fileDate = $state(song.dateAdded);
   let isSaving = $state(false);
   let isScanning = $state(false);
+  let isBusy = $derived(isSaving || isScanning || isChoosingCover);
   let error = $state('');
   let titleInput: HTMLInputElement;
 
@@ -88,6 +108,11 @@
     titleInput?.focus();
     titleInput?.select();
     let disposed = false;
+    if (sourceId && !sourceName) {
+      void api.onlineMidi.directory().then(directory => {
+        if (!disposed) presets = directory;
+      }).catch(() => {});
+    }
     // Read file information without replacing draft settings or touching playback.
     void api.songs.analyzeSongFile(song.filePath).then(analysis => {
       if (disposed) return;
@@ -96,6 +121,32 @@
     }).catch(() => {}); // Missing files can still have their saved details edited.
     return () => { disposed = true; };
   });
+
+  async function chooseCover() {
+    if (isChoosingCover || isSaving) return;
+    isChoosingCover = true;
+    coverError = '';
+    try {
+      const selection = await api.songs.chooseSongCover(coverLabel);
+      if (!selection) return;
+      const image = new Image();
+      image.src = selection.url;
+      await image.decode();
+      selectedCover = selection;
+      removeCover = false;
+      brokenCoverUrl = undefined;
+    } catch {
+      coverError = t('dialogs.coverLoadFailed');
+    } finally {
+      isChoosingCover = false;
+    }
+  }
+
+  function discardCover() {
+    if (selectedCover) selectedCover = null;
+    else removeCover = true;
+    coverError = '';
+  }
 
   async function rescan() {
     isScanning = true;
@@ -117,6 +168,9 @@
     title = initial.title;
     artist = initial.artist;
     album = initial.album;
+    selectedCover = null;
+    removeCover = false;
+    coverError = '';
     baseKey = initial.baseKey;
     key = initial.key;
     transpose = initial.transpose;
@@ -142,7 +196,7 @@
   }
 
   async function save(kind: SongSettingsScope['kind'] = 'instrument') {
-    if (isSaving || isScanning) return;
+    if (isBusy) return;
     if (kind !== 'global' && !context) return;
     const scope: SongSettingsScope = kind === 'global' ? { kind }
       : kind === 'game' ? { kind, gameId: context!.gameId } : { kind, ...context! };
@@ -158,11 +212,15 @@
     const savedTitle = title.trim() || song.filePath.split(/[/\\]/).pop()?.replace(/\.midi?$/i, '') || song.title;
     const bpmOverride = bpm == null || Math.abs(bpm - nativeBpm) < 0.01 ? null : bpm;
     const details: SongDetailsUpdate = {
-      title: savedTitle, artist: artist.trim(), album: album.trim(), baseKey, key,
+      title: savedTitle !== initial.title.trim() ? savedTitle : undefined,
+      artist: artist.trim() !== initial.artist.trim() ? artist.trim() : undefined,
+      album: album.trim() !== initial.album.trim() ? album.trim() : undefined,
+      baseKey, key,
+      imagePath: selectedCover?.path,
+      removeCover,
       transpose: { Ignore: 0, Smart: 1, Up: 2, Down: 3 }[transpose],
       bpm: bpmOverride, speed, mergeNotes, mergeMilliseconds: validTolerance ? mergeMilliseconds! : 100, holdNotes, tapThresholdMs,
       enableKeyChangeMarkers,
-      dateAdded: fileDate,
     };
     isSaving = true;
     error = '';
@@ -196,19 +254,47 @@
           <FluentIcon name="Globe" size={13} />
         </span>
       </div>
-      <div class="field-pair">
+      <div class="song-details">
+        <div class="cover-editor">
+          <button type="button" class="cover-picker" class:has-cover={hasCover} aria-label={coverLabel}
+            aria-busy={isChoosingCover} disabled={isSaving} onclick={chooseCover}>
+            {#if hasCover}
+              <img src={coverUrl} alt="" draggable="false" onerror={() => (brokenCoverUrl = coverUrl)} />
+            {/if}
+            <span class="cover-prompt">
+              {#if hasCover}
+                <FluentIcon name="Edit" size={26} />
+              {:else}
+                <span class="add-image-icon" aria-hidden="true"></span>
+              {/if}
+              {coverLabel}
+            </span>
+          </button>
+          {#if !removeCover && (selectedCover || savedSong.coverArtPath || savedSong.coverArtUrl)}
+            {@const label = t(selectedCover ? 'dialogs.discardCover' : 'dialogs.removeCover')}
+            <button type="button" class="remove-cover" title={label} aria-label={label}
+              onclick={discardCover} disabled={isBusy}><FluentIcon name="Delete" size={16} /></button>
+          {/if}
+        </div>
         <div class="form-field">
-          <label for="edit-song-title">Title</label>
+          <label for="edit-song-title">{t('songs.colTitle')}</label>
           <input id="edit-song-title" bind:this={titleInput} type="text" bind:value={title} />
         </div>
         <div class="form-field">
-          <label for="edit-song-album">Album</label>
+          <label for="edit-song-album">{t('songs.colAlbum')}</label>
           <input id="edit-song-album" type="text" bind:value={album} />
         </div>
+        <div class="form-field">
+          <label for="edit-song-artist">{t('songs.sortArtist')}</label>
+          <input id="edit-song-artist" type="text" bind:value={artist} />
+        </div>
       </div>
-      <div class="form-field">
-        <label for="edit-song-artist">Artist</label>
-        <input id="edit-song-artist" type="text" bind:value={artist} />
+      {#if coverError}<p class="form-error" role="alert">{coverError}</p>{/if}
+      <div class="provenance">
+        <span>{t('dialogs.metadataEditor')} <strong>{editor[0].toUpperCase() + editor.slice(1)}</strong></span>
+        {#if sourceId}
+          <span>{t('dialogs.downloadedFrom')} <strong>{sourceName ?? t('dialogs.unknownSource')}</strong></span>
+        {/if}
       </div>
     </section>
     <p class="save-context">{t('dialogs.songSettingsScope', { game: gameName, instrument: instrumentName })}</p>
@@ -279,12 +365,12 @@
   </div>
   {#snippet footer()}
     <div class="edit-footer">
-      <Button variant="danger" disabled={isSaving || isScanning} onclick={resetDefaults}>Reset Defaults</Button>
+      <Button variant="danger" disabled={isBusy} onclick={resetDefaults}>Reset Defaults</Button>
       <span class="footer-spacer"></span>
       <Button variant="secondary" onclick={() => uiStore.closeDialog()}>{t('dialogs.cancel')}</Button>
       <SplitButton label={isSaving ? t('dialogs.saving') : t('dialogs.save')}
         title={t('dialogs.saveForInstrument', { game: gameName, instrument: instrumentName })}
-        menuLabel={t('dialogs.saveOptions')} disabled={isSaving || isScanning || playbackStore.isChangingSongContext}
+        menuLabel={t('dialogs.saveOptions')} disabled={isBusy || playbackStore.isChangingSongContext}
         primaryDisabled={!context}
         onclick={() => { if (context) void save(); }}
         options={[
@@ -304,6 +390,58 @@
   .global-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 500; color: var(--text-secondary); padding: 2px 7px; border-radius: 10px; background: var(--bg-tertiary); user-select: none; line-height: 1.2; transition: color var(--transition-fast), background var(--transition-fast); }
   .global-badge:hover { color: var(--text-primary); }
   .global-badge :global(.fluent-system-icon) { color: currentColor; opacity: 0.85; }
+  .song-details { display: grid; grid-template-columns: min(36%, 189px) minmax(0, 1fr); gap: 12px 16px; }
+  .song-details label { line-height: 15px; }
+  .cover-editor {
+    grid-row: span 3;
+    align-self: center;
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+  }
+  .provenance { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11px; color: var(--text-secondary); overflow-wrap: anywhere; }
+  .provenance strong { color: var(--text-primary); font-weight: 500; margin-left: 3px; }
+  .remove-cover {
+    position: absolute; right: 7px; bottom: 7px; display: grid; place-items: center;
+    background: rgb(0 0 0 / 66%); border: 1px solid rgb(255 255 255 / 16%); border-radius: 6px;
+    width: 30px; height: 30px; padding: 0; color: white; cursor: pointer;
+  }
+  .remove-cover:is(:hover, :focus-visible) { background: #b72e35; }
+  .remove-cover:focus-visible { outline: 2px solid white; outline-offset: 1px; }
+  .cover-picker {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border: none;
+    border-radius: var(--radius-md);
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    font: inherit;
+    cursor: pointer;
+    transition: background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
+  }
+  .cover-picker:hover:enabled { background: var(--control-fill-active); color: var(--text-primary); }
+  .cover-picker:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .cover-picker:active:enabled { transform: scale(0.98); }
+  .cover-picker[aria-busy="true"], .cover-picker:disabled { cursor: progress; }
+  .cover-picker img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .cover-prompt {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    transition: opacity var(--transition-fast);
+  }
+  .add-image-icon { width: 32px; height: 32px; background: currentColor; mask: url('@fluentui/svg-icons/icons/image_add_32_regular.svg') center / contain no-repeat; }
+  .has-cover .cover-prompt { background: rgb(0 0 0 / 58%); color: white; opacity: 0; }
+  .has-cover:is(:hover, :focus-visible) .cover-prompt { opacity: 1; }
   .field-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
   .form-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   label { font-size: 11.5px; color: var(--text-secondary); font-weight: 500; }
@@ -333,7 +471,7 @@
   :global(.edit-song-dialog .switch-thumb) { top: 3px; left: 3px; }
   @keyframes section-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
   .no-motion .edit-section { animation: none; }
-  @media (prefers-reduced-motion: reduce) { .edit-section { animation: none; } input, .tolerance-field { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .edit-section { animation: none; } input, .tolerance-field, .cover-picker, .cover-prompt { transition: none; } }
   @media (max-width: 560px) {
     .field-pair { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .key-options-row, .note-controls { grid-template-columns: minmax(0, 1fr); gap: 12px; }

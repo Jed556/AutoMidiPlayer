@@ -752,6 +752,24 @@
         </div>
 
         <div class="card-body">
+          <div class="settings-subsection">
+            <h4 class="subsection-title">{t('dialogs.songDetailsSection')}</h4>
+            <div class="settings-grid-2col subsection-controls">
+              <ToggleSwitch
+                label={t('settings.fetchSongDetailsFromSources')}
+                title={t('settings.fetchSongDetailsHint')}
+                checked={settingsStore.settings.fetchSongDetailsFromSources}
+                onchange={(value) => settingsStore.update('fetchSongDetailsFromSources', value)}
+              />
+              <ToggleSwitch
+                label={t('settings.resolveSongDetailsFromFilename')}
+                title={t('settings.resolveSongDetailsHint')}
+                checked={settingsStore.settings.resolveSongDetailsFromFilename}
+                onchange={(value) => settingsStore.update('resolveSongDetailsFromFilename', value)}
+              />
+            </div>
+          </div>
+
           <div class="settings-subsection key-transpositions-subsection">
             <h4 class="subsection-title">Key &amp; Transpositions</h4>
 

@@ -36,6 +36,7 @@ class LibraryStore {
   fileIssues = $state<LibraryFileIssue[]>([]);
   hasFileIssues = $derived(this.fileIssues.length > 0);
   onSongsUnavailable?: (ids: string[]) => Promise<void>;
+  onMetadataReloaded?: (songs: MidiFile[]) => void;
 
   isSongLiked(songId: string): boolean {
     return this.likedSongIds.has(songId);
@@ -100,6 +101,7 @@ class LibraryStore {
       this.songs = fetchedSongs;
       this.fileIssues = fileIssues;
       this.songsByPlaylist = Object.fromEntries(playlistSongs);
+      this.onMetadataReloaded?.(fetchedSongs);
       this.playlists = [
         {
           id: ALL_SONGS_PLAYLIST_ID,

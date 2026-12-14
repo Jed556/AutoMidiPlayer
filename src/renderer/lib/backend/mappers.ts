@@ -24,6 +24,8 @@ export interface RawSongRecord {
   holdNotes?: boolean;
   tapThresholdMs?: number;
   imagePath?: string;
+  imageMissing?: boolean;
+  provenance?: MidiFile['provenance'];
   cachedDurationMs?: number;
   cachedNativeBpm?: number;
   chordDetectionMilliseconds?: number;
@@ -140,7 +142,7 @@ export function songRecordToMidiFile(
   const fileName = record.path.split(/[/\\]/).pop()?.replace(/\.midi?$/i, '') || 'Unknown Song';
   const keyMarkers = parseKeyMarkers(record.keyChanges);
   const rawImagePath = record.imagePath?.trim();
-  const coverArtUrl = rawImagePath
+  const coverArtUrl = rawImagePath && !record.imageMissing
     ? (/^(https?:|data:|asset:|blob:)/i.test(rawImagePath)
       ? rawImagePath
       : (convertFileSrc ? convertFileSrc(rawImagePath) : undefined))
@@ -171,6 +173,9 @@ export function songRecordToMidiFile(
     enableKeyChangeMarkers: record.enableKeyChangeMarkers ?? DEFAULT_APP_SETTINGS.defaultEnableKeyChangeMarkers,
     dateAdded: record.dateAdded || new Date().toISOString(),
     filePath: record.path,
+    fileHash: record.fileHash?.toLowerCase(),
+    coverArtPath: rawImagePath,
+    provenance: record.provenance ?? undefined,
     coverArtUrl,
     isMissing: record.isMissing,
     isFavorite: false,
@@ -309,6 +314,9 @@ export function loadedMidiToMidiFile(raw: RawLoadedMidiFile | MidiFile): MidiFil
     enableKeyChangeMarkers: typeof source.enableKeyChangeMarkers === 'boolean' ? source.enableKeyChangeMarkers : DEFAULT_APP_SETTINGS.defaultEnableKeyChangeMarkers,
     dateAdded: String(source.dateAdded ?? new Date().toISOString()),
     filePath: String(source.filePath ?? ''),
+    fileHash: typeof source.fileHash === 'string' ? source.fileHash : undefined,
+    coverArtPath: typeof source.coverArtPath === 'string' ? source.coverArtPath : undefined,
+    provenance: source.provenance as MidiFile['provenance'],
     gameId: typeof source.gameId === 'string' ? source.gameId : undefined,
     coverArtUrl: typeof source.coverArtUrl === 'string' ? source.coverArtUrl : undefined,
     tags: Array.isArray(source.tags) ? source.tags.filter((tag): tag is string => typeof tag === 'string') : [],

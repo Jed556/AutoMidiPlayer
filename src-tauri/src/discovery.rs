@@ -2,6 +2,7 @@
 pub(crate) mod auth;
 mod compatibility;
 mod custom;
+pub(crate) mod matching;
 use compatibility::{Versions, Warning as SourceWarning};
 use amp_core::audio::{AudioSynth, MidiPreview};
 use custom::CustomSource;
@@ -18,7 +19,7 @@ use std::{
     sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
-use tauri::{Manager, ResourceId};
+use tauri::{Emitter, Manager, ResourceId};
 
 type Endpoints = BTreeMap<String, String>;
 
@@ -430,8 +431,8 @@ fn supported_paths(origin: &str, manifest: &Value) -> Result<Endpoints, String> 
     }
     Ok(paths)
 }
-fn digest(s: &str) -> String {
-    Sha256::digest(s.as_bytes())
+fn digest(data: impl AsRef<[u8]>) -> String {
+    Sha256::digest(data)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
@@ -450,6 +451,7 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn discovery_catalog(
+    app: tauri::AppHandle,
     state: tauri::State<'_, super::AppState>,
     source_id: String,
     query: String,
@@ -458,6 +460,20 @@ pub async fn discovery_catalog(
     filter_field: Option<String>,
 ) -> Result<Value, String> {
     let s = source(&state.settings, &source_id)?;
+    let mut response = fetch_catalog(&s, query, cursor, item_id, filter_field).await?;
+    if s.auth.is_none() && !s.unsupported_auth {
+        let index = Arc::clone(&state.discovery_index);
+        response = tauri::async_runtime::spawn_blocking(move || {
+            let matched = index.lock().unwrap().annotate(&s, &mut response["data"]);
+            if matched { let _ = app.emit("library:updated", ()); }
+            response
+        }).await.map_err(|e| e.to_string())?;
+    }
+    Ok(response)
+}
+
+async fn fetch_catalog(s: &Source, query: String, cursor: Option<String>,
+    item_id: Option<String>, filter_field: Option<String>) -> Result<Value, String> {
     if query.len() > 800
         || cursor.as_ref().is_some_and(|c| c.len() > 1024)
         || item_id.as_ref().is_some_and(|v| v.len() > 512)
@@ -477,7 +493,7 @@ pub async fn discovery_catalog(
         "search"
     };
     let catalog_url = |paths: &Endpoints| -> Result<Url, String> {
-        let mut url = endpoint(&s, paths, action, item_id.as_deref().unwrap_or(""))?;
+        let mut url = endpoint(s, paths, action, item_id.as_deref().unwrap_or(""))?;
         if action != "details" {
             if !query.is_empty() {
                 url.query_pairs_mut().append_pair("q", &query);
@@ -495,7 +511,7 @@ pub async fn discovery_catalog(
     if s.auth.is_some() || s.unsupported_auth {
         let access = s.current_manifest(false).await?;
         let url = catalog_url(&access.paths)?;
-        let bytes = access.fetch_api(&s, url, 2 * 1024 * 1024).await?;
+        let bytes = access.fetch_api(s, url, 2 * 1024 * 1024).await?;
         let data: Value = serde_json::from_slice(&bytes).map_err(|_| "Invalid catalog JSON")?;
         return Ok(json!({"data":data,"stale":false,"endpoints":access.paths}));
     }
@@ -580,6 +596,8 @@ pub struct CollisionChoice {
 pub enum DownloadResult {
     Saved {
         path: PathBuf,
+        #[serde(rename = "fileHash")]
+        file_hash: String,
         #[serde(rename = "artworkPath", skip_serializing_if = "Option::is_none")]
         artwork_path: Option<PathBuf>,
     },
@@ -608,6 +626,41 @@ fn album_art_folder(root: &Path, settings: &Value) -> PathBuf {
         }
     }
     root.join("Album Art")
+}
+
+pub(super) fn save_local_artwork(root: &Path, settings: &Value, source: &Path) -> Result<PathBuf, String> {
+    let bytes = fs::read(source).map_err(|e| format!("Unable to read the selected cover: {e}"))?;
+    let ext = image_extension(&bytes).ok_or("Unsupported cover image format")?;
+    // Different songs can have the same title, and changing a cover needs a fresh asset URL.
+    let dest = album_art_folder(root, settings).join(format!("cover-{}.{ext}", digest(&bytes)));
+    if !dest.is_file() {
+        write_atomic(&dest, &bytes).map_err(|e| format!("Unable to save the selected cover: {e}"))?;
+    }
+    Ok(dest)
+}
+
+/// Only the database registration supplies the path. Never recycle an original picker file.
+pub(super) fn recycle_cover(root: &Path, settings: &Value, song: &amp_core::SongRecord) -> std::io::Result<()> {
+    let Some(path) = song.image_path.as_deref().map(Path::new) else { return Ok(()); };
+    if !path.is_absolute() || !path.try_exists()? { return Ok(()); }
+    let Some(folder) = path.parent() else { return Ok(()); };
+    let library_folder = Path::new(&song.path).parent().map(|dir| dir.join("Album Art"));
+    if folder != album_art_folder(root, settings) && folder != root.join("Album Art")
+        && library_folder.as_deref() != Some(folder) { return Ok(()); }
+    let info = fs::symlink_metadata(path)?;
+    if !info.is_file() || super::storage::is_link(&info) || super::storage::is_link(&fs::symlink_metadata(folder)?) {
+        return Ok(());
+    }
+    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else { return Ok(()); };
+    let content_copy = stem.strip_prefix("cover-").is_some_and(|hash| hash.len() == 64
+        && amp_core::compute_file_hash(path).is_ok_and(|digest| digest == hash));
+    let download_copy = song.provenance.as_ref().is_some_and(|p| p.downloaded_from.is_some())
+        && path.file_stem() == Path::new(&song.path).file_stem();
+    if !content_copy && !download_copy { return Ok(()); }
+    let mut header = [0; 12];
+    let count = std::io::Read::read(&mut fs::File::open(path)?, &mut header)?;
+    if image_extension(&header[..count]) != path.extension().and_then(|s| s.to_str()) { return Ok(()); }
+    trash::delete(path).map_err(|e| std::io::Error::other(format!("Could not recycle cover: {e}")))
 }
 
 async fn save_download_artwork(
@@ -662,13 +715,15 @@ pub async fn discovery_media(
     )
     .await?;
     match result {
-        DownloadResult::Saved { path, .. } => {
-            let artwork_path =
-                save_download_artwork(&root, &art_folder, &src, &path, artwork.as_deref()).await;
+        DownloadResult::Saved { path, file_hash, .. } => {
+            let artwork_path = if settings["fetchSongDetailsFromSources"].as_bool().unwrap_or(true) {
+                save_download_artwork(&root, &art_folder, &src, &path, artwork.as_deref()).await
+            } else { None };
             if let Some(ref art) = artwork_path {
                 let _ = app.asset_protocol_scope().allow_file(art);
             }
-            Ok(DownloadResult::Saved { path, artwork_path })
+            state.discovery_index.lock().unwrap().remember(&src.id, &id, &file_hash);
+            Ok(DownloadResult::Saved { path, artwork_path, file_hash })
         }
         other => Ok(other),
     }
@@ -690,6 +745,7 @@ async fn download_media(
         .map_err(|e| e.to_string())?
     {
         return Ok(DownloadResult::Saved {
+            file_hash: amp_core::compute_file_hash(&path).map_err(|e| e.to_string())?,
             path,
             artwork_path: None,
         });
@@ -843,6 +899,7 @@ fn store_download(
         .map_err(|e| e.to_string())?
     {
         return Ok(DownloadResult::Saved {
+            file_hash: amp_core::compute_file_hash(&path).map_err(|e| e.to_string())?,
             path,
             artwork_path: None,
         });
@@ -902,6 +959,7 @@ fn store_download(
         }
         result?;
         return Ok(DownloadResult::Saved {
+            file_hash: digest(bytes),
             path,
             artwork_path: None,
         });
@@ -919,6 +977,7 @@ pub struct PreviewHandle {
     session: ResourceId,
     sample_rate: u32,
     duration: f64,
+    file_hash: String,
 }
 
 impl tauri::Resource for PreviewSession {}
@@ -945,7 +1004,7 @@ pub async fn discovery_preview(
         .unwrap()
         .clone()
         .ok_or("Audio synthesizer unavailable")?;
-    let (preview, duration) = tauri::async_runtime::spawn_blocking(move || {
+    let (preview, duration, file_hash) = tauri::async_runtime::spawn_blocking(move || {
         let renderer = playback.open_midi_preview(&bytes)?;
         let duration = renderer.duration_seconds();
         Ok::<_, String>((
@@ -954,14 +1013,20 @@ pub async fn discovery_preview(
                 playback,
             },
             duration,
+            digest(&bytes),
         ))
     })
     .await
     .map_err(|e| e.to_string())??;
+    if s.auth.is_none() && !s.unsupported_auth {
+        state.discovery_index.lock().unwrap().remember(&s.id, &id, &file_hash);
+        let _ = webview.app_handle().emit("library:updated", ());
+    }
     Ok(PreviewHandle {
         session: webview.resources_table().add(preview),
         sample_rate: MidiPreview::SAMPLE_RATE,
         duration,
+        file_hash,
     })
 }
 
@@ -1101,6 +1166,9 @@ pub async fn discovery_image(
     let s = installed_or_directory_source(&state.settings, &source_id)?;
     let path = cache_image(&amp_core::paths::app_data_dir(), &s, &url).await?;
     let _ = app.asset_protocol_scope().allow_file(&path);
+    if state.discovery_index.lock().unwrap().art_ready(&source_id, &url) {
+        let _ = app.emit("library:updated", ());
+    }
     Ok(path.to_string_lossy().into_owned())
 }
 

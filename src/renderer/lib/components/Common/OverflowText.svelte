@@ -4,11 +4,12 @@
     hoverBehavior?: 'bounce' | 'loop' | 'none';
     /** Optional ancestor selector whose hover/focus activates the text. */
     hoverTarget?: string;
-    showTooltip?: boolean;
+    showTooltip?: boolean | 'overflow';
+    followCursor?: boolean;
     speed?: number;
   }
 
-  let { text, hoverBehavior = 'bounce', hoverTarget, showTooltip = true, speed = 32 }: Props = $props();
+  let { text, hoverBehavior = 'bounce', hoverTarget, showTooltip = true, followCursor, speed = 32 }: Props = $props();
   let viewport = $state<HTMLSpanElement>();
   let viewportWidth = $state(0);
   let textWidth = $state(0);
@@ -16,6 +17,8 @@
   const gap = 40;
   const distance = $derived(Math.max(0, textWidth - viewportWidth));
   let overflowing = $derived(distance > 2);
+  // The tooltip manager caches titles, so also disable a previously visible tooltip when the text fits.
+  const tooltipDisabled = $derived(showTooltip === 'overflow' && !overflowing);
   const running = $derived(active && overflowing && hoverBehavior !== 'none');
   let duration = $derived(hoverBehavior === 'loop'
     ? Math.max(3.5, (textWidth + gap) / Math.max(1, speed))
@@ -53,7 +56,9 @@
   class:loop={hoverBehavior === 'loop'}
   bind:this={viewport}
   bind:contentRect={null, rect => viewportWidth = rect.width}
-  title={showTooltip ? text : undefined}
+  title={showTooltip && !tooltipDisabled ? text : undefined}
+  data-tooltip-disabled={tooltipDisabled ? 'true' : undefined}
+  data-tooltip-follow={followCursor}
   style={running ? `--overflow-distance: -${distance}px; --loop-distance: -${textWidth + gap}px; --overflow-duration: ${duration}s` : undefined}
 >
   {#key text}

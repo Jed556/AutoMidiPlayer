@@ -93,8 +93,11 @@ export interface MidiFile {
   enableKeyChangeMarkers?: boolean;
   dateAdded: string;
   filePath: string;
+  fileHash?: string;
   gameId?: string;
   coverArtUrl?: string;
+  coverArtPath?: string;
+  provenance?: { lastEditedBy: 'none' | 'auto' | 'source' | 'user'; downloadedFrom: string | null };
   tags?: string[];
   isFavorite?: boolean;
   tracks: MidiTrack[];

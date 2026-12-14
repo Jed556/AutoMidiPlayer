@@ -119,6 +119,8 @@
   "defaultBaseKeyOffset": 0,
   "defaultKeyOffset": 0,
   "autoDetectBaseKey": true,
+  "fetchSongDetailsFromSources": true,
+  "resolveSongDetailsFromFilename": true,
   "defaultTranspose": "Smart",
   "defaultSpeed": 1.0,
   "defaultHoldNotes": false,

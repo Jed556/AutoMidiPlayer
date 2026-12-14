@@ -30,6 +30,53 @@
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
   let highlightResetTimer: ReturnType<typeof setTimeout> | null = null;
   const installed = $derived(settingsStore.settings.midiSources);
+  let drag = $state<{ from: number; to: number; start: number; offset: number; heights: number[]; pointer: number } | null>(null);
+
+  function reorder(from: number, to: number) {
+    if (to < 0 || to >= installed.length || from === to || busy) return;
+    const next = [...installed];
+    next.splice(to, 0, ...next.splice(from, 1));
+    void change(() => settingsStore.saveMidiSources(next));
+  }
+
+  function startDrag(event: PointerEvent & { currentTarget: HTMLButtonElement }, index: number) {
+    if (event.button !== 0 || busy || drag) return;
+    const list = event.currentTarget.closest('ul')!;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag = { from: index, to: index, start: event.clientY, offset: 0, pointer: event.pointerId,
+      heights: Array.from(list.children, row => row.getBoundingClientRect().height) };
+  }
+
+  function moveDrag(event: PointerEvent) {
+    if (!drag || drag.pointer !== event.pointerId) return;
+    const { heights, from, start } = drag;
+    const top = heights.slice(0, from).reduce((sum, height) => sum + height, 0);
+    const bottom = heights.slice(from + 1).reduce((sum, height) => sum + height, 0);
+    drag.offset = Math.min(bottom, Math.max(-top, event.clientY - start));
+    const direction = Math.sign(drag.offset);
+    let remaining = Math.abs(drag.offset), to = from;
+    while (direction && remaining > heights[to + direction] / 2) {
+      to += direction;
+      remaining -= heights[to];
+    }
+    drag.to = to;
+  }
+
+  function rank(index: number) {
+    if (!drag) return index;
+    const { from, to } = drag;
+    if (index === from) return to;
+    if (index > from && index <= to) return index - 1;
+    if (index < from && index >= to) return index + 1;
+    return index;
+  }
+
+  function endDrag(event: PointerEvent) {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    const { from, to } = drag;
+    drag = null;
+    reorder(from, to);
+  }
   const availablePresets = $derived(
     directory.filter((s) => !installed.some((entry) => entry.id === s.id))
   );
@@ -237,6 +284,8 @@
   }
 </script>
 
+<svelte:window onblur={() => drag = null} onkeydown={e => { if (e.key === 'Escape') drag = null; }} />
+
 <form novalidate onsubmit={event => { event.preventDefault(); if (manifest.trim()) void change(install); }}>
   <input type="url" bind:value={manifest} aria-label={t('settings.sourceManifest')}
     placeholder={t('settings.sourceManifest')} disabled={busy} required />
@@ -303,7 +352,8 @@
     <p transition:sourceRowReveal>{t('settings.noInstalledMidiSources')}</p>
   {/if}
   <ul aria-label={t('settings.midiSources')}>
-  {#each installed as entry (entry.id)}
+  {#each installed as entry, index (entry.id)}
+    {@const position = rank(index)}
     {@const preset = entry.custom ? undefined : directory.find(s => s.id === entry.id)}
     {@const name = entry.custom?.manifest.name ?? preset?.name ?? entry.id}
     {@const auth = entry.custom?.manifest.auth ?? preset?.auth}
@@ -313,11 +363,29 @@
     {@const isCopied = copiedSourceId === entry.id}
     <li
       class="source-item"
+      class:dragging={drag?.from === index}
+      style:transform={drag ? `translateY(${drag.from === index ? drag.offset : (position - index) * drag.heights[drag.from]}px)` : undefined}
       class:highlighted={highlightedSourceId === entry.id}
       data-source-id={entry.id}
       transition:sourceRowReveal
     >
       <div class="source-row">
+        <button type="button" class="drag-handle" disabled={busy || installed.length < 2}
+          aria-label={t('settings.reorderMidiSource', { name })} title={t('settings.reorderMidiSource', { name })}
+          onpointerdown={e => startDrag(e, index)} onpointermove={moveDrag} onpointerup={endDrag}
+          onlostpointercapture={() => drag = null}
+          onkeydown={e => {
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              reorder(index, index + (e.key === 'ArrowUp' ? -1 : 1));
+            }
+          }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="9" r="1.4" /><circle cx="12" cy="9" r="1.4" /><circle cx="19" cy="9" r="1.4" />
+            <circle cx="5" cy="15" r="1.4" /><circle cx="12" cy="15" r="1.4" /><circle cx="19" cy="15" r="1.4" />
+          </svg>
+          <span>{String(position + 1).padStart(2, '0')}</span>
+        </button>
         <DiscoverySourceIcon
           sourceId={entry.id}
           icon={entry.custom?.manifest.icon ?? preset?.icon}
@@ -386,7 +454,18 @@
   .add-source-slot { display: inline-flex; flex-shrink: 0; margin-left: 8px; }
   .sources-body { display: flex; flex-direction: column; }
   ul { display: flex; flex-direction: column; gap: 0; padding: 0; margin: 0 -10px; list-style: none; }
-  .source-item { list-style: none; }
+  .source-item { list-style: none; position: relative; transition: transform var(--transition-normal); }
+  .source-item.dragging { z-index: 3; transition: none; }
+  .dragging .source-row { background: var(--bg-tertiary); box-shadow: inset 0 0 0 1px var(--accent-color), var(--card-shadow); }
+  .drag-handle {
+    display: flex; align-items: center; gap: 8px; color: var(--text-secondary); background: transparent;
+    border: 0; padding: 8px 0; touch-action: none; cursor: grab; font: inherit; border-radius: 4px;
+  }
+  .drag-handle span { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; opacity: .55; }
+  .drag-handle:disabled { cursor: default; }
+  .drag-handle:enabled:hover { color: var(--text-primary); }
+  .drag-handle:focus-visible { outline: 2px solid var(--accent-color); }
+  .dragging .drag-handle { cursor: grabbing; }
   .source-item::before {
     content: '';
     display: block;
@@ -517,12 +596,14 @@
   strong { font-size: 13px; font-weight: 600; line-height: 20px; }
   small, p { font-size: 12px; color: var(--text-secondary); margin: 0; overflow-wrap: anywhere; }
   @media (prefers-reduced-motion: reduce) {
+    .source-item,
     input,
     .source-item::before,
     .source-row,
     .source-link { transition: none; }
   }
   :global(.no-animations) input,
+  :global(.no-animations) .source-item,
   :global(.no-animations) .source-item::before,
   :global(.no-animations) .source-row,
   :global(.no-animations) .source-link { transition: none; }

@@ -290,12 +290,40 @@ test('global attribute tooltips respond to follow and position changes while hov
   assert.equal(h.manager.coords.actualPosition, 'right');
 });
 
-test('lower left song info control anchors title and artist tooltips to visible text', () => {
+test('player and song list anchor tooltips only to the title or artist that overflows', () => {
+  const overflow = readFileSync(new URL('../src/renderer/lib/components/Common/OverflowText.svelte', import.meta.url), 'utf8');
+  assert.match(overflow, /tooltipDisabled = \$derived\(showTooltip === 'overflow' && !overflowing\)/);
+  assert.match(overflow, /data-tooltip-disabled=\{tooltipDisabled \? 'true' : undefined\}/);
+  assert.match(overflow, /data-tooltip-follow=\{followCursor\}/);
+  const row = readFileSync(new URL('../src/renderer/lib/components/Common/SongListRow.svelte', import.meta.url), 'utf8');
   const source = readFileSync(new URL('../src/renderer/lib/components/PlayerControlPanel/SongInfoControl.svelte', import.meta.url), 'utf8');
-  assert.match(source, /class="title-text"[^>]*data-tooltip-follow="false"/);
-  assert.match(source, /class="artist-text"[^>]*data-tooltip-follow="false"/);
+  for (const [component, name] of [[row, 'song-title'], [row, 'song-artist'], [source, 'title-text'], [source, 'artist-text']]) {
+    const field = component.split(`class="${name}"`)[1].split('/>')[0];
+    assert.doesNotMatch(field, /\btitle=/);
+    assert.match(field, /<OverflowText\b[^>]*showTooltip="overflow"[^>]*followCursor=\{false\}/);
+  }
   assert.match(source, /\.title-text,\s*\.artist-text\s*\{[^}]*width:\s*fit-content/);
   assert.match(source, /\.info-stack\s*:global\(\.overflow-text\)\s*\{[^}]*width:\s*fit-content/);
+});
+
+test('a cached song tooltip closes when the text fits and returns when clipped again', async t => {
+  const h = await harness(t);
+  const node = target(undefined, { title: 'Long song title', 'data-tooltip-follow': 'false' });
+  const hover = () => h.dispatch('mouseover', { target: node, clientX: 130, clientY: 110 });
+  hover();
+  assert.equal(node.getAttribute('data-amp-tooltip'), 'Long song title');
+  h.manager.isRendered = true;
+  h.manager.isVisible = true;
+  node.setAttribute('data-tooltip-disabled', 'true');
+  h.mutate(node, 'data-tooltip-disabled');
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(h.manager.isVisible, false);
+  hover();
+  assert.equal(h.manager.isCurrentTarget(node), false);
+  node.removeAttribute('data-tooltip-disabled');
+  hover();
+  assert.equal(h.manager.isCurrentTarget(node), true);
+  assert.equal(h.manager.options.followCursor, false);
 });
 
 test('toggling or updating a hovered control preserves the tooltip without disappearing', async t => {

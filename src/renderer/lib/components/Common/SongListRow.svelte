@@ -96,6 +96,9 @@
   let isActivelyPlaying = $derived(isCurrentSong && isPlaying);
   let menuBtnEl = $state<HTMLButtonElement | null>(null);
   let brokenArtUrl = $state<string | null>(null);
+  $effect(() => {
+    if (!song.coverArtUrl) brokenArtUrl = null;
+  });
 
   function applyRowMenuLayout(node: HTMLElement) {
     if (!menuBtnEl) return;
@@ -252,11 +255,11 @@
       {/if}
     </div>
     <div class="title-artist-stack">
-      <span class="song-title" class:accent={isCurrentSong} title={song.title} data-tooltip-follow="false">
-        <OverflowText text={song.title} hoverTarget=".table-row" showTooltip={false} />
+      <span class="song-title" class:accent={isCurrentSong}>
+        <OverflowText text={song.title} hoverTarget=".table-row" showTooltip="overflow" followCursor={false} />
       </span>
-      <span class="song-artist" title={song.artist || t('player.unknownArtist')} data-tooltip-follow="false">
-        <OverflowText text={song.artist || t('player.unknownArtist')} hoverTarget=".table-row" showTooltip={false} />
+      <span class="song-artist">
+        <OverflowText text={song.artist || t('player.unknownArtist')} hoverTarget=".table-row" showTooltip="overflow" followCursor={false} />
       </span>
     </div>
   </div>

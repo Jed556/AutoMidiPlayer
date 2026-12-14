@@ -108,9 +108,11 @@ export interface OnboardingSongDefaultsApplication {
 }
 
 export interface SongDetailsUpdate {
-  title: string;
-  artist: string;
-  album: string;
+  title?: string;
+  artist?: string;
+  album?: string;
+  imagePath?: string;
+  removeCover?: boolean;
   baseKey: number | null;
   key: number;
   transpose: number;
@@ -121,7 +123,6 @@ export interface SongDetailsUpdate {
   holdNotes: boolean;
   tapThresholdMs: number;
   enableKeyChangeMarkers: boolean;
-  dateAdded: string;
 }
 
 export interface SongSettingsContext {
@@ -149,6 +150,7 @@ export interface SongsApi {
   saveSongSettings: (id: string, settings: { key: number; baseKey?: number | null; transpose: number; bpm?: number | null; mergeNotes?: boolean; mergeMilliseconds?: number; disabledTracks?: string | null; keyChanges?: string | null; speed?: number; holdNotes?: boolean; tapThresholdMs?: number; chordDetectionMilliseconds?: number; enableKeyChangeMarkers?: boolean }, scope: SongSettingsContext & { kind: 'instrument' }) => Promise<boolean>;
   saveSongMetadata: (id: string, metadata: { title?: string; artist?: string; album?: string; albumId?: string; bpm?: number; imagePath?: string }) => Promise<boolean>;
   saveSongDetails: (id: string, details: SongDetailsUpdate, scope: SongSettingsScope) => Promise<boolean>;
+  chooseSongCover: (title: string) => Promise<{ path: string; url: string } | null>;
   analyzeSongFile: (path: string) => Promise<SongFileAnalysis>;
   revealSongFile: (path: string) => Promise<boolean>;
   deleteSong: (id: string) => Promise<boolean>;
@@ -295,12 +297,12 @@ export interface OnlineMidiApi {
   page(sourceId: string, query: string, cursor: string | null, filterField?: DiscoveryFilterField): Promise<DiscoveryPage>;
   details(sourceId: string, id: string): Promise<OnlineMidiItem>;
   image(sourceId: string, url: string): Promise<string>;
-  openPreview(sourceId: string, id: string): Promise<{ session: number; sampleRate: number; duration: number }>;
+  openPreview(sourceId: string, id: string): Promise<{ session: number; sampleRate: number; duration: number; fileHash: string }>;
   readPreview(session: number): Promise<ArrayBuffer>;
   seekPreview(session: number, position: number): Promise<void>;
   closePreview(session: number): Promise<void>;
   download(sourceId: string, item: OnlineMidiItem, choice?: {path: string; action: 'overwrite' | 'keepBoth'}):
-    Promise<{status: 'saved'; path: string; artworkPath?: string} | {status: 'conflict'; path: string; replaceable: boolean}>;
+    Promise<{status: 'saved'; path: string; artworkPath?: string; fileHash: string} | {status: 'conflict'; path: string; replaceable: boolean}>;
 }
 
 export interface LoggingApi {

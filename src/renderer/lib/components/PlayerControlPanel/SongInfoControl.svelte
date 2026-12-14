@@ -216,16 +216,13 @@
     <div class="text-sweep-host">
       {#key displayTitle}
         <div class="text-sweep-layer" transition:textSweep>
-          <div
-            class="title-text"
-            title={displayTitle}
-            data-tooltip-follow="false"
-          >
+          <div class="title-text">
             <OverflowText
               text={displayTitle}
               hoverBehavior="loop"
               hoverTarget=".song-info-control"
-              showTooltip={false}
+              showTooltip="overflow"
+              followCursor={false}
             />
           </div>
         </div>
@@ -234,16 +231,13 @@
     <div class="text-sweep-host artist-host">
       {#key displayArtist}
         <div class="text-sweep-layer" transition:textSweep>
-          <div
-            class="artist-text"
-            title={displayArtist}
-            data-tooltip-follow="false"
-          >
+          <div class="artist-text">
             <OverflowText
               text={displayArtist}
               hoverBehavior="loop"
               hoverTarget=".song-info-control"
-              showTooltip={false}
+              showTooltip="overflow"
+              followCursor={false}
             />
           </div>
         </div>

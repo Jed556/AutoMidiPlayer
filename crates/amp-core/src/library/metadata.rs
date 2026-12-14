@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
+use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use regex::Regex;
 use crate::midi::parser::parse_midi_file;
@@ -11,6 +12,7 @@ pub struct ExtractedMetadata {
     pub duration_ms: i64,
     pub native_bpm: f64,
     pub file_hash: String,
+    pub modified: DateTime<Utc>,
     pub detected_key_offset: Option<i8>,
 }
 
@@ -31,15 +33,12 @@ pub fn compute_file_hash(path: &Path) -> Result<String, std::io::Error> {
 
 /// Strips common noise tags from a song title or artist string
 pub fn sanitize_tag(text: &str) -> String {
-    let re = Regex::new(r"(?i)\s*[\(\[][^()\[\]]*(?:official|audio|video|lyrics?|karaoke|instrumental|midi|mid|mp3|hq|hd|remaster|slowed|reverb|nightcore|sped\s*up|ver\b|version|full)[^()\[\]]*[\)\]]").unwrap();
-    let cleaned = re.replace_all(text, "").to_string();
+    static TAG: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"(?i)\s*[\(\[][^()\[\]]*(?:official|audio|video|lyrics?|karaoke|instrumental|midi|mid|mp3|hq|hd|remaster|slowed|reverb|nightcore|sped\s*up|ver\b|version|full)[^()\[\]]*[\)\]]").unwrap());
+    let cleaned = TAG.replace_all(text, "").to_string();
     cleaned.trim().to_string()
 }
 
-/// Hybrid filename & embedded MIDI metadata extractor
-pub fn extract_metadata(path: &Path) -> Result<ExtractedMetadata, String> {
-    let hash = compute_file_hash(path).map_err(|e| format!("Failed to hash file {}: {}", path.display(), e))?;
-
+pub(super) fn filename_details(path: &Path) -> (String, Option<String>) {
     let file_stem = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -48,10 +47,26 @@ pub fn extract_metadata(path: &Path) -> Result<ExtractedMetadata, String> {
     let clean_stem = sanitize_tag(file_stem);
 
     // Split on " - " for Title and Artist
-    let (mut title, mut artist) = if let Some((part1, part2)) = clean_stem.split_once(" - ") {
+    if let Some((part1, part2)) = clean_stem.split_once(" - ") {
         (sanitize_tag(part1), Some(sanitize_tag(part2)))
     } else {
         (clean_stem, None)
+    }
+}
+
+/// Hybrid filename & embedded MIDI metadata extractor
+pub fn extract_metadata(path: &Path) -> Result<ExtractedMetadata, String> {
+    extract_for_import(path, true)
+}
+
+pub(super) fn extract_for_import(path: &Path, resolve_filename: bool) -> Result<ExtractedMetadata, String> {
+    let hash = compute_file_hash(path).map_err(|e| format!("Failed to hash file {}: {}", path.display(), e))?;
+    let modified = path.metadata().and_then(|meta| meta.modified())
+        .map_err(|e| format!("Failed to read file date for {}: {}", path.display(), e))?;
+    let (mut title, mut artist) = if resolve_filename {
+        filename_details(path)
+    } else {
+        (String::new(), None)
     };
 
     // Parse MIDI or Guitar Pro song file
@@ -82,7 +97,7 @@ pub fn extract_metadata(path: &Path) -> Result<ExtractedMetadata, String> {
     }
 
     // Fall back to track name if title was blank or generic
-    if title.is_empty() || title.eq_ignore_ascii_case("untitled") {
+    if resolve_filename && (title.is_empty() || title.eq_ignore_ascii_case("untitled")) {
         if let Some(track) = parsed.tracks.first() {
             if !track.name.is_empty() {
                 title = sanitize_tag(&track.name);
@@ -90,8 +105,8 @@ pub fn extract_metadata(path: &Path) -> Result<ExtractedMetadata, String> {
         }
     }
 
-    if title.is_empty() {
-        title = "Unknown Song".to_string();
+    if resolve_filename && title.is_empty() {
+        title = "Unknown Song".into();
     }
 
     if let Some(ref a) = artist {
@@ -109,6 +124,7 @@ pub fn extract_metadata(path: &Path) -> Result<ExtractedMetadata, String> {
         duration_ms,
         native_bpm,
         file_hash: hash,
+        modified: modified.into(),
         detected_key_offset,
     })
 }

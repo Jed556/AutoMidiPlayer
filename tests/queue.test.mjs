@@ -201,6 +201,28 @@ test('system seek and volume use seconds, clamp values, and ignore invalid numbe
   assert.equal(player.volume, 2);
 });
 
+test('an artwork refresh updates all song copies without disturbing playback', async () => {
+  const { player, songs } = await createPlayer();
+  const song = { ...songs[0], coverArtUrl: 'asset://cover', coverArtPath: 'saved.png' };
+  player.loadSong(song);
+  player.currentTimeSeconds = 24;
+  player.queue = [{ ...song }];
+  player.shuffledQueue = [{ ...song }];
+  player.autoplayQueue = [{ song: { ...song } }];
+  player.historyStack = [{ ...song }];
+  player.refreshLibraryMetadata([{ ...song, title: 'Matched', coverArtUrl: undefined, speed: 2 }]);
+  for (const entry of [player.activeSong, player.queue[0], player.shuffledQueue[0],
+      player.autoplayQueue[0].song, player.historyStack[0]]) {
+    assert.equal(entry.title, 'Matched');
+    assert.equal(entry.coverArtUrl, undefined);
+    assert.equal(entry.coverArtPath, 'saved.png');
+    assert.equal(entry.speed, song.speed);
+  }
+  assert.equal(player.currentTimeSeconds, 24);
+  player.refreshLibraryMetadata([song]);
+  assert.equal(player.activeSong.coverArtUrl, 'asset://cover');
+});
+
 test('adding a marker preserves the snapped note boundary through native sync and saving', async () => {
   const { player, songs, playbackCalls, songSettingsWrites } = await createPlayer();
   const onsets = [1001, 1004.9, 1005, 1008.384, 105348.384];
@@ -338,6 +360,34 @@ test('startup restores song, playhead, shuffle order and audio choices without s
   assert.equal(player.activeSong.id, 'a');
 });
 
+test('first launch with an imported library leaves the player empty and saves no selection', async () => {
+  const { player, libraryStore, playbackCalls, preferenceWrites } = await createPlayer();
+  libraryStore.songs[0].dateAdded = '2026-12-14T12:00:00Z';
+  await player.initialize();
+  assert.equal(player.activeSong, null);
+  assert.equal(player.activeQueueIndex, -1);
+  assert.equal(player.durationSeconds, 0);
+  assert.equal(player.status, 'Stopped');
+  assert.equal(player.hasPlayableSong, false);
+  assert.ok(!playbackCalls.some(([method]) => method === 'loadMidiFile' || method === 'play'));
+  await player.flushPersistence();
+  assert.equal(preferenceWrites.at(-1).playback.activeSongId, null);
+});
+
+test('a saved queue with no selection waits for Play before loading its first song', async () => {
+  const { player, songs } = await createPlayer({
+    preferences: { playback: { activeSongId: null, isListenMode: true } },
+  });
+  await player.setQueueList([songs[2], songs[1]]);
+  await player.initialize();
+  assert.equal(player.activeSong, null);
+  assert.equal(player.activeQueueIndex, -1);
+  assert.deepEqual(ids(player.queue), ['c', 'b']);
+  await player.togglePlay();
+  assert.equal(player.activeSong.id, 'c');
+  assert.equal(player.activeQueueIndex, 0);
+});
+
 test('initialize restores the saved queue selection instead of picking its first song', async () => {
   const { player, songs, playbackCalls } = await createPlayer({
     preferences: { playback: { activeSongId: 'c', positionSeconds: 14, isListenMode: true } },
@@ -384,16 +434,16 @@ test('checkpoints skip unchanged state and the final flush always drains setting
   assert.equal(preferenceWrites.at(-1).playback.positionSeconds, 8);
 });
 
-test('deleted session references fall back safely and reconcile saved shuffle IDs', async () => {
+test('a deleted session selection leaves the player empty and reconciles saved shuffle IDs', async () => {
   const { player, songs, libraryStore } = await createPlayer();
   await player.setQueueList(songs.slice(0, 3));
   await player.restoreSession({ selectedPlaylistId: 'deleted', playback: {
     activeSongId: 'deleted', queuePlaylistId: 'deleted', positionSeconds: 22,
     isShuffled: true, shuffledSongIds: ['deleted', 'b', 'b', 'a'],
   } });
-  assert.equal(player.activeSong.id, 'a');
+  assert.equal(player.activeSong, null);
   assert.equal(player.currentTimeSeconds, 0);
-  assert.equal(player.activeQueueIndex, 1);
+  assert.equal(player.activeQueueIndex, -1);
   assert.deepEqual(ids(player.shuffledQueue), ['b', 'a', 'c']);
   assert.equal(player.queuePlaylistId, null);
   assert.equal(libraryStore.selectedPlaylistId, 'songs');
@@ -815,8 +865,8 @@ test('a missing layout at launch explains how to recover and blocked navigation 
   assert.deepEqual(notifications.at(-1), ['error', 'player.playbackUnavailable', 'player.chooseValidLayout']);
   await player.setQueueList(songs);
   await player.nextTrack();
-  assert.equal(player.activeQueueIndex, 0);
-  assert.equal(player.activeSong.id, songs[0].id);
+  assert.equal(player.activeQueueIndex, -1);
+  assert.equal(player.activeSong, null);
   assert.deepEqual(player.historyStack, []);
   assert.equal(playbackCalls.some(([method]) => method === 'play'), false);
   gameStore.hasPlaybackMapping = async () => true;
