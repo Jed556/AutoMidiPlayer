@@ -68,7 +68,8 @@ class UiStore {
   // Bottom Controls Dropdown / Picker State
   isBottomPickerActive = $state<boolean>(false);
 
-  // Studio Sidebar Collapse State
+  // Tracks and Studio share this filter for the current session.
+  showEmptyTracks = $state(false);
   studioSidebarCollapsed = $state<boolean>(DEFAULT_UI_PREFERENCES.studioSidebarCollapsed);
   discoverySidebarCollapsed = $state(true);
   studio = $state(normalizeStudio());

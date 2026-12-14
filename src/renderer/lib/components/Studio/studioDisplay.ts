@@ -5,6 +5,8 @@ import type { StudioRenderTrack } from './studioNotes';
 
 export type StudioDisplayMode = StudioPreferences['displayMode'];
 
+export const studioTrackLayout = { height: 47, gap: 6, padding: 10 } as const;
+
 /** Explicit timing previews apply even when the synthesizer plays raw MIDI. */
 export function getDisplayTiming(mode: StudioDisplayMode, timing: NoteTimingSettings, rawSynth: boolean) {
   return mode === 'NoteModifiers' || (mode !== 'SongDefault' && !rawSynth) ? timing : undefined;

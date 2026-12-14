@@ -6,6 +6,10 @@
   import { t } from '../../i18n';
   import { getTrackColor, generateKeyOptions, getKeyNoteName, formatSignedOffset, formatBpm } from '../../utils/musicConstants';
   import { PLAYBACK_SPEED_OPTIONS } from '../../utils/playbackSpeeds';
+  import { trackRows } from '../../utils/trackList';
+  import { studioTrackLayout } from './studioDisplay';
+  import EmptyTracksToggle from '../Common/EmptyTracksToggle.svelte';
+  import VirtualTrackList from '../Common/VirtualTrackList.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import ToggleSwitch from '../Common/ToggleSwitch.svelte';
   import HoldNotesControl from '../Common/HoldNotesControl.svelte';
@@ -25,6 +29,27 @@
   });
 
   let isCollapsed = $derived(uiStore.studioSidebarCollapsed);
+  let viewer = $state<ReturnType<typeof CustomScrollViewer>>();
+  const tracksTab = $derived(uiStore.studio.sidebarTab === 'tracks');
+  const rows = $derived(trackRows(playbackStore.activeSong?.tracks ?? []));
+  const hasEmptyTracks = $derived(rows.some(row => row.empty));
+  const { height, gap, padding } = studioTrackLayout;
+
+  // A removed row may never receive mouseleave or blur. Release its temporary
+  // piano-roll preview without dropping a selection that just scrolled away.
+  function releasePreview(_node: HTMLElement, index: number) {
+    return { destroy() {
+      if (hoveredTrackIndex === index) hoveredTrackIndex = null;
+    } };
+  }
+
+  $effect(() => {
+    if (isCollapsed || !tracksTab) hoveredTrackIndex = null;
+    if (!uiStore.showEmptyTracks && selectedTrackIndex !== null &&
+        rows.some(row => row.empty && row.track.index === selectedTrackIndex)) {
+      selectedTrackIndex = null;
+    }
+  });
 
   const keyOffsetOptions = $derived(
     generateKeyOptions(playbackStore.keyOffsetBase).map(opt => ({
@@ -95,86 +120,100 @@
 </script>
 
 <RightSidebar collapsed={isCollapsed} ontoggle={toggleSidebar} disabled={playbackStore.isChangingSongContext} label="Studio">
-      <SlidingTabs
-        label="Studio panels"
-        value={uiStore.studio.sidebarTab}
-        onselect={id => uiStore.studio.sidebarTab = id as typeof uiStore.studio.sidebarTab}
-        tabs={[
-          { id: 'tracks', label: t('studio.tracks'), icon: 'Layer' },
-          { id: 'settings', label: t('studio.songSettings'), icon: 'Settings' },
-          { id: 'markers', label: t('studio.timelineMarkers'), icon: 'Pin' },
-        ]}
-      />
+      <div class="sidebar-tabs">
+        <SlidingTabs
+          label="Studio panels"
+          value={uiStore.studio.sidebarTab}
+          onselect={id => uiStore.studio.sidebarTab = id as typeof uiStore.studio.sidebarTab}
+          tabs={[
+            { id: 'tracks', label: t('studio.tracks'), icon: 'Layer' },
+            { id: 'settings', label: t('studio.songSettings'), icon: 'Settings' },
+            { id: 'markers', label: t('studio.timelineMarkers'), icon: 'Pin' },
+          ]}
+        />
+        {#if hasEmptyTracks}
+          <div class="track-filter">
+            <EmptyTracksToggle />
+          </div>
+        {/if}
+      </div>
 
       <!-- Tab Contents -->
-      <CustomScrollViewer persistenceKey={`studio-sidebar:${playbackStore.activeSong?.id ?? 'none'}:${uiStore.studio.sidebarTab}`} class="sidebar-content-viewer" contentClass="sidebar-content" padding="10px">
-        {#if uiStore.studio.sidebarTab === 'tracks'}
-          <div class="tracks-tab">
-            <div class="tracks-list">
-              {#if playbackStore.activeSong}
-                {@const totalTracks = playbackStore.activeSong.tracks?.length || 1}
-                {#each (playbackStore.activeSong.tracks || []) as track, idx (track.id ?? track.index ?? idx)}
-                  {@const trackIndex = (track.index ?? (track.id ? track.id - 1 : idx)) as number}
-                  {@const trackColor = track.color || getTrackColor(trackIndex, totalTracks, 'var(--accent)')}
-                  {@const isMuted = (track.muted ?? track.isMuted ?? false) || playbackStore.getTrackVolume(trackIndex) === 0}
-                  {@const isPlaying = activeTrackIds.has(trackIndex) && !isMuted}
-                  <div
-                    class="track-item"
-                    class:muted={isMuted}
-                    class:playing={isPlaying}
-                    class:highlighted={(hoveredTrackIndex ?? selectedTrackIndex) === trackIndex}
-                    style="--track-color: {trackColor}"
-                    role="group"
-                    aria-label={track.name || `Track ${idx + 1}`}
-                    onmouseenter={() => hoveredTrackIndex = trackIndex}
-                    onmouseleave={() => hoveredTrackIndex = null}
-                  >
-                    <div class="track-color-indicator"></div>
+      <CustomScrollViewer
+        persistenceKey={`studio-sidebar:${playbackStore.activeSong?.id ?? 'none'}:${uiStore.studio.sidebarTab}`}
+        class="sidebar-content-viewer"
+        contentClass="sidebar-content"
+        padding={tracksTab ? `${padding}px ${padding}px ${padding - gap}px` : `${padding}px`}
+        bind:this={viewer}
+      >
+        {#if tracksTab}
+          {#if playbackStore.activeSong}
+            <VirtualTrackList {viewer} {rows} step={height + gap}>
+              {#snippet children(i)}
+                {@const track = rows[i].track}
+                {@const trackIndex = track.index}
+                {@const trackName = track.name || t('tracks.trackNum', { num: trackIndex + 1 })}
+                {@const trackColor = track.color || getTrackColor(trackIndex, rows.length, 'var(--accent)')}
+                {@const isMuted = (track.muted ?? track.isMuted ?? false) || playbackStore.getTrackVolume(trackIndex) === 0}
+                {@const isPlaying = activeTrackIds.has(trackIndex) && !isMuted}
+                <div
+                  class="track-item"
+                  use:releasePreview={trackIndex}
+                  style:height={`${height}px`}
+                  class:muted={isMuted}
+                  class:playing={isPlaying}
+                  class:highlighted={(hoveredTrackIndex ?? selectedTrackIndex) === trackIndex}
+                  style="--track-color: {trackColor}"
+                  role="group"
+                  aria-label={trackName}
+                  onmouseenter={() => hoveredTrackIndex = trackIndex}
+                  onmouseleave={() => hoveredTrackIndex = null}
+                >
+                  <div class="track-color-indicator"></div>
 
+                  <button
+                    class="track-details"
+                    aria-pressed={selectedTrackIndex === trackIndex}
+                    aria-label={`${trackName}: ${t('studio.highlightTrack')}`}
+                    title={t('studio.highlightTrack')}
+                    onclick={() => selectedTrackIndex = selectedTrackIndex === trackIndex ? null : trackIndex}
+                    onfocus={() => hoveredTrackIndex = trackIndex}
+                    onblur={() => hoveredTrackIndex = null}
+                  >
+                    <div class="track-name">{trackName}</div>
+                    <div class="track-instrument">{track.instrument || track.instrumentName || 'Instrument'}</div>
+                  </button>
+
+                  <div class="track-controls">
                     <button
-                      class="track-details"
-                      aria-pressed={selectedTrackIndex === trackIndex}
-                      aria-label={`${track.name || `Track ${idx + 1}`}: ${t('studio.highlightTrack')}`}
-                      title={t('studio.highlightTrack')}
-                      onclick={() => selectedTrackIndex = selectedTrackIndex === trackIndex ? null : trackIndex}
-                      onfocus={() => hoveredTrackIndex = trackIndex}
-                      onblur={() => hoveredTrackIndex = null}
+                      class="track-action-btn"
+                      class:active={!isMuted}
+                      aria-label={isMuted ? t('studio.unmute') : t('studio.mute')}
+                      aria-pressed={isMuted}
+                      onclick={() => toggleTrackMute(trackIndex)}
+                      title={isMuted ? t('studio.unmute') : t('studio.mute')}
                     >
-                      <div class="track-name">{track.name || `Track ${idx + 1}`}</div>
-                      <div class="track-instrument">{track.instrument || track.instrumentName || 'Instrument'}</div>
+                      {#if isMuted}
+                        <FluentIcon name="Volume0" size={13} />
+                      {:else}
+                        <FluentIcon name="Volume3" size={13} />
+                      {/if}
                     </button>
 
-                    <div class="track-controls">
-                      <button
-                        class="track-action-btn"
-                        class:active={!isMuted}
-                        aria-label={isMuted ? t('studio.unmute') : t('studio.mute')}
-                        aria-pressed={isMuted}
-                        onclick={() => toggleTrackMute(trackIndex)}
-                        title={isMuted ? t('studio.unmute') : t('studio.mute')}
-                      >
-                        {#if isMuted}
-                          <FluentIcon name="Volume0" size={13} />
-                        {:else}
-                          <FluentIcon name="Volume3" size={13} />
-                        {/if}
-                      </button>
-
-                      <button
-                        class="track-action-btn solo-btn"
-                        onclick={() => soloTrack(trackIndex)}
-                        title={t('studio.solo')}
-                      >
-                        S
-                      </button>
-                    </div>
+                    <button
+                      class="track-action-btn solo-btn"
+                      onclick={() => soloTrack(trackIndex)}
+                      title={t('studio.solo')}
+                    >
+                      S
+                    </button>
                   </div>
-                {/each}
-              {:else}
-                <div class="empty-hint">{t('studio.noTracksLoaded')}</div>
-              {/if}
-            </div>
-          </div>
+                </div>
+              {/snippet}
+            </VirtualTrackList>
+          {:else}
+            <div class="empty-hint">{t('studio.noTracksLoaded')}</div>
+          {/if}
         {:else if uiStore.studio.sidebarTab === 'settings'}
           <!-- Song Settings Tab (Faithful to original WPF AutoMidiPlayer) -->
           <div class="settings-tab">
@@ -381,10 +420,22 @@
     width: 100%;
   }
 
-  .tracks-list {
+  .sidebar-tabs {
     display: flex;
-    flex-direction: column;
-    gap: 6px;
+    flex: none;
+  }
+
+  .sidebar-tabs :global(.sliding-tabs) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .track-filter {
+    display: flex;
+    align-items: center;
+    padding: 0 6px 0 2px;
+    background: rgba(255, 255, 255, 0.02);
+    border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
   }
 
   .track-item {

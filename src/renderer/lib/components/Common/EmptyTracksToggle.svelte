@@ -1,0 +1,17 @@
+<script lang="ts">
+  import { t } from '../../i18n';
+  import { uiStore } from '../../state/uiStore.svelte';
+  import Button from './Button.svelte';
+</script>
+
+<Button
+  variant="ghost"
+  size="icon"
+  icon="Eye"
+  iconSize={18}
+  active={uiStore.showEmptyTracks}
+  pressed={uiStore.showEmptyTracks}
+  onclick={() => uiStore.showEmptyTracks = !uiStore.showEmptyTracks}
+  title={t('tracks.showEmptyTracks')}
+  ariaLabel={t('tracks.showEmptyTracks')}
+/>

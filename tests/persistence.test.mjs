@@ -60,6 +60,19 @@ test('navigation and Studio preferences survive store recreation including histo
   assert.equal(saved.at(-1).lastViewedPage, 'queue');
 });
 
+test('Studio and Tracks share empty-track visibility across navigation in both directions', async () => {
+  const { ui } = await createUi();
+  ui.activeTab = 'tracks';
+  assert.equal(ui.showEmptyTracks, false);
+  ui.showEmptyTracks = true;
+  ui.activeTab = 'studio';
+  assert.equal(ui.showEmptyTracks, true);
+  ui.showEmptyTracks = false;
+  ui.goBack();
+  assert.equal(ui.activeTab, 'tracks');
+  assert.equal(ui.showEmptyTracks, false);
+});
+
 test('transient pages and invalid saved values use usable defaults', async () => {
   const { ui } = await createUi({ lastViewedPage: 'new-playlist', libraryWidth: NaN, libraryExpandedWidth: 'bad',
     studio: { zoomX: Infinity, zoomY: -12, displayMode: 'bad', isLockedToPlayhead: 'false' }, songsSortMode: 'bad' });

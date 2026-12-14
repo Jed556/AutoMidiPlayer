@@ -1,7 +1,12 @@
 <script lang="ts">
   import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
-  import { onMount } from 'svelte';
+  import { cubicOut } from 'svelte/easing';
+  import { Tween, prefersReducedMotion } from 'svelte/motion';
   import { createFrameResizeObserver } from '../utils/frameResizeObserver';
+  import { trackRows } from '../utils/trackList';
+  import EmptyTracksToggle from '../components/Common/EmptyTracksToggle.svelte';
+  import VirtualTrackList from '../components/Common/VirtualTrackList.svelte';
+  import { animationStore } from '../state/animationStore.svelte';
   import { playbackStore } from '../state/playbackStore.svelte';
   import { uiStore } from '../state/uiStore.svelte';
   import { t } from '../i18n';
@@ -11,7 +16,8 @@
   import GradientSweep from '../components/Common/GradientSweep.svelte';
   import CustomScrollViewer from '../components/Common/CustomScrollViewer.svelte';
 
-  let showEmptyTracks = $state(false);
+  const expansion = new Tween<number[]>([], { easing: cubicOut });
+  const duration = $derived(prefersReducedMotion.current ? 0 : animationStore.durationMs);
   let expandedTrackIds = $state<Set<number>>(new Set());
 
   // Derive total notes and playable stats directly from reactive playbackStore
@@ -19,14 +25,7 @@
   let accessibleNotes = $derived(playbackStore.accessibleNotes);
   let playablePercentage = $derived(playbackStore.playablePercentage);
 
-  let tracks = $derived.by(() => {
-    if (!playbackStore.activeSong) return [];
-    let list = playbackStore.activeSong.tracks;
-    if (!showEmptyTracks) {
-      list = list.filter(t => (t.noteCount || t.notes?.length || 0) > 0);
-    }
-    return list;
-  });
+  const rows = $derived(trackRows(playbackStore.activeSong?.tracks ?? []));
 
   let isAnyExpanded = $derived(expandedTrackIds.size > 0);
 
@@ -34,7 +33,7 @@
     if (isAnyExpanded) {
       expandedTrackIds = new Set();
     } else {
-      expandedTrackIds = new Set(tracks.map((t, idx) => (t.id ?? t.index ?? idx) as number));
+      expandedTrackIds = new Set(rows.filter(row => uiStore.showEmptyTracks || !row.empty).map(row => row.track.index));
     }
   }
 
@@ -49,23 +48,57 @@
   }
 
   let scrollHostEl = $state<HTMLDivElement>();
+  let viewer = $state<ReturnType<typeof CustomScrollViewer>>();
   let cardWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1000);
+  let cardHeight = $state(60);
+  let panelHeight = $state(67);
+  // The accordion overlaps the header by 4px. Keep the original 8px row gap.
+  const step = $derived(cardHeight - 4 + 8);
 
-  onMount(() => {
-    if (!scrollHostEl || typeof ResizeObserver === 'undefined') return;
-    cardWidth = scrollHostEl.getBoundingClientRect().width || cardWidth;
-    const observer = createFrameResizeObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.contentBoxSize?.[0]) {
-          cardWidth = entry.contentBoxSize[0].inlineSize;
-        } else {
-          cardWidth = entry.contentRect.width;
-        }
-      }
-    });
-    observer.observe(scrollHostEl);
+  let lastRows: typeof rows;
+  $effect.pre(() => {
+    const target = rows.map(({ track }) => Number(expandedTrackIds.has(track.index)));
+    void expansion.set(target, { duration: rows === lastRows ? duration : 0 });
+    lastRows = rows;
+  });
+
+  $effect(() => {
+    const host = scrollHostEl;
+    if (!host) return;
+    const measure = () => { cardWidth = host.clientWidth; };
+    measure();
+    const observer = createFrameResizeObserver(measure);
+    observer.observe(host);
     return () => observer.disconnect();
   });
+
+  // All headers have the same two-line footprint. Measure the natural panel
+  // inside the accordion so even collapsed rows account for wrapped controls.
+  let measured = false;
+  function measureTrack(node: HTMLElement, isFirst: () => boolean) {
+    $effect(() => {
+      if (!isFirst()) return;
+      const card = node.querySelector<HTMLElement>('.track-card');
+      const panel = node.querySelector('.expanded-panel');
+      if (!card || !panel) return;
+      // Scroll persistence restores pixels before the first observer callback.
+      if (!measured && card.offsetHeight) {
+        cardHeight = card.offsetHeight;
+        measured = true;
+      }
+      const observer = createFrameResizeObserver(entries => {
+        for (const entry of entries) {
+          const height = entry.borderBoxSize[0].blockSize;
+          if (!height) continue;
+          if (entry.target === card) cardHeight = height;
+          else panelHeight = height;
+        }
+      });
+      observer.observe(card, { box: 'border-box' });
+      observer.observe(panel, { box: 'border-box' });
+      return () => observer.disconnect();
+    });
+  }
 
   let isDrawerExpanded = $derived(uiStore.libraryWidth > 85);
 
@@ -113,18 +146,11 @@
 
   let interactedTrackIds = $state<Set<number>>(new Set());
 
-  function toggleTrackMute(track: any) {
-    const trackId = (track.id ?? track.index) as number;
-    const trackIndex = (track.index ?? (track.id ? track.id - 1 : 0)) as number;
+  function toggleTrackMute(trackIndex: number, muted: boolean) {
     const next = new Set(interactedTrackIds);
-    next.add(trackId);
+    next.add(trackIndex);
     interactedTrackIds = next;
-
-    const currentlyDisabled = (track.muted ?? track.isMuted ?? false) || playbackStore.getTrackVolume(trackIndex) === 0;
-    const nextMuted = !currentlyDisabled;
-    track.muted = nextMuted;
-    track.isMuted = nextMuted;
-    playbackStore.setTrackMuted(trackIndex, nextMuted);
+    void playbackStore.setTrackMuted(trackIndex, muted);
   }
 
   function formatTime(seconds: number): string {
@@ -228,17 +254,7 @@
 
       <!-- Right: Action Buttons (Matches WPF TrackView.xaml line 56-68 Button Variant=Ghost) -->
       <div class="header-actions">
-        <!-- Show/hide empty tracks button -->
-        <Button
-          variant="ghost"
-          size="icon"
-          active={showEmptyTracks}
-          onclick={() => showEmptyTracks = !showEmptyTracks}
-          title={t('tracks.showEmptyTracks')}
-          ariaLabel={t('tracks.showEmptyTracks')}
-        >
-          <FluentIcon name="Eye" size={18} />
-        </Button>
+        <EmptyTracksToggle />
 
         <!-- Expand / collapse all -->
         <Button
@@ -257,29 +273,28 @@
 
     <!-- Track Cards List -->
     <CustomScrollViewer
+      bind:this={viewer}
       persistenceKey={`tracks:${playbackStore.activeSong?.id ?? 'none'}`}
       class="tracks-scroll-viewer"
       contentClass="tracks-scroll-host"
       bind:scrollContainer={scrollHostEl}
-      gap="8px"
-      padding="0 0 16px 0"
+      padding="0 0 8px"
       fadeHeight={36}
     >
-      {#each tracks as track, idx (track.id ?? track.index ?? idx)}
-        {@const trackId = (track.id ?? track.index ?? idx) as number}
-        {@const trackIndex = (track.index ?? (track.id ? track.id - 1 : idx)) as number}
-        {@const isExpanded = expandedTrackIds.has(trackId)}
+      <VirtualTrackList {viewer} {rows} {step} {panelHeight} expansion={expansion.current} children={trackCard} />
+
+      {#snippet trackCard(i: number, first: boolean)}
+        {@const row = rows[i]}
+        {@const track = row.track}
+        {@const trackIndex = track.index}
+        {@const isExpanded = expandedTrackIds.has(trackIndex)}
+        {@const open = expansion.current[i] ?? 0}
         {@const trackVol = playbackStore.getTrackVolume(trackIndex)}
         {@const isMuted = (track.muted ?? track.isMuted ?? false) || trackVol === 0}
-        {@const isTrackSounding = playbackStore.isPlaying && !isMuted && playbackStore.activeNotes.some(
-          n => n.trackId === trackId || n.trackId === trackIndex || n.trackId === (idx + 1)
-        )}
-        {@const trackNum = (idx + 1).toString().padStart(2, '0')}
-        {@const songDur = playbackStore.durationSeconds ?? (playbackStore.activeSong?.durationMs ? playbackStore.activeSong.durationMs / 1000 : 0)}
-        {@const timing = getTrackTiming(track, songDur)}
-        {@const pitchTiming = getTrackPitch(track)}
+        {@const isTrackSounding = playbackStore.isPlaying && !isMuted && playbackStore.activeNotes.some(n => n.trackId === trackIndex)}
+        {@const trackNum = row.number.toString().padStart(2, '0')}
 
-        <div class="track-item" class:muted={isMuted}>
+        <div class="track-item" class:muted={isMuted} use:measureTrack={() => first}>
           <!-- Main Card Header -->
           <div
             class="track-card"
@@ -287,8 +302,8 @@
             role="button"
             tabindex="0"
             aria-expanded={isExpanded}
-            onclick={(e) => handleCardClick(e, trackId)}
-            onkeydown={(e) => handleCardKeyDown(e, trackId)}
+            onclick={(e) => handleCardClick(e, trackIndex)}
+            onkeydown={(e) => handleCardKeyDown(e, trackIndex)}
           >
             <div class="track-card-row">
               <!-- Track Index (01, 02) -->
@@ -299,10 +314,10 @@
                 <button
                   class="fluent-switch"
                   class:checked={!isMuted}
-                  class:interacted={interactedTrackIds.has(trackId)}
+                  class:interacted={interactedTrackIds.has(trackIndex)}
                   onclick={(e) => {
                     e.stopPropagation();
-                    toggleTrackMute(track);
+                    toggleTrackMute(trackIndex, !isMuted);
                   }}
                   title={t('tracks.trackMuteTooltip')}
                   aria-label={t('tracks.trackMuteTooltip')}
@@ -313,7 +328,7 @@
                 </button>
 
                 <div class="name-instrument-stack">
-                  <span class="track-title">{track.name || t('tracks.trackNum', { num: idx + 1 })}</span>
+                  <span class="track-title">{track.name || t('tracks.trackNum', { num: row.number })}</span>
                   {#if track.instrument || track.instrumentName}
                     <span class="track-instrument">{track.instrument || track.instrumentName}</span>
                   {/if}
@@ -400,7 +415,7 @@
                 size="icon"
                 onclick={(e) => {
                   e.stopPropagation();
-                  toggleTrackExpand(trackId);
+                  toggleTrackExpand(trackIndex);
                 }}
                 title={t('tracks.toggleDetails')}
                 ariaLabel={t('tracks.toggleDetails')}
@@ -412,8 +427,22 @@
             </div>
           </div>
 
-          <!-- Expanded Details Panel (Accordion Slide-Down) -->
-          <div class="accordion-track" class:expanded={isExpanded}>
+          <!-- Keep one natural panel for measurement while all rows are collapsed. -->
+          {#if isExpanded || open > 0 || first}
+            {@render details()}
+          {/if}
+        </div>
+
+        {#snippet details()}
+          {@const songDur = playbackStore.durationSeconds ?? (playbackStore.activeSong?.durationMs ? playbackStore.activeSong.durationMs / 1000 : 0)}
+          {@const timing = getTrackTiming(track, songDur)}
+          {@const pitchTiming = getTrackPitch(track)}
+          <div
+            class="accordion-track"
+            class:expanded={isExpanded && open > 0}
+            inert={!isExpanded}
+            style:grid-template-rows={`${open}fr`}
+          >
             <div class="accordion-inner">
               <div class="expanded-panel">
                 <div class="range-row">
@@ -516,8 +545,8 @@
               </div>
             </div>
           </div>
-        </div>
-      {/each}
+        {/snippet}
+      {/snippet}
     </CustomScrollViewer>
   {:else}
     <ViewEmptyState icon="MusicNote2" title={t('tracks.noSongLoaded')} description={t('tracks.noSongLoadedSub')} />
@@ -801,12 +830,15 @@
   .name-instrument-stack {
     display: flex;
     flex-direction: column;
+    justify-content: center;
+    min-height: 34px;
     min-width: 0;
     overflow: hidden;
   }
 
   .track-title {
     font-size: 13.5px;
+    line-height: 18px;
     font-weight: 600;
     color: var(--text-primary);
     white-space: nowrap;
@@ -816,6 +848,7 @@
 
   .track-instrument {
     font-size: 11px;
+    line-height: 15px;
     color: var(--text-secondary);
     opacity: 0.7;
     margin-top: 1px;
@@ -933,15 +966,9 @@
   /* Accordion Slide-Down matching WPF ScaleY + Opacity Storyboards */
   .accordion-track {
     display: grid;
-    grid-template-rows: 0fr;
-    transition: grid-template-rows var(--transition-slow, 0.25s cubic-bezier(0.1, 0.9, 0.2, 1));
     position: relative;
     margin-top: -4px;
     z-index: 1;
-  }
-
-  .accordion-track.expanded {
-    grid-template-rows: 1fr;
   }
 
   .accordion-inner {
