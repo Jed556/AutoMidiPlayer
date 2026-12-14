@@ -4,13 +4,13 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildNativePackages } from '../scripts/build-native-packages.mjs';
 import { sha256 } from '../scripts/release-lib.mjs';
 import { checkReleaseBytes, containsPrivatePath, maskGtkExports, releaseEnvironment, verifyReleaseFiles } from '../scripts/release-paths.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const profile = ['D:', 'Users', 'Sample Developer', 'Music', 'test.mid'].join('\\');
+const profile = ['D:', 'Users', 'Sample Developer', 'Music', 'test file.mid'].join('\\');
 
 test('repository sources contain no personal paths', () => {
   const paths = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
@@ -45,7 +45,9 @@ test('release flags preserve caller options and remap workspace and toolchain pa
 });
 
 test('release scanning finds escaped, URL-encoded and wide paths at unaligned offsets and block boundaries', () => {
-  for (const path of [profile, profile.replaceAll('\\', '\\\\'), 'file:///' + profile.replaceAll('\\', '/').replace(' ', '%20'),
+  const fileUrl = pathToFileURL(profile, { windows: true }).href;
+  assert.ok(!fileUrl.includes(' '));
+  for (const path of [profile, profile.replaceAll('\\', '\\\\'), fileUrl,
     ['', 'home', 'someone', 'code'].join('/'), ['', 'Users', 'someone', 'Music'].join('/'), join(root, 'src')]) {
     assert.equal(containsPrivatePath(path), true);
   }
