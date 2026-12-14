@@ -30,6 +30,7 @@
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
   let highlightResetTimer: ReturnType<typeof setTimeout> | null = null;
   const installed = $derived(settingsStore.settings.midiSources);
+  const canReorder = $derived(installed.length >= 2);
   let drag = $state<{ from: number; to: number; start: number; offset: number; heights: number[]; pointer: number } | null>(null);
 
   function reorder(from: number, to: number) {
@@ -40,7 +41,7 @@
   }
 
   function startDrag(event: PointerEvent & { currentTarget: HTMLButtonElement }, index: number) {
-    if (event.button !== 0 || busy || drag) return;
+    if (event.button !== 0 || !canReorder || busy || drag) return;
     const list = event.currentTarget.closest('ul')!;
     event.currentTarget.setPointerCapture(event.pointerId);
     drag = { from: index, to: index, start: event.clientY, offset: 0, pointer: event.pointerId,
@@ -258,6 +259,18 @@
     );
   }
 
+  function handleReveal(node: Element): TransitionConfig {
+    if (isMotionReduced()) return { duration: 0 };
+    const width = node.getBoundingClientRect().width;
+    return {
+      duration: animationStore.durationMs,
+      easing: cubicOut,
+      css: (t, u) =>
+        `overflow: hidden; width: ${width * t}px; opacity: ${t}; transform: translateX(${-8 * u}px);` +
+        `mask-image: linear-gradient(90deg, #000 40%, transparent 65%); mask-size: 250% 100%; mask-position: ${100 * u}% 0;`,
+    };
+  }
+
   function sourceRowReveal(node: Element): TransitionConfig {
     if (isMotionReduced()) {
       return { duration: 0 };
@@ -370,22 +383,26 @@
       transition:sourceRowReveal
     >
       <div class="source-row">
-        <button type="button" class="drag-handle" disabled={busy || installed.length < 2}
-          aria-label={t('settings.reorderMidiSource', { name })} title={t('settings.reorderMidiSource', { name })}
-          onpointerdown={e => startDrag(e, index)} onpointermove={moveDrag} onpointerup={endDrag}
-          onlostpointercapture={() => drag = null}
-          onkeydown={e => {
-            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-              e.preventDefault();
-              reorder(index, index + (e.key === 'ArrowUp' ? -1 : 1));
-            }
-          }}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <circle cx="5" cy="9" r="1.4" /><circle cx="12" cy="9" r="1.4" /><circle cx="19" cy="9" r="1.4" />
-            <circle cx="5" cy="15" r="1.4" /><circle cx="12" cy="15" r="1.4" /><circle cx="19" cy="15" r="1.4" />
-          </svg>
-          <span>{String(position + 1).padStart(2, '0')}</span>
-        </button>
+        {#if canReorder}
+          <div class="handle-slot" transition:handleReveal>
+            <button type="button" class="drag-handle" disabled={busy}
+              aria-label={t('settings.reorderMidiSource', { name })}
+              onpointerdown={e => startDrag(e, index)} onpointermove={moveDrag} onpointerup={endDrag}
+              onlostpointercapture={() => drag = null}
+              onkeydown={e => {
+                if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  reorder(index, index + (e.key === 'ArrowUp' ? -1 : 1));
+                }
+              }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="5" cy="9" r="1.4" /><circle cx="12" cy="9" r="1.4" /><circle cx="19" cy="9" r="1.4" />
+                <circle cx="5" cy="15" r="1.4" /><circle cx="12" cy="15" r="1.4" /><circle cx="19" cy="15" r="1.4" />
+              </svg>
+              <span>{String(position + 1).padStart(2, '0')}</span>
+            </button>
+          </div>
+        {/if}
         <DiscoverySourceIcon
           sourceId={entry.id}
           icon={entry.custom?.manifest.icon ?? preset?.icon}
@@ -457,15 +474,19 @@
   .source-item { list-style: none; position: relative; transition: transform var(--transition-normal); }
   .source-item.dragging { z-index: 3; transition: none; }
   .dragging .source-row { background: var(--bg-tertiary); box-shadow: inset 0 0 0 1px var(--accent-color), var(--card-shadow); }
+  .handle-slot { flex: none; }
   .drag-handle {
+    width: max-content; margin-inline-end: 12px;
     display: flex; align-items: center; gap: 8px; color: var(--text-secondary); background: transparent;
-    border: 0; padding: 8px 0; touch-action: none; cursor: grab; font: inherit; border-radius: 4px;
+    border: 0; padding: 8px 0; touch-action: none; font: inherit; border-radius: 4px;
   }
+  .drag-handle:enabled { cursor: grab; }
+  .drag-handle > * { pointer-events: none; }
   .drag-handle span { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; opacity: .55; }
   .drag-handle:disabled { cursor: default; }
   .drag-handle:enabled:hover { color: var(--text-primary); }
   .drag-handle:focus-visible { outline: 2px solid var(--accent-color); }
-  .dragging .drag-handle { cursor: grabbing; }
+  .dragging .drag-handle:enabled { cursor: grabbing; }
   .source-item::before {
     content: '';
     display: block;
@@ -539,7 +560,6 @@
   .source-row {
     display: flex;
     align-items: center;
-    gap: 12px;
     padding: 10px;
     border-radius: var(--radius-md, 8px);
     transition: background var(--transition-normal);
@@ -553,7 +573,7 @@
     gap: 8px;
     flex-shrink: 0;
   }
-  .identity { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .identity { flex: 1; min-width: 0; margin-inline: 12px; overflow-wrap: anywhere; }
   .source-link-row {
     display: flex;
     align-items: center;

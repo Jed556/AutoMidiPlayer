@@ -1094,7 +1094,7 @@
                   />
                 </div>
 
-                <div class="sub-setting update-frequency-setting" class:disabled={!settingsStore.settings.autoCheckUpdates}>
+                <div class="update-frequency-setting" class:disabled={!settingsStore.settings.autoCheckUpdates}>
                   <span class="sub-label">{t('settings.updateFrequency')}</span>
                   <Dropdown
                     variant="ghost"
@@ -1755,6 +1755,10 @@
       grid-template-columns: 1fr 1fr;
       align-items: start;
     }
+
+    #section-updates .settings-grid-2col {
+      grid-template-columns: minmax(max-content, 1fr) 1fr;
+    }
   }
 
   /* Fallback for engines without container queries */
@@ -2218,14 +2222,17 @@
   .auto-check-row {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 12px 32px;
+    padding-block: 6px;
     flex-wrap: wrap;
     min-width: 0;
   }
 
   .update-frequency-setting {
-    margin-bottom: 0;
-    max-width: 360px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
     transition: opacity var(--transition-fast, 0.18s ease);
   }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { Tween, prefersReducedMotion } from 'svelte/motion';
   import { cubicOut } from 'svelte/easing';
   import { animationStore } from '../state/animationStore.svelte';
@@ -14,6 +15,7 @@
   import { DEFAULT_SHEET_DELIMITER, generatePianoSheetParts, createSheetPlaybackIndex } from '../utils/pianoSheet';
   import PianoSheetOutput from '../components/Sheet/PianoSheetOutput.svelte';
   import { SheetStrikeTracker } from '../utils/sheetGlow';
+  import { sheetToolbarLayout, sheetToolbarPositions } from '../utils/sheetToolbar';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
   import Button from '../components/Common/Button.svelte';
   import Dropdown from '../components/Common/Dropdown.svelte';
@@ -49,6 +51,38 @@
     label: layout.name,
   })));
   const layoutPlaceholder = $derived(gameStore.isLayoutMissing ? 'Missing Layout' : 'No Layouts');
+
+  let layoutWidth = $state(0);
+  let toolbarWidth = $state(0);
+  let formatWidth = $state(0);
+  let splitWidth = $state(0);
+  let legendWidth = $state(0);
+  let resetWidth = $state(0);
+  const toolbar = $derived(sheetToolbarLayout(toolbarWidth, formatWidth, splitWidth, Math.max(legendWidth, resetWidth)));
+  const wrap = new Tween(0, { easing: cubicOut });
+  const positions = $derived(sheetToolbarPositions(toolbarWidth, formatWidth, toolbar.fullWidth, wrap.current));
+  let ready = $state(false);
+
+  $effect.pre(() => {
+    const target = Number(toolbar.wrapped);
+    // Apply the first measured layout before enabling either the sweep or the wrap.
+    if (!ready) {
+      if (!toolbarWidth || !formatWidth || !layoutWidth || !splitWidth || !legendWidth || !resetWidth) return;
+      void wrap.set(target, { duration: 0 });
+      const frame = requestAnimationFrame(() => ready = true);
+      return () => cancelAnimationFrame(frame);
+    }
+    const duration = motionDuration;
+    untrack(() => {
+      if (wrap.target !== target || !duration) void wrap.set(target, { duration });
+    });
+  });
+
+  function mirrorControls(node: HTMLElement) {
+    const controls = node.previousElementSibling;
+    if (controls) node.replaceChildren(...Array.from(controls.children, child => child.cloneNode(true)));
+  }
+
   const pitchToKey = $derived(new Map(instrumentKeyPairs(gameStore.activeInstrument, gameStore.activeLayout)));
 
   const displayPitch = $derived(createDisplayPitch({
@@ -123,8 +157,9 @@
 </script>
 
 <div class="piano-sheet-view">
-  <div class="top-controls-wrap">
-    <div class="format-controls">
+  <div class="top-controls-wrap" class:ready bind:clientWidth={toolbarWidth}
+    style:--wrap={wrap.current} style:--expansion={cubicOut(wrap.current)}>
+    <div class="format-controls divided" bind:offsetWidth={formatWidth}>
       <label class="control-field">
         <span class="control-label">{t('sheet.delimiter')}</span>
         <input
@@ -134,8 +169,14 @@
           maxlength="4"
         />
       </label>
-      <div class="control-field layout-field" role="group" aria-label={t('sheet.layout')}>
-        <span class="control-label">{t('sheet.layout')}</span>
+      <div class="control-field layout-field" role="group" aria-label={t('sheet.layout')}
+        style:width={layoutWidth ? layoutWidth + 'px' : 'auto'}>
+        <span class="control-label">
+          {t('sheet.layout')}
+          <span class="layout-measure" aria-hidden="true" bind:clientWidth={layoutWidth}>
+            {gameStore.activeLayout?.name ?? layoutPlaceholder}
+          </span>
+        </span>
         <Dropdown
           value={gameStore.activeLayout?.id ?? ''}
           options={layoutOptions}
@@ -149,42 +190,50 @@
       </div>
     </div>
 
-    <div class="vertical-divider" aria-hidden="true"></div>
-
-    <div class="step-controls-row">
-      <div class="split-size-group" role="group" aria-label={t('sheet.splitSize')} title={t('sheet.splitSizeTooltip')}>
-        <span class="split-size-label" aria-hidden="true">{t('sheet.splitSize')}</span>
-        <div class="split-size-inputs">
-          <div class="control-field number-field">
-            <span class="control-label">{t('sheet.bars')}</span>
-            <NumberBox min={1} max={32} bind:value={bars} label={t('sheet.bars')} />
-          </div>
-          <div class="control-field number-field">
-            <span class="control-label">{t('sheet.beats')}</span>
-            <NumberBox min={1} max={16} bind:value={beats} label={t('sheet.beats')} />
-          </div>
-          <div class="control-field number-field" title={t('sheet.shortenTooltip')}>
-            <span class="control-label">{t('sheet.shortenEvery')}</span>
-            <NumberBox min={1} max={16} bind:value={shorten} label={t('sheet.shortenEvery')} />
+    <div class="step-window" class:compact={toolbar.compact}>
+      <div class="step-controls-row" class:lower={positions.onLowerRow}
+        style:transform={`translateX(${positions.onLowerRow ? positions.lower : positions.upper}px)`}>
+        <div class="split-size-group divided" bind:offsetWidth={splitWidth}
+          role="group" aria-label={t('sheet.splitSize')} title={t('sheet.splitSizeTooltip')}>
+          <span class="split-size-label" aria-hidden="true">{t('sheet.splitSize')}</span>
+          <div class="split-size-inputs">
+            <div class="control-field number-field">
+              <span class="control-label">{t('sheet.bars')}</span>
+              <NumberBox min={1} max={32} bind:value={bars} label={t('sheet.bars')} />
+            </div>
+            <div class="control-field number-field">
+              <span class="control-label">{t('sheet.beats')}</span>
+              <NumberBox min={1} max={16} bind:value={beats} label={t('sheet.beats')} />
+            </div>
+            <div class="control-field number-field" title={t('sheet.shortenTooltip')}>
+              <span class="control-label">{t('sheet.shortenEvery')}</span>
+              <NumberBox min={1} max={16} bind:value={shorten} label={t('sheet.shortenEvery')} />
+            </div>
           </div>
         </div>
+
+        <div class="actions-stack">
+          <Button variant="ghost" size="sm" onclick={showLegend} class="sheet-action-btn"
+            ariaLabel={t('sheet.legend')} title={t('sheet.legend')}>
+            <FluentIcon name="Info" size={15} />
+            <span class="action-label" style:--label-width={legendWidth + 'px'}>
+              <span bind:offsetWidth={legendWidth}>{t('sheet.legend')}</span>
+            </span>
+          </Button>
+
+          <Button variant="ghost" size="sm" colorMode="danger" onclick={resetDefaults} class="sheet-action-btn"
+            ariaLabel={t('sheet.resetDefaults')} title={t('sheet.resetDefaults')}>
+            <FluentIcon name="ArrowClockwise" loading={isResetting} size={15} />
+            <span class="action-label" style:--label-width={resetWidth + 'px'}>
+              <span bind:offsetWidth={resetWidth}>{t('sheet.resetDefaults')}</span>
+            </span>
+          </Button>
+        </div>
       </div>
-
-      <div class="vertical-divider" aria-hidden="true"></div>
-
-      <div class="actions-stack">
-        <Button variant="ghost" size="sm" onclick={showLegend} class="sheet-action-btn"
-          ariaLabel={t('sheet.legend')} title={t('sheet.legend')}>
-          <FluentIcon name="Info" size={15} />
-          <span class="action-label">{t('sheet.legend')}</span>
-        </Button>
-
-        <Button variant="ghost" size="sm" colorMode="danger" onclick={resetDefaults} class="sheet-action-btn"
-          ariaLabel={t('sheet.resetDefaults')} title={t('sheet.resetDefaults')}>
-          <FluentIcon name="ArrowClockwise" loading={isResetting} size={15} />
-          <span class="action-label">{t('sheet.resetDefaults')}</span>
-        </Button>
-      </div>
+      {#if wrap.current > 0 && wrap.current < 1}
+        <div class="step-controls-row" inert aria-hidden="true" use:mirrorControls class:lower={!positions.onLowerRow}
+          style:transform={`translateX(${positions.onLowerRow ? positions.upper : positions.lower}px)`}></div>
+      {/if}
     </div>
   </div>
 
@@ -250,20 +299,33 @@
   }
 
   .top-controls-wrap {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    column-gap: 18px;
-    row-gap: 14px;
+    --row-height: 56px;
+    --row-pitch: calc(var(--row-height) + 14px);
+    --divider-space: 41px;
+    --delimiter-width: 50px;
+    --format-gap: 12px;
+    --ease: cubic-bezier(0.4, 0, 0.2, 1);
+    position: relative;
+    container-type: inline-size;
     flex-shrink: 0;
+    padding-bottom: calc(var(--expansion) * var(--row-pitch));
   }
 
   .format-controls {
     display: flex;
     align-items: center;
-    gap: 12px;
-    min-width: 0;
-    max-width: 100%;
+    gap: var(--format-gap);
+    width: max-content;
+    max-width: calc(100% + var(--divider-space));
+    min-height: var(--row-height);
+  }
+
+  .format-controls::after {
+    opacity: calc(1 - var(--wrap));
+  }
+
+  .format-controls > label {
+    flex: none;
   }
 
   .control-field {
@@ -274,8 +336,22 @@
   }
 
   .layout-field {
-    width: 248px;
-    min-width: 0;
+    --layout-limit: calc(100cqi - var(--delimiter-width) - var(--format-gap));
+    --trigger-space: calc(20px + 8px + 11px); /* Padding, gap and chevron. */
+    transition: width var(--anim-duration) var(--ease);
+  }
+
+  .layout-measure {
+    display: block;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    width: max-content;
+    white-space: nowrap;
+    font-size: 12.5px;
+    font-weight: normal;
+    padding-right: calc(var(--trigger-space) + 3px);
+    min-width: 70px;
   }
 
   .control-label {
@@ -290,16 +366,24 @@
     color: var(--text-primary);
   }
 
-  .vertical-divider {
+  .divided {
+    position: relative;
+    padding-right: var(--divider-space);
+  }
+
+  .divided::after {
+    content: '';
+    position: absolute;
+    right: 20px;
     width: 1px;
     height: 28px;
     background: var(--divider-color, rgba(255, 255, 255, 0.08));
-    margin: 0 2px;
-    flex-shrink: 0;
   }
 
   .layout-field :global(.sheet-layout-dropdown .dropdown-trigger) {
-    height: 34px;
+    height: auto;
+    min-height: 34px;
+    padding-block: 7px;
     border-radius: 6px;
     border: none;
     outline: none;
@@ -312,8 +396,29 @@
     background: var(--control-fill-hover);
   }
 
+  /* Wrap long custom names at the available row width, independently of
+     the trigger's animated width. Leave room for its padding and chevron. */
+  .layout-field :global(.dropdown-menu) {
+    max-width: var(--layout-limit);
+  }
+
+  .layout-field :global(.trigger-label .track) {
+    max-width: calc(var(--layout-limit) - var(--trigger-space));
+  }
+
+  .layout-field :global(.item-label .track) { width: auto; }
+  .layout-field :global(.dropdown-item) { flex-shrink: 0; }
+  .layout-field :global(.item-main) { flex: auto; }
+
+  .layout-field :global(.content) {
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .delimiter-input {
-    width: 50px;
+    width: var(--delimiter-width);
     height: 34px;
     padding: 0 8px;
     border-radius: 6px;
@@ -369,13 +474,28 @@
     color: var(--text-primary);
   }
 
+  .step-window {
+    position: absolute;
+    inset: -4px -18px;
+    overflow: clip;
+    pointer-events: none;
+    mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  }
+
   .step-controls-row {
+    position: absolute;
+    top: 4px;
+    left: 18px;
+    width: max-content;
     display: flex;
-    flex: 1 1 auto;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 14px 18px;
-    min-width: 0;
+    pointer-events: auto;
+  }
+
+  .step-controls-row.lower {
+    top: auto;
+    bottom: 4px;
+    opacity: clamp(0, (var(--wrap) - 0.35) * 3, 1);
   }
 
   .split-size-group {
@@ -400,9 +520,6 @@
   }
 
   .actions-stack {
-    container: sheet-actions / inline-size;
-    flex: 1 1 26px;
-    min-width: 26px;
     display: flex;
     align-items: flex-start;
     flex-direction: column;
@@ -411,21 +528,44 @@
 
   .actions-stack :global(.sheet-action-btn) {
     justify-content: flex-start;
+    gap: 0;
     padding: 0 8px;
     height: 26px;
     font-size: 12px;
   }
 
-  @container sheet-actions (max-width: 108px) {
-    .actions-stack :global(.sheet-action-btn) {
-      width: 26px;
-      padding: 0;
-      justify-content: center;
-    }
+  .action-label {
+    width: var(--label-width);
+    overflow: hidden;
+    line-height: 1.4;
+    --mask-left-btn: #000;
+    mask-image: linear-gradient(to left, var(--mask-left-btn), #000 1ch);
+    transition: width var(--anim-duration) var(--ease),
+                --mask-left-btn var(--anim-duration) var(--ease),
+                opacity calc(var(--anim-duration) * 0.85) var(--ease);
+  }
 
-    .action-label {
-      display: none;
-    }
+  .action-label > span {
+    display: block;
+    width: max-content;
+    padding: 0 1px 0 6px;
+  }
+
+  .compact .action-label {
+    width: 0;
+    opacity: 0;
+    --mask-left-btn: transparent;
+    transition-duration: var(--anim-duration), var(--anim-duration), calc(var(--anim-duration) * 0.45);
+    transition-delay: 0s, 0s, calc(var(--anim-duration) * 0.55);
+  }
+
+  .top-controls-wrap:not(.ready) .layout-field,
+  .top-controls-wrap:not(.ready) .action-label {
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .layout-field, .action-label { transition: none; }
   }
 
   .sheet-editor-box {
