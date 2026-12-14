@@ -518,7 +518,9 @@ fn playback_tracker_deduplicates_pause_resume_and_tracks_mode_and_song_changes()
 
     // Loading a song while stopped defers emission until play.
     tracker.on_stopped();
-    assert!(tracker.on_song_loaded("song-3".to_string(), r"C:\Users\private.mid", "/home/user").is_none());
+    assert!(tracker
+        .on_song_loaded("song-3".to_string(), r"C:\Users\Jane Smith\private.mid", "/home/alice")
+        .is_none());
     let deferred_ev = tracker.on_playing().expect("deferred play should emit");
     assert!(deferred_ev.song_name.is_none() && deferred_ev.song_artist.is_none());
     assert_eq!(deferred_ev.song_key.as_deref(), Some("song-3"));
