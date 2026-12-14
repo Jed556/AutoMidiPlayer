@@ -38,9 +38,9 @@ async function files(root) {
   return result;
 }
 
-async function verifyPackageContents(root) {
+async function verifyPackageContents(root, format) {
   const contents = await files(root);
-  await verifyReleaseFiles(contents);
+  await verifyReleaseFiles(contents, { root, format });
   for (const name of documents) {
     const expected = await readFile(`src-tauri/resources/docs/${name}`);
     const candidates = contents.filter(path => basename(path) === name && path.replaceAll('\\', '/').includes('/resources/docs/'));
@@ -63,11 +63,11 @@ async function inspectPackage(path, suffix) {
     execFileSync('tar', ['-xf', path, '-C', inspection]);
   } else if (suffix === '.dmg') {
     execFileSync('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', inspection, path]);
-    try { await verifyPackageContents(inspection); }
+    try { await verifyPackageContents(inspection, suffix); }
     finally { await detachDmg(inspection); }
     return;
   }
-  await verifyPackageContents(inspection);
+  await verifyPackageContents(inspection, suffix);
 }
 
 async function main() {
@@ -105,7 +105,7 @@ async function main() {
       await mkdir(portable, { recursive: true });
       await cp(join(root, 'Auto MIDI Player Portable.exe'), join(portable, 'Auto MIDI Player.exe'));
       await cp('src-tauri/resources', join(portable, 'resources'), { recursive: true });
-      await verifyPackageContents(portable);
+      await verifyPackageContents(portable, '.zip');
       const portableAssetName = `AutoMidiPlayer_v${version}_windows-x64-portable.zip`;
       const archive = join(destination, portableAssetName);
       await rm(archive, { force: true });

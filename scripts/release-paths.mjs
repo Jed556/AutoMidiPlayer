@@ -1,6 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, parse, resolve } from 'node:path';
+import { basename, join, parse, relative, resolve, sep } from 'node:path';
+import { sha256 } from './release-lib.mjs';
 
 function buildRoots(cwd, env) {
   const home = homedir();
@@ -51,13 +52,42 @@ export function checkReleaseBytes(bytes) {
   return true;
 }
 
-export async function verifyReleaseFiles(files) {
+// Ubuntu GTK 3 embeds SVGs with Inkscape export filenames from the original
+// artwork. Hash the complete attributes so we never store the artists' paths.
+const gtkExportAttributes = new Set([
+  '97ae80094e1903329ae2d3cd7dfe329e478dbe64d851e7b63326c11b762d8a2c', // gnome-stencils.png
+  '1487ec679e10c1e07c9fd11628177e569e84d5fb2f373d74dc56fa7d90b957ee', // check@2-symbolic.symbolic.png
+]);
+
+// Tauri CLI 2.13.0 pins this precompiled x86_64 gst-plugin-tauri v0.0.2
+// binary, including the upstream runner's Cargo paths.
+const tauriGstSha256 = '7e94585bd146e20022df4fee574f10967840bae9ded3b5099a13b182cdb0d2f8';
+
+export function maskGtkExports(bytes, knownHashes) {
+  // Latin-1 keeps byte offsets intact. Only edit the in-memory scan buffer.
+  const attributes = bytes.toString('latin1').matchAll(/inkscape:export-filename="[^"\0]{1,256}"/g);
+  for (const match of attributes) {
+    const end = match.index + match[0].length;
+    if (knownHashes.has(sha256(bytes.subarray(match.index, end)))) bytes.fill(0, match.index, end);
+  }
+}
+
+export async function verifyReleaseFiles(files, { root, format } = {}) {
   for (const file of files) {
     const bytes = await readFile(file).catch(error => {
       throw new Error('Release verification could not read a required file (' + error.code + ').');
     });
+    const entry = root && relative(root, file).split(sep).join('/');
+    if (format === '.deb' && entry === 'usr/lib/Auto MIDI Player/gstreamer-1.0/libgsttauriasset.so'
+      && sha256(bytes) === tauriGstSha256) continue;
+    if (format === '.AppImage' && entry === 'squashfs-root/usr/lib/libgtk-3.so.0'
+      && bytes.subarray(0, 4).toString('latin1') === '\x7fELF') {
+      maskGtkExports(bytes, gtkExportAttributes);
+    }
     if (!checkReleaseBytes(bytes)) {
-      throw new Error('Release verification failed: a file contains a personal or build directory.');
+      const label = format ? format.slice(1) + ' package' : 'native build';
+      const name = basename(file.replaceAll('\\', '/')).replace(/[^a-zA-Z0-9_. +@-]/g, '_');
+      throw new Error(`Release verification failed because "${name}" in the ${label} contains a personal or build directory.`);
     }
   }
 }
