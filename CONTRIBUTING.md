@@ -78,7 +78,9 @@ feat: add a new instrument        -> 8.1.0
 fix: correct its note mapping     -> 8.1.1
 ```
 
-The workflow writes each commit's version into `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `Cargo.lock`, and `src-tauri/Cargo.lock` when present. It amends those commits instead of adding a separate `chore(version)` commit. Commit messages, authors, and both author and committer dates, including timezone offsets, are preserved. Rewritten commits have new SHAs and lose existing commit signatures. Push and Actions-run times are separate from the dates stored in commits.
+The workflow writes each commit's version into `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and the workspace `Cargo.lock`. Keep only the root `Cargo.lock` under version control. The workflow also updates `src-tauri/Cargo.lock` in older commits that still contain it.
+
+The workflow amends each eligible commit instead of adding a separate `chore(version)` commit. Commit messages, authors, and both author and committer dates, including timezone offsets, are preserved. Rewritten commits have new SHAs and lose existing commit signatures. Push and Actions-run times are separate from the dates stored in commits.
 
 Commits marked `[skip ci]` or `[ci skip]`, and version/release automation commits, are ignored for version increments. Avoid skip markers on changes that need a bump. Version assignment does not publish a release; release packaging and tags are handled separately.
 
