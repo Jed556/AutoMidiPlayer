@@ -135,7 +135,7 @@ export const zhCN: TranslationSchema = {
     telemetryTitle: '帮助改进 Auto MIDI Player',
     telemetryDescription: '选择是否分享诊断报告，帮助发现问题并改进应用。',
     telemetryChoice: '分享诊断报告',
-    telemetryHelp: '可选的错误和使用情况遥测。您的选择仅在设置完成后生效。',
+    telemetryHelp: '开启后，设置完成时将开始分享错误和使用情况报告，包括曲名、艺术家、游戏和乐器。若关闭分享，应用仍会向 Sentry 发送您的选择和单独生成的随机安装 ID，并每 30 天更新一次，用于统计安装数量。',
     folderTitle: '添加您的 MIDI 乐库',
     folderDescription: '选择存放 MIDI 文件的文件夹，也可以稍后在设置中添加。',
     browse: '选择文件夹',
@@ -1104,7 +1104,7 @@ export const zhCN: TranslationSchema = {
 
     // Crash Reporting & Analytics Section
     crashReporting: '崩溃报告与分析',
-    crashReportingSubtext: '发生崩溃时自动发送运行环境信息与日志帮助排查修复。绝不会收集任何个人隐私数据。',
+    crashReportingSubtext: '分享崩溃日志、系统信息和使用情况报告，包括曲名、艺术家、游戏和乐器。关闭分享时，应用仍会向 Sentry 发送您的选择和单独生成的随机安装 ID，此后在使用期间每 30 天更新一次。',
     crashReportingOptIn: '崩溃诊断反馈状态',
     optedIn: '已允许发送 (Opted-in)',
     optedOut: '已禁用 (Opted-out)',

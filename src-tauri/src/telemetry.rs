@@ -22,6 +22,9 @@ pub struct PersistentTelemetryConfig {
     pub has_shown_first_launch: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anonymous_id: Option<String>,
+    // Keep opt-out counts independent of opted-in diagnostics and playback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opt_out_id: Option<sentry::types::Uuid>,
 }
 
 impl Default for PersistentTelemetryConfig {
@@ -30,6 +33,7 @@ impl Default for PersistentTelemetryConfig {
             last_opted_out_date: None,
             has_shown_first_launch: true,
             anonymous_id: None,
+            opt_out_id: None,
         }
     }
 }
@@ -133,10 +137,19 @@ impl TelemetryClient {
         let mut attrs: Vec<(&str, LogAttribute)> = vec![
             ("game", event.game.clone().into()),
             ("instrument", event.instrument.clone().into()),
+            ("instrument.id", event.instrument.clone().into()),
+            ("instrument.name", crate::config_manager::telemetry_instrument_name(
+                &event.game, &event.instrument,
+            ).into()),
             ("mode", event.mode.into()),
             ("opted", "in".into()),
             ("distribution", logging::get_distribution_type().into()),
         ];
+        for (key, value) in [("song.name", &event.song_name), ("song.artist", &event.song_artist)] {
+            if let Some(value) = value {
+                attrs.push((key, value.clone().into()));
+            }
+        }
         if let Some(user_id) = &self.anonymous_user_id {
             if let Some(song_key) = event.song_key.as_deref().filter(|s| !s.is_empty()) {
                 attrs.push(("song.id", salted_song_id(user_id, song_key).into()));
@@ -179,12 +192,25 @@ fn opted_in_before_send_log() -> BeforeCallback<Log> {
     })
 }
 
+// Reject path-like and multiline library labels before logging.
+fn playback_label(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty() || value.contains('\\') || value.starts_with('/')
+        || value.contains(":/") || value.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(value.chars().take(200).collect())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlaybackMetricEvent {
     pub game: String,
     pub instrument: String,
     pub mode: &'static str,
     pub song_key: Option<String>,
+    pub song_name: Option<String>,
+    pub song_artist: Option<String>,
 }
 
 #[derive(Default)]
@@ -193,6 +219,8 @@ pub struct PlaybackTelemetryTracker {
     active_instrument: Option<String>,
     listen_mode: bool,
     current_song_key: Option<String>,
+    song_name: Option<String>,
+    song_artist: Option<String>,
     is_playing: bool,
     recorded_in_run: std::collections::HashSet<(String, String, &'static str)>,
 }
@@ -228,7 +256,14 @@ impl PlaybackTelemetryTracker {
         }
     }
 
-    pub fn on_song_loaded(&mut self, song_key: String) -> Option<PlaybackMetricEvent> {
+    pub fn on_song_loaded(
+        &mut self,
+        song_key: String,
+        title: &str,
+        artist: &str,
+    ) -> Option<PlaybackMetricEvent> {
+        self.song_name = playback_label(title);
+        self.song_artist = playback_label(artist);
         self.current_song_key = Some(song_key);
         self.recorded_in_run.clear();
         if self.is_playing {
@@ -276,6 +311,8 @@ impl PlaybackTelemetryTracker {
                 instrument,
                 mode,
                 song_key: self.current_song_key.clone(),
+                song_name: self.song_name.clone(),
+                song_artist: self.song_artist.clone(),
             })
         } else {
             None
@@ -342,15 +379,25 @@ pub fn is_opt_out_refresh_due(last_date: Option<DateTime<Utc>>) -> bool {
 }
 
 fn report_opt_out_if_due() -> bool {
-    let mut config = load_telemetry_config();
-    if is_opt_out_refresh_due(config.last_opted_out_date) {
-        report_opt_out();
-        config.last_opted_out_date = Some(Utc::now());
-        save_telemetry_config(&config);
-        true
-    } else {
-        false
+    report_opt_out_with(false, load_telemetry_config, save_telemetry_config, report_opt_out)
+}
+
+fn report_opt_out_with(
+    force: bool,
+    load_config: impl FnOnce() -> PersistentTelemetryConfig,
+    save_config: impl FnOnce(&PersistentTelemetryConfig),
+    send_opt_out: impl FnOnce(sentry::types::Uuid),
+) -> bool {
+    let mut config = load_config();
+    if !force && !is_opt_out_refresh_due(config.last_opted_out_date) {
+        return false;
     }
+
+    let id = *config.opt_out_id.get_or_insert_with(sentry::types::random_uuid);
+    send_opt_out(id);
+    config.last_opted_out_date = Some(Utc::now());
+    save_config(&config);
+    true
 }
 
 fn ensure_monthly_monitor_started() {
@@ -391,7 +438,7 @@ fn ensure_monthly_monitor_started() {
 /// Initializes the telemetry service with the user's opt-in preference.
 /// If opted in: starts Sentry and records the `app.started` structured log.
 /// If opted out: checks persisted 30-day refresh timer. If >= 30 days have elapsed
-/// since last report, sends an anonymized `telemetry.opted_out` structured log ping to refresh active counts.
+/// since the last report, sends a pseudonymous `telemetry.opted_out` log to refresh active counts.
 pub fn init(telemetry_opt_in: bool) {
     if telemetry_opt_in {
         start_sentry();
@@ -421,25 +468,17 @@ fn disable_telemetry_with(
     state: &Mutex<TelemetryState>,
     load_config: impl FnOnce() -> PersistentTelemetryConfig,
     save_config: impl FnOnce(&PersistentTelemetryConfig),
-    send_opt_out: impl FnOnce(),
+    send_opt_out: impl FnOnce(sentry::types::Uuid),
 ) -> bool {
     let client = state.lock().unwrap_or_else(|e| e.into_inner()).client.take();
     let was_enabled = client.is_some();
     drop(client);
 
-    let mut config = load_config();
-    if !was_enabled && !is_opt_out_refresh_due(config.last_opted_out_date) {
-        return false;
-    }
-
-    send_opt_out();
-    config.last_opted_out_date = Some(Utc::now());
-    save_config(&config);
-    true
+    report_opt_out_with(was_enabled, load_config, save_config, send_opt_out)
 }
 
 /// Enables or disables Sentry telemetry tracking dynamically.
-/// When disabling, reports the anonymized opt-out event and records the timestamp.
+/// When disabling, reports the pseudonymous opt-out event and records the timestamp.
 pub fn set_telemetry_enabled(enabled: bool) {
     if enabled {
         let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -526,7 +565,6 @@ fn build_opt_out_options() -> ClientOptions {
     options.before_send_log = Some(Arc::new(|mut log: Log| {
         log.attributes.remove("server.address");
         log.attributes.remove("sentry.release");
-        log.attributes.remove("user.id");
         log.attributes.remove("user.name");
         log.attributes.remove("user.email");
         log.attributes.remove("os.name");
@@ -542,9 +580,9 @@ fn build_opt_out_options() -> ClientOptions {
     options
 }
 
-fn send_opt_out_with_options(options: ClientOptions) {
+fn send_opt_out_with_options(options: ClientOptions, id: sentry::types::Uuid) {
     // Keep the temporary opt-out client isolated from the opted-in client/hubs.
-    let client = TelemetryClient::new(options, None);
+    let client = TelemetryClient::new(options, Some(id.to_string()));
     client.capture_log(build_info_log(
         "Telemetry opted out",
         "telemetry.opted_out",
@@ -553,9 +591,9 @@ fn send_opt_out_with_options(options: ClientOptions) {
     client.guard.flush(Some(Duration::from_secs(2)));
 }
 
-/// Sends an anonymized structured log reporting opt-out
-fn report_opt_out() {
-    send_opt_out_with_options(build_opt_out_options());
+/// Sends a pseudonymous structured log reporting opt-out.
+fn report_opt_out(id: sentry::types::Uuid) {
+    send_opt_out_with_options(build_opt_out_options(), id);
 }
 
 /// Reports application startup as a Sentry structured log

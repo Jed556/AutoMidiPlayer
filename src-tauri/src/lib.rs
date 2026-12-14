@@ -459,7 +459,7 @@ fn read_midi_payload(
             .playback_telemetry
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .on_song_loaded(db_id.clone());
+            .on_song_loaded(db_id.clone(), &title, &artist);
         if let Some(ev) = metric_event {
             telemetry::track_playback_started(&ev);
         }

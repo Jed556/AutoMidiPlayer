@@ -187,6 +187,7 @@ fn test_persistent_telemetry_config_serde() {
         last_opted_out_date: Some(Utc::now()),
         has_shown_first_launch: true,
         anonymous_id: Some("anon-id-123".to_string()),
+        opt_out_id: Some(sentry::types::random_uuid()),
     };
 
     let json = serde_json::to_string(&cfg).unwrap();
@@ -213,12 +214,13 @@ fn test_persistent_telemetry_config_serde() {
 }
 
 #[test]
-fn opt_out_log_preserves_environment_and_strips_identifying_metadata() {
+fn opt_out_log_includes_opt_out_id_and_strips_device_and_contact_details() {
     let transport = RecordingTransport::new();
     let mut options = build_opt_out_options();
     options.transport = Some(Arc::new(transport.clone()));
 
-    send_opt_out_with_options(options);
+    let id = sentry::types::random_uuid();
+    send_opt_out_with_options(options, id);
 
     assert!(transport.events.lock().unwrap().is_empty());
     assert!(transport.sessions.lock().unwrap().is_empty());
@@ -257,7 +259,10 @@ fn opt_out_log_preserves_environment_and_strips_identifying_metadata() {
     );
     assert!(!logs[0].attributes.contains_key("sentry.release"));
     assert!(!logs[0].attributes.contains_key("server.address"));
-    assert!(!logs[0].attributes.contains_key("user.id"));
+    assert_eq!(
+        logs[0].attributes.get("user.id").and_then(|attr| attr.0.as_str()),
+        Some(id.to_string().as_str())
+    );
     assert!(!logs[0].attributes.contains_key("user.name"));
     assert!(!logs[0].attributes.contains_key("user.email"));
     assert!(!logs[0].attributes.contains_key("os.name"));
@@ -340,12 +345,16 @@ fn playback_started_sends_structured_log_with_game_instrument_mode_and_ids() {
         instrument: "windsong-lyre".to_string(),
         mode: "game",
         song_key: Some("song-abc".to_string()),
+        song_name: Some("River".into()),
+        song_artist: Some("A & B".into()),
     };
     let listen_event = PlaybackMetricEvent {
         game: "Sky".to_string(),
         instrument: "piano".to_string(),
         mode: "listen",
         song_key: Some("song-xyz".to_string()),
+        song_name: Some("River".into()),
+        song_artist: Some("A & B".into()),
     };
 
     client.track_playback_started(&game_event);
@@ -410,6 +419,15 @@ fn playback_started_sends_structured_log_with_game_instrument_mode_and_ids() {
         Some("game")
     );
 
+    for (key, expected) in [
+        ("song.name", "River"),
+        ("song.artist", "A & B"),
+        ("instrument.id", "windsong-lyre"),
+        ("instrument.name", "Windsong Lyre"),
+    ] {
+        assert_eq!(logs[0].attributes.get(key).and_then(|a| a.0.as_str()), Some(expected));
+    }
+
     let song_id_0 = logs[0]
         .attributes
         .get("song.id")
@@ -456,7 +474,7 @@ fn playback_tracker_deduplicates_pause_resume_and_tracks_mode_and_song_changes()
             Some("windsong-lyre".to_string())
         )
         .is_none());
-    assert!(tracker.on_song_loaded("song-1".to_string()).is_none());
+    assert!(tracker.on_song_loaded("song-1".to_string(), " River ", "A & B").is_none());
 
     let play_ev = tracker.on_playing().expect("initial play should emit");
     assert_eq!(
@@ -466,6 +484,8 @@ fn playback_tracker_deduplicates_pause_resume_and_tracks_mode_and_song_changes()
             instrument: "windsong-lyre".to_string(),
             mode: "game",
             song_key: Some("song-1".to_string()),
+            song_name: Some("River".into()),
+            song_artist: Some("A & B".into()),
         }
     );
 
@@ -490,14 +510,17 @@ fn playback_tracker_deduplicates_pause_resume_and_tracks_mode_and_song_changes()
 
     // Loading a new song while already playing emits immediately for the new song.
     let skip_ev = tracker
-        .on_song_loaded("song-2".to_string())
+        .on_song_loaded("song-2".to_string(), "Next", "")
         .expect("song change while playing should emit");
+    assert_eq!(skip_ev.song_name.as_deref(), Some("Next"));
+    assert!(skip_ev.song_artist.is_none());
     assert_eq!(skip_ev.song_key.as_deref(), Some("song-2"));
 
     // Loading a song while stopped defers emission until play.
     tracker.on_stopped();
-    assert!(tracker.on_song_loaded("song-3".to_string()).is_none());
+    assert!(tracker.on_song_loaded("song-3".to_string(), r"C:\Users\private.mid", "/home/user").is_none());
     let deferred_ev = tracker.on_playing().expect("deferred play should emit");
+    assert!(deferred_ev.song_name.is_none() && deferred_ev.song_artist.is_none());
     assert_eq!(deferred_ev.song_key.as_deref(), Some("song-3"));
 }
 
@@ -598,7 +621,7 @@ fn disable_telemetry_reports_first_opt_out_and_skips_duplicate_within_30_days() 
         &state,
         || stored.lock().unwrap().clone(),
         |cfg| *stored.lock().unwrap() = cfg.clone(),
-        || opt_out_count += 1,
+        |_| opt_out_count += 1,
     );
     assert!(reported);
     assert_eq!(opt_out_count, 1);
@@ -609,7 +632,7 @@ fn disable_telemetry_reports_first_opt_out_and_skips_duplicate_within_30_days() 
         &state,
         || stored.lock().unwrap().clone(),
         |cfg| *stored.lock().unwrap() = cfg.clone(),
-        || opt_out_count += 1,
+        |_| opt_out_count += 1,
     );
     assert!(!reported_again);
     assert_eq!(opt_out_count, 1);
@@ -621,9 +644,32 @@ fn disable_telemetry_reports_first_opt_out_and_skips_duplicate_within_30_days() 
         &state,
         || stored.lock().unwrap().clone(),
         |cfg| *stored.lock().unwrap() = cfg.clone(),
-        || opt_out_count += 1,
+        |_| opt_out_count += 1,
     );
     assert!(reported_toggle);
     assert_eq!(opt_out_count, 2);
     assert!(state.lock().unwrap().client.is_none());
+}
+
+#[test]
+fn monthly_opt_out_reuses_a_separate_installation_id() {
+    let opted_in = sentry::types::random_uuid();
+    let mut config = PersistentTelemetryConfig {
+        anonymous_id: Some(opted_in.to_string()),
+        ..Default::default()
+    };
+    let mut sent = Vec::new();
+    for _ in 0..2 {
+        let saved = serde_json::to_string(&config).unwrap();
+        assert!(report_opt_out_with(
+            false,
+            || serde_json::from_str(&saved).unwrap(),
+            |updated| config = updated.clone(),
+            |id| sent.push(id),
+        ));
+        config.last_opted_out_date = Some(Utc::now() - chrono::Duration::days(31));
+    }
+    assert_ne!(sent[0], opted_in);
+    assert_eq!(sent[0], sent[1]);
+    assert_eq!(config.opt_out_id, Some(sent[0]));
 }

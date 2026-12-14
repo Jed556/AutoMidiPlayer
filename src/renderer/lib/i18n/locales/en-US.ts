@@ -133,7 +133,7 @@ export const enUS = {
     telemetryTitle: 'Make Auto MIDI Player better',
     telemetryDescription: 'Choose whether to share diagnostic reports to help find bugs and improve the app.',
     telemetryChoice: 'Share diagnostic reports',
-    telemetryHelp: 'Optional error and usage telemetry. Your choice takes effect only after setup finishes.',
+    telemetryHelp: 'Opting in shares error and usage reports after setup, including song titles, artists, games and instruments. If you opt out, the app sends Sentry your choice and a separate random installation ID after setup and every 30 days while active.',
     folderTitle: 'Bring your MIDI library',
     folderDescription: 'Choose the folder where you keep your MIDI files. You can also add one later in Settings.',
     browse: 'Choose folder',
@@ -1102,7 +1102,7 @@ export const enUS = {
 
     // Crash Reporting & Analytics Section
     crashReporting: 'Crash Reporting & Analytics',
-    crashReportingSubtext: 'Automatically send machine information and logs when crashes occur. No personal data is collected.',
+    crashReportingSubtext: 'Share crash logs, system details and usage reports, including song titles, artists, games and instruments. To count installations, the app sends Sentry your choice and a separate random installation ID when you opt out and every 30 days while active.',
     crashReportingOptIn: 'Crash Reporting Status',
     optedIn: 'Opted-in',
     optedOut: 'Opted-out',

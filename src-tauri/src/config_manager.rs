@@ -302,23 +302,26 @@ fn open_folder_in_explorer(path: &Path) -> Result<(), String> {
     }
 }
 
-type BundledTelemetryCatalog = HashMap<String, (String, HashMap<String, String>)>;
+#[derive(serde::Deserialize)]
+struct CatalogInstrument {
+    id: String,
+    name: String,
+}
 
-fn collect_bundled_instrument_ids(dir: &include_dir::Dir<'_>, instruments: &mut HashMap<String, String>) {
+type InstrumentCatalog = HashMap<String, CatalogInstrument>;
+type BundledTelemetryCatalog = HashMap<String, (String, InstrumentCatalog)>;
+
+fn collect_bundled_instruments(dir: &include_dir::Dir<'_>, instruments: &mut InstrumentCatalog) {
     for file in dir.files() {
         if file.path().extension().and_then(|ext| ext.to_str()) != Some("json") {
             continue;
         }
-        if let Some(id) = serde_json::from_slice::<serde_json::Value>(file.contents())
-            .ok()
-            .and_then(|v| v.get("id").and_then(|id| id.as_str()).map(str::trim).map(str::to_string))
-            .filter(|id| !id.is_empty())
-        {
-            instruments.insert(id.to_lowercase(), id);
+        if let Ok(instrument) = serde_json::from_slice::<CatalogInstrument>(file.contents()) {
+            instruments.insert(instrument.id.trim().to_lowercase(), instrument);
         }
     }
     for sub in dir.dirs() {
-        collect_bundled_instrument_ids(sub, instruments);
+        collect_bundled_instruments(sub, instruments);
     }
 }
 
@@ -344,12 +347,20 @@ fn bundled_telemetry_catalog() -> &'static BundledTelemetryCatalog {
             let mut instruments = HashMap::new();
             let instruments_path = game_dir.path().join("Instruments");
             if let Some(instruments_dir) = game_dir.get_dir(&instruments_path) {
-                collect_bundled_instrument_ids(instruments_dir, &mut instruments);
+                collect_bundled_instruments(instruments_dir, &mut instruments);
             }
             catalog.insert(game_id.to_lowercase(), (game_id, instruments));
         }
         catalog
     })
+}
+
+pub fn telemetry_instrument_name(game: &str, id: &str) -> &'static str {
+    bundled_telemetry_catalog()
+        .get(&game.to_lowercase())
+        .and_then(|(_, instruments)| instruments.get(&id.to_lowercase()))
+        .map(|instrument| instrument.name.as_str())
+        .unwrap_or(if id == "custom" { "custom" } else { "unknown" })
 }
 
 /// Maps bundled game/instrument IDs to canonical names while bucketing user-created entries as `"custom"`.
@@ -361,7 +372,7 @@ pub fn sanitize_telemetry_target(game_id: &str, instrument_id: Option<&str>) -> 
     let sanitized_instrument = match instrument_id.map(str::trim).filter(|id| !id.is_empty()) {
         Some(inst) => instruments
             .get(&inst.to_lowercase())
-            .cloned()
+            .map(|instrument| instrument.id.clone())
             .unwrap_or_else(|| "custom".to_string()),
         None => "unknown".to_string(),
     };
