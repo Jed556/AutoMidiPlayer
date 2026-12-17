@@ -1,7 +1,7 @@
 import type { DiscoveryPage, DiscoverySource, OnlineMidiItem } from '$shared/types/onlineMidi';
 
 export type DiscoverySong = OnlineMidiItem & { source: DiscoverySource; key: string };
-export type DiscoveryGroup = DiscoverySong & { variants: DiscoverySong[] };
+export type DiscoveryGroup = Pick<DiscoverySong, 'key' | 'fileHash' | 'title' | 'details'> & { variants: DiscoverySong[] };
 
 /** Keep the first occurrence's grid position. Source priority determines the front of a card. */
 export function groupDiscoverySongs(items: DiscoverySong[], sources: DiscoverySource[]): DiscoveryGroup[] {
@@ -15,7 +15,14 @@ export function groupDiscoverySongs(items: DiscoverySong[], sources: DiscoverySo
   }
   return Array.from(groups, ([key, variants]) => {
     variants.sort((a, b) => priority.get(a.source.id)! - priority.get(b.source.id)!);
-    return { ...variants[0], key, variants };
+    // Reading every field here would regroup the whole catalog whenever the
+    // sidebar fills in one song's details. Only identity affects membership.
+    const first = variants[0];
+    return {
+      key, variants, fileHash: first.fileHash,
+      get title() { return first.title; },
+      get details() { return first.details; },
+    };
   });
 }
 

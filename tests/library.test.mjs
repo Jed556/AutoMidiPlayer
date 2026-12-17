@@ -163,6 +163,28 @@ test('Discover groups exact MIDI hashes in priority order and preserves each sou
   assert.equal(groupDiscoverySongs(groups[0].variants, sources.reverse())[0].title, 'third');
 });
 
+test('Discover grouping skips metadata until needed and sorting sees updated sidebar details', () => {
+  const source = { id: 'a', endpoints: { browse: '/browse' } };
+  const [feed] = createDiscoveryFeeds([source], '');
+  appendDiscoveryPage(feed, { items: ['A', 'B'].map(id => discovery.discoveryItem({ id, title: id })), nextCursor: null });
+  let reads = 0;
+  const song = feed.items[0];
+  const observed = new Proxy(song, {
+    get(target, key) {
+      if (key === 'title' || key === 'details') reads++;
+      return target[key];
+    },
+  });
+  const groups = groupDiscoverySongs([observed, feed.items[1]], [source]);
+  assert.equal(reads, 0);
+  assert.deepEqual(discovery.availableDiscoverySorts(groups), ['default', 'title']);
+  song.title = 'Updated title';
+  song.details = [{ label: 'Likes', value: '42' }];
+  assert.deepEqual(discovery.availableDiscoverySorts(groups), ['default', 'likes', 'title']);
+  assert.equal(discovery.sortDiscoveryItems(groups, 'title', 'en-US')[1].title, song.title);
+  assert.equal(discovery.sortDiscoveryItems(groups, 'likes', 'en-US')[0].variants[0].id, 'A');
+});
+
 let harnessId = 0;
 
 async function nativeHarness({ openDialog } = {}) {

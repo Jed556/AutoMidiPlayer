@@ -1,9 +1,82 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createDiscoveryCellPool, discoveryAnchorShift, discoveryCells, discoveryScrollBuffer,
-  discoverySidebarLayout, rebaseDiscoveryLayout, retainDiscoveryRows,
+  createDiscoveryCellPool, discoveryAnchorShift, discoveryLayoutAt, discoveryRow,
+  discoveryScrollBuffer, discoverySlide, rebaseDiscoveryLayout, retainDiscoveryRows,
 } from '../src/renderer/lib/utils/discoveryReflow.ts';
+
+const gap = 12, rowHeight = 128;
+function slide(motion, first, end, total) {
+  return discoverySlide(motion, first, end, total, gap, rowHeight);
+}
+
+// Sample linear transform interpolation, including the paired keyframes at a wrap.
+function sample(plan, frames, progress) {
+  const i = frames.findLastIndex(frame => frame.offset <= progress);
+  const a = frames[i], b = frames[i + 1] ?? a;
+  const p = b === a ? 0 : (progress - a.offset) / (b.offset - a.offset);
+  const [x, y] = a.translate.split(' ').map(parseFloat);
+  const [endX, endY] = b.translate.split(' ').map(parseFloat);
+  const leftInset = plan.face.map(frame => {
+    const [, percent, pixels] = frame.translate.match(/^calc\(([^%]+)% \+ (.+)px\)$/);
+    return Number(percent) / 100 * (plan.pitch - gap) + Number(pixels);
+  });
+  const inset = leftInset[0] + (leftInset[1] - leftInset[0]) * progress;
+  return {
+    x: (x + (endX - x) * p) * plan.pitch / 100 + inset,
+    row: (y + (endY - y) * p) / rowHeight,
+    width: plan.pitch - gap - inset,
+  };
+}
+
+function checkSlide(motion, first, end, total) {
+  const plan = slide(motion, first, end, total);
+  const paths = [...plan.live].map(([index, frames]) => ({ index, frames, live: true })).concat(plan.copies);
+  assert.equal(plan.live.size, plan.end - plan.first);
+  assert.equal(new Set(plan.copies.map(copy => copy.index)).size, plan.copies.length, 'one mirror per song at most');
+  for (const { frames, index } of paths) {
+    assert.ok(plan.live.has(index));
+    assert.equal(frames[0].offset, 0);
+    assert.equal(frames.at(-1).offset, 1);
+    for (let i = 1; i < frames.length; i++) assert.ok(frames[i].offset >= frames[i - 1].offset);
+  }
+  for (const p of [0, 0.001, 0.07, 0.123, 0.32, 0.5, 0.731, 0.93, 0.999, 1]) {
+    const { span, origin } = discoveryLayoutAt(motion, p, gap);
+    const width = motion.startWidth + (motion.endWidth - motion.startWidth) * p + gap;
+    const pitch = width / span;
+    const expected = [], actual = [];
+    for (let row = first; row < end; row++) {
+      const start = origin + row * span;
+      for (let index = Math.max(0, Math.floor(start + 1e-8)); index < Math.min(total, start + span - 1e-8); index++) {
+        expected.push([row, index]);
+      }
+    }
+    for (const { frames, index, live } of paths) {
+      const { x, row, width: rendered } = sample(plan, frames, p);
+      assert.ok(Number.isInteger(row) && row >= first && row < end, 'only prepare visible rows');
+      assert.ok(Math.abs(rendered - (pitch - gap)) < 1e-6, 'the frame and face agree on the painted width');
+      const raw = (index - origin - row * span) * pitch;
+      if (raw + pitch < 1e-6) {
+        assert.ok(x + rendered <= -16 - 4, 'left fragment clears the gutter and shadow');
+        continue;
+      }
+      if (raw >= width - 1e-6) {
+        assert.ok(x >= width - gap + 16 + 4, 'right fragment clears the gutter and shadow');
+        continue;
+      }
+      if (raw + pitch < 4 * gap) {
+        assert.ok(x <= raw + 1e-6 && x >= raw - gap - 1e-6);
+      } else if (width - raw < 4 * gap) {
+        assert.ok(x >= raw - 1e-6 && x <= raw + gap + 1e-6);
+      } else {
+        assert.ok(Math.abs(x - raw) < 1e-6, 'no change to the spacing of interior cards');
+      }
+      if (raw + pitch / 2 > 1e-6 && raw + pitch / 2 < width - 1e-6) assert.ok(live, 'the center is interactive');
+      actual.push([row, index]);
+    }
+    assert.deepEqual(actual.sort(([r, i], [s, j]) => r - s || i - j), expected, 'both edges covered at ' + p);
+  }
+}
 
 test('opening the sidebar keeps the selected song on its screen row at any catalog depth', () => {
   for (const row of [0, 100, 10000]) {
@@ -11,46 +84,113 @@ test('opening the sidebar keeps the selected song on its screen row at any catal
     const initial = { span: 7, origin: 0 };
     const shift = discoveryAnchorShift(index, initial, 6);
     const anchorRow = row + shift;
-    const motion = { hostWidth: 2264, startWidth: 2232, endWidth: 1936, endColumns: 6,
+    const motion = { startWidth: 2232, endWidth: 1936, endColumns: 6,
       start: rebaseDiscoveryLayout(initial, shift) };
     const firstSong = anchorRow * motion.start.span + motion.start.origin;
     assert.equal(firstSong, row * 7);
     for (const width of [2232, 2217, 2100, 1970, 1936]) {
-      const { span, origin, cardPitch } = discoverySidebarLayout(motion, width, 12);
-      assert.equal(cardPitch, (motion.startWidth + 12) / 7, 'reuse the initial card width for the whole slide');
-      const cells = discoveryCells(anchorRow, anchorRow + 6, span, index + 100, origin);
-      assert.deepEqual(cells.filter(cell => cell.index === index && cell.edge === null).map(cell => cell.row), [anchorRow]);
-      assert.ok(cells[0].index >= firstSong - 6 && cells[0].index <= firstSong + 6);
-      assert.ok(cells.length <= 6 * 8);
+      const { span, origin } = discoveryLayoutAt(motion, (motion.startWidth - width) / (motion.startWidth - motion.endWidth), gap);
+      assert.equal(discoveryRow(index, span, origin), anchorRow);
     }
+    checkSlide(motion, anchorRow, anchorRow + 6, index + 100);
   }
 });
 
 test('reversing an interrupted sidebar wrap starts at the current song positions', () => {
   const initial = { span: 7, origin: 0 }, index = 700;
   const shift = discoveryAnchorShift(index, initial, 6);
-  const opening = { hostWidth: 2264, startWidth: 2232, endWidth: 1936, endColumns: 6,
+  const opening = { startWidth: 2232, endWidth: 1936, endColumns: 6,
     start: rebaseDiscoveryLayout(initial, shift) };
-  const midway = discoverySidebarLayout(opening, 2080, 12);
+  const midway = discoveryLayoutAt(opening, (2232 - 2080) / (2232 - 1936), gap);
   const reverseShift = discoveryAnchorShift(index, midway, 7);
-  const closing = { hostWidth: 2264, startWidth: 2080, endWidth: 2216, endColumns: 7,
+  const closing = { startWidth: 2080, endWidth: 2216, endColumns: 7,
     start: rebaseDiscoveryLayout(midway, reverseShift) };
-  const resumed = discoverySidebarLayout(closing, 2080, 12);
+  const resumed = discoveryLayoutAt(closing, 0, gap);
   const first = Math.floor((index + 0.5 - midway.origin) / midway.span);
-  const before = discoveryCells(first, first + 5, midway.span, 2000, midway.origin);
-  const after = discoveryCells(first + reverseShift, first + 5 + reverseShift, resumed.span, 2000, resumed.origin);
-  assert.deepEqual(before.map(cell => cell.index), after.map(cell => cell.index));
-  before.forEach((cell, i) => assert.ok(Math.abs(cell.column - after[i].column) < 1e-9));
-  const end = discoverySidebarLayout(closing, 2216, 12);
+  for (let row = first; row < first + 5; row++) {
+    const before = midway.origin + row * midway.span;
+    const after = resumed.origin + (row + reverseShift) * resumed.span;
+    assert.ok(Math.abs(before - after) < 1e-9);
+  }
+  checkSlide(closing, first + reverseShift, first + reverseShift + 5, 2000);
+  const end = discoveryLayoutAt(closing, 1, gap);
   assert.equal(end.span, 7);
   assert.equal(end.origin, 0);
 });
 
-test('a large change in card width lays out the contents at their actual size', () => {
-  const motion = { hostWidth: 836, startWidth: 804, endWidth: 508, endColumns: 1, start: { span: 2, origin: 0 } };
-  for (const width of [804, 650, 508]) {
-    const { span, cardPitch } = discoverySidebarLayout(motion, width, 12);
-    assert.equal(cardPitch, (width + 12) / span);
+test('the last animated width matches the settled card even for a fractional change in pitch', () => {
+  for (const [startWidth, endWidth, span, endColumns] of [
+    [3392, 3112, 11, 10], [3112, 3392, 10, 11], [844, 556, 2, 1], [556, 828, 1, 2],
+  ]) {
+    const motion = { startWidth, endWidth, endColumns, start: { span, origin: 0 } };
+    const plan = slide(motion, 0, 10, 200);
+    const cardWidth = (startWidth + gap) / span - gap;
+    const targetWidth = (endWidth + gap) / endColumns - gap;
+    for (const frames of plan.live.values()) {
+      assert.ok(Math.abs(sample(plan, frames, 0).width - cardWidth) < 1e-7);
+      assert.ok(Math.abs(sample(plan, frames, 1).width - targetWidth) < 1e-7);
+    }
+    checkSlide(motion, 0, 10, 200);
+  }
+});
+
+test('wrap fragments are fully outside both gutters before their nodes disappear', () => {
+  for (const [from, to] of [[11, 10], [10, 11]]) {
+    const motion = { startWidth: from * 310, endWidth: to * 310, endColumns: to, start: { span: from, origin: 0 } };
+    const plan = slide(motion, 0, 10, 200);
+    assert.ok(plan.copies.length);
+    for (const { frames } of plan.copies) {
+      for (const t of [0, 1]) {
+        const { x, width } = sample(plan, frames, t);
+        const rightEdge = (t ? motion.endWidth : motion.startWidth) + 16;
+        assert.ok(x + width < -16 || x > rightEdge, 'even a four-pixel sliver would show through the fade');
+      }
+    }
+  }
+});
+
+test('wrapping positions the two edges without scaling artwork, labels or controls', () => {
+  const motion = { startWidth: 844, endWidth: 556, endColumns: 1, start: { span: 2, origin: 0 } };
+  const plan = slide(motion, 0, 7, 16);
+  for (const frame of [...plan.face, ...plan.live.values()].flat()) {
+    assert.ok('translate' in frame && !('scale' in frame) && !('transform' in frame));
+  }
+  const card = plan.live.get(0);
+  for (const progress of [0, 0.25, 0.5, 0.75, 1]) {
+    const { x, width } = sample(plan, card, progress);
+    assert.ok(Math.abs(x) < 1e-7, 'artwork and text stay anchored at the left');
+    const outline = plan.outline.map(frame => parseFloat(frame.scale));
+    const borderWidth = (plan.pitch - gap) * (outline[0] + progress * (outline[1] - outline[0]));
+    assert.ok(Math.abs(width - borderWidth) < 1e-7, 'the outline follows the controls');
+  }
+});
+
+test('a wide grid wraps in both directions without evicting cached songs or rendering the catalog', () => {
+  for (const [from, to] of [[12, 11], [11, 12], [7, 6], [6, 7], [2, 1], [1, 2]]) {
+    const row = 10000;
+    const start = { span: from, origin: 0 };
+    const index = row * from;
+    const first = row + discoveryAnchorShift(index, start, to);
+    const motion = { startWidth: from * 310, endWidth: to * 310, endColumns: to, start: rebaseDiscoveryLayout(start, first - row) };
+    const cached = { first: index - 60, end: index + 160 };
+    const plan = slide(motion, first, first + 12, 200000);
+    assert.deepEqual(retainDiscoveryRows(cached, plan.first, plan.end, 200000, 220), cached);
+    assert.equal(plan.first, Math.min(index, first * to));
+    assert.equal(plan.end, Math.max(index + 12 * from, (first + 12) * to));
+    checkSlide(motion, first, first + 12, 200000);
+  }
+});
+
+test('a resize can cross multiple rows, stop at a partial last row and reverse at the same width', () => {
+  const motion = { startWidth: 1800, endWidth: 1800, endColumns: 6, start: { span: 3, origin: 0 } };
+  checkSlide(motion, 0, 10, 53);
+  checkSlide(motion, 3, 6, 53);
+  checkSlide({ ...motion, start: discoveryLayoutAt(motion, 0.38, gap), endColumns: 3 }, 3, 9, 53);
+  for (const [first, end, total] of [[0, 3, 0], [2, 2, 10], [20, 30, 53]]) {
+    const plan = slide(motion, first, end, total);
+    assert.equal(plan.live.size, 0);
+    assert.equal(plan.copies.length, 0);
+    assert.equal(plan.first, plan.end);
   }
 });
 
@@ -75,7 +215,7 @@ test('a seven-column viewport prepares the next wheel step in either direction w
 
 test('scrolling reuses departing cards while protecting focus and keeping overlapping songs on their nodes', () => {
   const assign = createDiscoveryCellPool();
-  const render = (first, end, focused) => assign(discoveryCells(first, end, 2, 1000), index => `song-${index}`, focused);
+  const render = (first, end, focused) => assign(first * 2, end * 2, index => `song-${index}`, focused);
   const first = render(0, 3);
   const next = render(1, 4, 'song-0');
   assert.deepEqual(next.slice(0, 4).map(cell => cell.slot), first.slice(2).map(cell => cell.slot));
@@ -87,16 +227,17 @@ test('scrolling reuses departing cards while protecting focus and keeping overla
 
 test('loading, sorting, and wrapping keep a unique node for each song and each edge fragment', () => {
   const assign = createDiscoveryCellPool();
-  const positions = discoveryCells(0, 2, 2, 4);
-  const skeletons = assign(positions, () => undefined);
+  const skeletons = assign(0, 4, () => undefined);
   const titles = ['a', 'b', 'c', 'd'];
-  const loaded = assign(positions, index => titles[index]);
+  const loaded = assign(0, 4, index => titles[index]);
   assert.deepEqual(loaded.map(cell => cell.slot), skeletons.map(cell => cell.slot));
-  const sorted = assign(positions, index => titles[3 - index]);
+  const sorted = assign(0, 4, index => titles[3 - index]);
   assert.deepEqual(sorted.map(cell => cell.slot), loaded.map(cell => cell.slot).reverse());
-  const wrapping = assign(discoveryCells(0, 3, 1.6, 4), index => titles[3 - index]);
-  assert.equal(new Set(wrapping.map(cell => cell.slot)).size, wrapping.length);
-  assert.deepEqual(wrapping.filter(cell => cell.edge === null).map(cell => cell.slot), sorted.map(cell => cell.slot));
+  const motion = { startWidth: 620, endWidth: 470, endColumns: 1, start: { span: 2, origin: 0 } };
+  const range = slide(motion, 0, 4, 4);
+  const wrapping = assign(range.first, range.end, index => titles[3 - index]);
+  assert.deepEqual(wrapping, sorted);
+  checkSlide(motion, 0, 4, 4);
 });
 
 test('scroll reversals reuse recent rows within a bounded window', () => {
@@ -115,24 +256,10 @@ test('scroll reversals reuse recent rows within a bounded window', () => {
   assert.deepEqual(retainDiscoveryRows(full, 15, 26, 1000, 25), { first: 1, end: 26 });
 });
 
-test('intermediate widths cover every row and give each song one interactive card', () => {
-  const total = 53;
-  for (const span of [4, 3.98, 2.1, 5.4, 1, 1.01, 2.5, 4]) {
-    const rows = Math.ceil(total / span);
-    const cells = discoveryCells(0, rows, span, total);
-    assert.deepEqual(cells.filter(cell => cell.edge === null).map(cell => cell.index),
-      Array.from({ length: total }, (_, index) => index));
-    const edges = cells.filter(cell => cell.edge !== null).map(cell => cell.edge);
-    assert.equal(new Set(edges).size, edges.length, 'each row boundary can reuse a single inert card');
-    for (let row = 0; row < rows; row++) {
-      const strip = cells.filter(cell => cell.row === row);
-      let covered = 0;
-      for (const cell of strip) {
-        assert.ok(cell.column <= covered + 1e-9, 'gap before the next card');
-        covered = cell.column + 1;
-      }
-      assert.ok(covered >= Math.min(span, total - row * span) - 1e-9, 'gap at the right edge');
-    }
-    assert.deepEqual(discoveryCells(3, 6, span, total), cells.filter(cell => cell.row >= 3 && cell.row < 6));
+test('interrupted layouts keep both partial ends of the viewport covered', () => {
+  for (const span of [4, 3.98, 2.1, 5.4, 1, 1.01, 2.5]) {
+    const motion = { startWidth: 1030, endWidth: 1326, endColumns: 4, start: { span, origin: 0.2 } };
+    checkSlide(motion, 0, 9, 53);
+    checkSlide(motion, 3, 6, 53);
   }
 });

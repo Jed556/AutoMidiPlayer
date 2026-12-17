@@ -53,15 +53,15 @@
 
 <article bind:this={card} class:selected class:flipping>
   <svg class="outline" aria-hidden="true"><rect x="1" y="1" pathLength="1" /></svg>
-  <div class="card-head">
-    <DiscoveryArtwork sourceId={source.id} artwork={item.artwork} size={44} iconSize={18} dataShape="artwork"
-      priority={visibleArtwork ? 'visible' : 'normal'} />
-    <div class="heading">
-      <h3 data-shape="title"><OverflowText text={item.title} hoverTarget="article" /></h3>
-      {#if credit}<p data-shape="credit"><OverflowText text={credit.value} hoverTarget="article" /></p>{/if}
+  <div class="face">
+    <div class="card-head">
+      <DiscoveryArtwork sourceId={source.id} artwork={item.artwork} size={44} iconSize={18} dataShape="artwork"
+        priority={visibleArtwork ? 'visible' : 'normal'} />
+      <div class="heading">
+        <h3 data-shape="title"><OverflowText text={item.title} hoverTarget="article" /></h3>
+        {#if credit}<p data-shape="credit"><OverflowText text={credit.value} hoverTarget="article" /></p>{/if}
+      </div>
     </div>
-  </div>
-  <footer>
     <div class="meta">
       {#if item.instruments.length || item.tags.length}
         <div class="chips">
@@ -87,31 +87,40 @@
         {#if bpm}<span data-shape="stat">{bpm} BPM</span>{/if}
       </div>
     </div>
-    <div class="actions">
-      {#if variants.length > 1}
-        <button type="button" class="switch-source theme-ghost-button" aria-label={switchLabel} title={switchLabel}
-          aria-busy={flipping} onclick={flipSource}><span aria-hidden="true"></span></button>
-      {/if}
-      {#if source.endpoints.download && item.canDownload}
-        <button class="save theme-ghost-button" data-shape="save" disabled={importing || added}
-          aria-label={saveLabel + ' · ' + item.title} title={saveLabel} onclick={onimport}>
-          <FluentIcon name={added ? 'Checkmark' : 'ArrowDownload'} size={16} />
-        </button>
-      {/if}
-      {#if source.endpoints.preview && item.canPreview}
-        <button class="preview" class:active data-shape="preview" aria-label={previewLabel + ' · ' + item.title}
-          title={previewLabel} onclick={onpreview}><PlayPauseIcon playing={active} size={16} /></button>
-      {/if}
-    </div>
-  </footer>
+  </div>
+  <div class="actions">
+    {#if variants.length > 1}
+      <button type="button" class="switch-source theme-ghost-button" aria-label={switchLabel} title={switchLabel}
+        aria-busy={flipping} onclick={flipSource}><span aria-hidden="true"></span></button>
+    {/if}
+    {#if source.endpoints.download && item.canDownload}
+      <button class="save theme-ghost-button" data-shape="save" disabled={importing || added}
+        aria-label={saveLabel + ' · ' + item.title} title={saveLabel} onclick={onimport}>
+        <FluentIcon name={added ? 'Checkmark' : 'ArrowDownload'} size={16} />
+      </button>
+    {/if}
+    {#if source.endpoints.preview && item.canPreview}
+      <button class="preview" class:active data-shape="preview" aria-label={previewLabel + ' · ' + item.title}
+        title={previewLabel} onclick={onpreview}><PlayPauseIcon playing={active} size={16} /></button>
+    {/if}
+  </div>
 </article>
 
 <style>
+  /* The frame follows the right edge. The painted face slides inside it
+     so the labels, artwork and controls keep their natural dimensions. */
   article {
-    position: relative; display: flex; flex-direction: column; box-sizing: border-box;
-    min-width: 0; height: var(--discovery-card-height); padding: 13px 15px;
-    background: var(--card-bg); border: 1px solid var(--card-stroke); border-radius: var(--radius-lg);
-    box-shadow: var(--card-shadow); color: var(--text-primary);
+    position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 1fr auto; align-items: center;
+    min-width: 0; height: var(--discovery-card-height);
+    overflow: clip; border-radius: var(--radius-lg); color: var(--text-primary);
+    pointer-events: none;
+  }
+  .face {
+    position: relative; display: grid; grid-area: 1 / 1 / -1 / -1; align-self: stretch;
+    grid-template-columns: subgrid; grid-template-rows: subgrid; align-items: center;
+    background: var(--card-bg); border-radius: var(--radius-lg);
+    box-shadow: inset 0 0 0 1px var(--card-stroke); pointer-events: auto;
   }
   .select { display: flex; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
   .select::before { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: var(--radius-lg); }
@@ -126,8 +135,9 @@
     border-radius: 4px; background: var(--control-fill-hover); font-size: 10px; font-weight: 600;
   }
   .switch-source span { width: 16px; height: 16px; background: currentColor; mask: url('@fluentui/svg-icons/icons/arrow_swap_16_regular.svg') center / contain no-repeat; }
-  .flipping { pointer-events: none; will-change: transform; }
-  .outline { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); pointer-events: none; z-index: 2; }
+  .flipping { will-change: transform; }
+  .flipping .face, .flipping .actions { pointer-events: none; }
+  .outline { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: right center; pointer-events: none; z-index: 3; }
   rect {
     width: calc(100% - 2px); height: calc(100% - 2px); rx: var(--radius-lg); fill: none;
     stroke: var(--accent-color); stroke-width: 2; stroke-linecap: round;
@@ -145,20 +155,36 @@
   }
   @media (prefers-reduced-motion: reduce) { rect, .selected rect, .preview { transition: none; } }
   :global(.no-animations) rect, :global(.no-animations) .selected rect, :global(.no-animations) .preview { transition: none; }
-  .card-head { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .card-head {
+    grid-area: 1 / 1 / 2 / -1; align-self: start; margin: 14px 16px 0;
+    display: flex; align-items: center; gap: 11px; min-width: 0;
+  }
   .heading { flex: 1; min-width: 0; }
   h3, p { margin: 0; max-width: 100%; width: fit-content; }
   h3 { font-size: 16px; line-height: 21px; }
   p { margin-top: 3px; font-size: 13px; line-height: 17px; color: var(--text-secondary); }
-  footer, .actions, .stats, .chips, .stats span, .chips span { display: flex; align-items: center; }
-  footer { margin-top: auto; gap: 6px; justify-content: space-between; }
-  .meta { flex: 1; min-width: 0; overflow: hidden; }
+  .actions, .stats, .chips, .stats span, .chips span { display: flex; align-items: center; }
+  .meta { grid-area: 2 / 1; min-width: 0; margin: 0 6px 14px 16px; overflow: hidden; }
   .chips, .stats { gap: 5px; white-space: nowrap; overflow: hidden; font-size: 12px; line-height: 16px; color: var(--text-secondary); }
   .stats { gap: 8px; }
   .chips + .stats:not(:empty) { margin-top: 3px; }
   .chips span, .stats span { gap: 3px; flex: none; }
   .chips span { background: var(--control-fill); border-radius: var(--radius-sm); padding: 2px 5px; }
-  .actions { position: relative; z-index: 2; gap: 4px; }
+  .actions {
+    grid-area: 2 / 2; margin: 0 16px 14px 0; position: relative; z-index: 2; gap: 4px; pointer-events: auto;
+  }
+  /* Mask only the changing end of a long label or tag list. The masks
+     travel with the controls, without remeasuring the text on each frame. */
+  :global(.wrapping) article::after, :global(.wrapping) .actions::before {
+    content: ''; position: absolute; pointer-events: none;
+  }
+  :global(.wrapping) article::after {
+    right: 0; top: 14px; height: 44px; width: 40px;
+    background: linear-gradient(to left, var(--card-bg) 16px, transparent);
+  }
+  :global(.wrapping) .actions::before {
+    left: -6px; right: -16px; height: 42px; top: calc(50% - 21px); background: var(--card-bg); z-index: -1;
+  }
   .actions button { padding: 0; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
   .save:disabled { opacity: .55; cursor: default; }
