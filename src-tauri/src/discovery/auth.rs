@@ -228,6 +228,7 @@ async fn send(s: &Source, request: reqwest::RequestBuilder) -> Result<Response, 
 pub(super) async fn fetch_api(s: &Source, url: Url, limit: usize) -> Result<Vec<u8>, String> {
     let session = stored(s).await?;
     let response = send(s, scoped_request(s, url, session.as_ref())?).await?;
+    s.record_status(response.status(), super::EndpointKind::Api);
     if !response.status().is_success() {
         return Err(match response.status().as_u16() {
             401 => "Sign in to this MIDI source in Settings.".into(),

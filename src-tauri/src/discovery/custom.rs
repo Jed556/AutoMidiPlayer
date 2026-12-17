@@ -118,6 +118,7 @@ impl CustomSource {
             verified: false,
             custom_manifest: Some((url, m.id.clone())),
             published: Default::default(),
+            errors: Default::default(),
         };
         if recent.len() == 64 {
             recent.pop_front();

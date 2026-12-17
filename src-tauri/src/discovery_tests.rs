@@ -114,6 +114,7 @@ fn official_sources_follow_same_origin_routes_and_ignore_unrelated_additions() {
     let s = &fixture_source();
     let mut manifest = serde_json::to_value(s).unwrap();
     manifest["endpoints"]["health"] = json!("/api/health");
+    manifest["endpoints"]["admin"] = json!("/admin");
     manifest["endpoints"]["preview"] = json!("https://source.example:443/v2/play/{id}");
     manifest["endpoints"]["search"] = json!("/new-search");
     manifest["icon"] = json!("/updated-icon.png");
@@ -123,7 +124,8 @@ fn official_sources_follow_same_origin_routes_and_ignore_unrelated_additions() {
         "https://source.example/v2/play/Song%20%234"
     );
     assert!(paths.contains_key("search"));
-    assert!(!paths.contains_key("health"));
+    assert_eq!(paths["health"], "/api/health");
+    assert!(!paths.contains_key("admin"));
 
     for invalid in [
         "http://source.example/preview",
@@ -133,12 +135,80 @@ fn official_sources_follow_same_origin_routes_and_ignore_unrelated_additions() {
         "/browse#fragment",
     ] {
         manifest["endpoints"]["preview"] = json!(invalid);
+        manifest["endpoints"]["health"] = json!(invalid);
         let paths = published_manifest(s, &manifest).unwrap().paths;
+        assert!(!paths.contains_key("health"));
         assert!(endpoint(s, &paths, "preview", "test").is_err());
         assert!(endpoint(s, &paths, "browse", "").is_ok());
     }
     manifest["id"] = json!("different");
     assert!(published_manifest(s, &manifest).is_err());
+}
+
+#[test]
+fn disconnected_sources_only_expose_public_health_on_their_own_origin() {
+    let origin = "https://health.example";
+    let mut document = json!({
+        "id": "independent", "name": "Independent", "protocolVersion": 1,
+        "endpoints": {"browse": "/browse", "health": "/metrics/live?full=1"}
+    });
+    let install = CustomSource {
+        manifest_url: format!("{origin}/addon.json"),
+        manifest: custom::Manifest::parse(&document, origin).unwrap(),
+    };
+    let id = install.descriptor().unwrap().id;
+    let settings = json!({"midiSources":[{"id": id, "enabled":false, "custom":install}]});
+    assert!(enabled_sources(&[], &settings).is_empty());
+    let source = installed_or_directory_source_from(&[], &settings, &id).unwrap();
+    let paths = source.known_endpoints();
+    assert_eq!(
+        endpoint(&source, &paths, "health", "").unwrap().as_str(),
+        "https://health.example/metrics/live?full=1"
+    );
+
+    // Previously saved custom sources omitted health. Only learn that route on refresh.
+    let mut older = source.clone();
+    older.endpoints.remove("health");
+    document["endpoints"]["browse"] = json!("/new-catalog");
+    let refreshed = published_manifest(&older, &document).unwrap();
+    assert!(older.connection_check(&refreshed).has_health);
+    assert_eq!(refreshed.paths["health"], "/metrics/live?full=1");
+    assert_eq!(refreshed.paths["browse"], "/browse");
+    document["endpoints"]["health"] = json!("//unapproved.example/health");
+    assert!(!published_manifest(&older, &document).unwrap().paths.contains_key("health"));
+}
+
+#[test]
+fn catalog_and_manifest_failures_are_isolated_and_clear_on_recovery() {
+    use reqwest::StatusCode;
+    let source = fixture_source();
+    let check = || source.connection_check(&source.installed_access()).server_error;
+    source.clone().record_status(StatusCode::BAD_GATEWAY, EndpointKind::Api);
+    source.record_status(StatusCode::OK, EndpointKind::Manifest);
+    assert_eq!(check(), Some(502));
+    source.record_status(StatusCode::SERVICE_UNAVAILABLE, EndpointKind::Manifest);
+    assert_eq!(check(), Some(503));
+    source.record_status(StatusCode::OK, EndpointKind::Api);
+    assert_eq!(check(), Some(503));
+    source.record_status(StatusCode::OK, EndpointKind::Manifest);
+    assert_eq!(check(), None);
+    source.record_status(StatusCode::NOT_FOUND, EndpointKind::Api);
+    assert_eq!(check(), None);
+}
+
+#[test]
+fn health_returns_error_bodies_and_bounds_the_response_even_on_failure() {
+    let read = |code: u16, body: String| {
+        let response = tauri::http::Response::builder().status(code).body(body).unwrap();
+        tauri::async_runtime::block_on(health::read_health(response.into(), Instant::now()))
+    };
+    let error = read(503, r#"{"error":"temporarily unavailable"}"#.into()).unwrap();
+    assert_eq!(error.http_status, 503);
+    assert_eq!(error.body["error"], "temporarily unavailable");
+    assert_eq!(read(502, "Bad gateway".into()).unwrap().body, "Bad gateway");
+    let huge = "x".repeat(128 * 1024 + 1);
+    assert!(read(200, huge.clone()).is_err());
+    assert_eq!(read(500, huge).unwrap().http_status, 500);
 }
 
 #[test]

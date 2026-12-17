@@ -6,6 +6,7 @@
   import UpdateDialog from './UpdateDialog.svelte';
   import FileIssuesDialog from './FileIssuesDialog.svelte';
   import SourceAccountDialog from './SourceAccountDialog.svelte';
+  import SourceHealthDialog from './SourceHealthDialog.svelte';
   import ResetConfirmDialog from './ResetConfirmDialog.svelte';
   import ThirdPartyLicensesDialog from './ThirdPartyLicensesDialog.svelte';
   import ActionDialog from './ActionDialog.svelte';
@@ -40,12 +41,13 @@
   >
     <div
       class="dialog-box dialog-{uiStore.activeDialog}"
-      use:easedDialogResize={uiStore.activeDialog === 'fileIssues' || uiStore.activeDialog === 'sourceAccount'}
+      use:easedDialogResize={['fileIssues', 'sourceAccount', 'sourceHealth'].includes(uiStore.activeDialog)}
       style={uiStore.dialogData?.dialogMaxWidth ? `max-width: ${uiStore.dialogData.dialogMaxWidth}px;` : undefined}
       in:dialogScaleIn
       out:dialogScaleOut
       role="dialog"
       aria-modal="true"
+      aria-labelledby={uiStore.activeDialog === 'sourceHealth' ? 'source-health-title' : undefined}
     >
       {#if uiStore.activeDialog === 'edit'}
         <EditDialog />
@@ -55,6 +57,8 @@
         <FileIssuesDialog />
       {:else if uiStore.activeDialog === 'sourceAccount'}
         {#key uiStore.dialogData.id}<SourceAccountDialog source={uiStore.dialogData} />{/key}
+      {:else if uiStore.activeDialog === 'sourceHealth'}
+        {#key uiStore.dialogData.id}<SourceHealthDialog source={uiStore.dialogData} />{/key}
       {:else if uiStore.activeDialog === 'resetConfirm'}
         <ResetConfirmDialog {onreset} />
       {:else if uiStore.activeDialog === 'licenses'}
@@ -128,6 +132,7 @@
 
   .dialog-box.dialog-action,
   .dialog-box.dialog-sourceAccount,
+  .dialog-box.dialog-sourceHealth,
   .dialog-box.dialog-pedalSettings,
   .dialog-box.dialog-sheetLegend,
   .dialog-box.dialog-playlist {

@@ -2,10 +2,12 @@
 pub(crate) mod auth;
 mod compatibility;
 mod custom;
+pub(crate) mod health;
 pub(crate) mod matching;
 use compatibility::{Versions, Warning as SourceWarning};
 use amp_core::audio::{AudioSynth, MidiPreview};
 use custom::CustomSource;
+use health::EndpointKind;
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -40,7 +42,7 @@ impl ManifestAccess {
         if self.use_credentials {
             auth::fetch_api(source, url, limit).await
         } else {
-            source.fetch(url, limit).await
+            source.fetch_endpoint(url, limit, EndpointKind::Api).await
         }
     }
 }
@@ -70,6 +72,8 @@ pub struct Source {
     custom_manifest: Option<(Url, String)>,
     #[serde(skip)]
     published: Arc<tokio::sync::Mutex<Option<PublishedManifest>>>,
+    #[serde(skip)]
+    errors: Arc<Mutex<health::ServerErrors>>,
 }
 
 fn sources() -> &'static [Source] {
@@ -190,7 +194,7 @@ pub async fn discovery_check_connection(
     manifest_url: String,
     source_id: Option<String>,
     local_only: Option<bool>,
-) -> Result<Option<SourceWarning>, String> {
+) -> Result<health::ConnectionCheck, String> {
     let url = custom::manifest_url(&manifest_url)?;
     let installed = if let Some(id) = source_id {
         let source = installed_or_directory_source(&state.settings, &id)?;
@@ -207,11 +211,12 @@ pub async fn discovery_check_connection(
     if let Some(source) = installed {
         if local_only == Some(true) {
             let cache = source.published.lock().await;
-            return Ok(cache
-                .as_ref()
-                .map_or_else(|| source.installed_access().warning, |m| m.access.warning));
+            return Ok(match cache.as_ref() {
+                Some(manifest) => source.connection_check(&manifest.access),
+                None => source.connection_check(&source.installed_access()),
+            });
         }
-        return Ok(source.current_manifest(true).await?.warning);
+        return Ok(source.connection_check(&source.current_manifest(true).await?));
     }
     if local_only == Some(true) {
         return Err("Missing source ID".into());
@@ -224,7 +229,7 @@ pub async fn discovery_check_connection(
         manifest,
     }
     .descriptor()?;
-    Ok(current.installed_access().warning)
+    Ok(current.connection_check(&current.installed_access()))
 }
 
 #[tauri::command]
@@ -305,7 +310,9 @@ impl Source {
         if !refresh && self.custom_manifest.is_some() && self.auth.is_none() {
             return Ok(self.installed_access());
         }
-        let bytes = self.fetch(self.manifest_url()?, 64 * 1024).await?;
+        let bytes = self
+            .fetch_endpoint(self.manifest_url()?, 64 * 1024, EndpointKind::Manifest)
+            .await?;
         *cache = None;
         let manifest = serde_json::from_slice(&bytes).map_err(|_| "Invalid source manifest")?;
         let access = published_manifest(self, &manifest)?;
@@ -322,6 +329,22 @@ impl Source {
         } else {
             custom::fetch(url, limit).await
         }
+    }
+
+    async fn fetch_endpoint(
+        &self,
+        url: Url,
+        limit: usize,
+        kind: EndpointKind,
+    ) -> Result<Vec<u8>, String> {
+        let client = if self.verified {
+            public_client()
+        } else {
+            custom::client_for(&url)?
+        };
+        let response = request(client, url).await?;
+        self.record_status(response.status(), kind);
+        read_success(response, limit).await
     }
 }
 
@@ -348,23 +371,30 @@ fn endpoint(s: &Source, paths: &Endpoints, action: &str, id: &str) -> Result<Url
         std::slice::from_ref(&s.origin),
     )
 }
-async fn fetch(url: Url, limit: usize) -> Result<Vec<u8>, String> {
+fn public_client() -> &'static Client {
     static CLIENT: OnceLock<Client> = OnceLock::new();
-    let client = CLIENT.get_or_init(|| {
+    CLIENT.get_or_init(|| {
         Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(35))
             .build()
             .expect("Discovery HTTP client")
-    });
-    fetch_with(client, url, limit).await
+    })
+}
+async fn fetch(url: Url, limit: usize) -> Result<Vec<u8>, String> {
+    fetch_with(public_client(), url, limit).await
 }
 async fn fetch_with(client: &Client, url: Url, limit: usize) -> Result<Vec<u8>, String> {
-    let res = client
+    read_success(request(client, url).await?, limit).await
+}
+async fn request(client: &Client, url: Url) -> Result<reqwest::Response, String> {
+    client
         .get(url)
         .send()
         .await
-        .map_err(|e| e.without_url().to_string())?;
+        .map_err(|e| e.without_url().to_string())
+}
+async fn read_success(res: reqwest::Response, limit: usize) -> Result<Vec<u8>, String> {
     if !res.status().is_success() {
         return Err(format!("Source returned HTTP {}", res.status()));
     }
@@ -399,8 +429,13 @@ fn published_manifest(s: &Source, manifest: &Value) -> Result<ManifestAccess, St
         Versions::from_manifest(manifest).check(protocol, declared_auth.is_some() && !auth_matches);
     let published_paths = supported_paths(&s.origin, manifest)?;
     let paths = if s.custom_manifest.is_some() {
-        // User-installed sources keep the API paths accepted at installation.
-        s.endpoints.clone()
+        // Keep installed catalog and account paths pinned. Health is public and
+        // may have been omitted by versions that did not retain this endpoint.
+        let mut paths = s.endpoints.clone();
+        if let Some(path) = published_paths.get("health") {
+            paths.insert("health".into(), path.clone());
+        }
+        paths
     } else {
         published_paths
     };
@@ -417,7 +452,7 @@ fn supported_paths(origin: &str, manifest: &Value) -> Result<Endpoints, String> 
         .ok_or("Missing MIDI source endpoints")?;
     let allowed = [origin.to_owned()];
     let mut paths = Endpoints::new();
-    for action in ["browse", "search", "details", "preview", "download"] {
+    for action in ["browse", "search", "details", "preview", "download", "health"] {
         let Some(path) = published.get(action).and_then(Value::as_str) else {
             continue;
         };
@@ -546,8 +581,8 @@ async fn fetch_catalog(s: &Source, query: String, cursor: Option<String>,
     }
     let refresh = async {
         let access = s.current_manifest(false).await?;
-        let bytes = s
-            .fetch(catalog_url(&access.paths)?, 2 * 1024 * 1024)
+        let bytes = access
+            .fetch_api(s, catalog_url(&access.paths)?, 2 * 1024 * 1024)
             .await?;
         tauri::async_runtime::spawn_blocking(move || {
             let data: Value =

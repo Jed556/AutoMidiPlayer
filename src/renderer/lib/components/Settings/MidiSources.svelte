@@ -2,7 +2,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import type { TransitionConfig } from 'svelte/transition';
-  import type { DiscoverySource, SourceCompatibilityWarning } from '$shared/types/onlineMidi';
+  import type { DiscoverySource, SourceConnectionCheck } from '$shared/types/onlineMidi';
   import { api } from '../../backend';
   import { t } from '../../i18n';
   import { animationStore } from '../../state/animationStore.svelte';
@@ -17,9 +17,21 @@
   import SourceConnection from './SourceConnection.svelte';
   import { tooltip } from '../../actions/tooltip';
   import { notificationCenter } from '../../ui/notificationCenter.svelte';
+  import { createHealthReader } from '../../utils/sourceHealth';
 
   let directory = $state<DiscoverySource[]>([]);
-  let compatibility = $state<Record<string, SourceCompatibilityWarning | null>>({});
+  let connections = $state<Record<string, SourceConnectionCheck>>({});
+  let healthErrors = $state<Record<string, number | null>>({});
+  const readHealth = createHealthReader(id => api.onlineMidi.health(id), (id, code) => {
+    healthErrors[id] = code;
+  });
+
+  function checked(id: string, result: SourceConnectionCheck, online: boolean) {
+    connections[id] = result;
+    // Disconnected sources only make a health request when the user asks.
+    if (online && result.hasHealth) void readHealth(id).catch(() => {});
+  }
+
   let manifest = $state('');
   let selectedPreset = $state('');
   let busy = $state(false);
@@ -259,7 +271,7 @@
     );
   }
 
-  function handleReveal(node: Element): TransitionConfig {
+  function revealFromLeft(node: Element): TransitionConfig {
     if (isMotionReduced()) return { duration: 0 };
     const width = node.getBoundingClientRect().width;
     return {
@@ -371,7 +383,8 @@
     {@const name = entry.custom?.manifest.name ?? preset?.name ?? entry.id}
     {@const auth = entry.custom?.manifest.auth ?? preset?.auth}
     {@const available = !!(entry.custom || preset)}
-    {@const warning = compatibility[entry.id]}
+    {@const warning = connections[entry.id]?.warning}
+    {@const serverError = healthErrors[entry.id] ?? connections[entry.id]?.serverError}
     {@const sourceUrl = displayUrl(entry.custom?.manifestUrl ?? preset?.origin)}
     {@const isCopied = copiedSourceId === entry.id}
     <li
@@ -384,7 +397,7 @@
     >
       <div class="source-row">
         {#if canReorder}
-          <div class="handle-slot" transition:handleReveal>
+          <div class="handle-slot" transition:revealFromLeft>
             <button type="button" class="drag-handle" disabled={busy}
               aria-label={t('settings.reorderMidiSource', { name })}
               onpointerdown={e => startDrag(e, index)} onpointermove={moveDrag} onpointerup={endDrag}
@@ -443,13 +456,25 @@
                   <span class="tag-label">{t('settings.' + warning)}</span>
                 </small>
               {/if}
+              {#if serverError}
+                <small class="trust server-error" role="status" transition:revealFromLeft
+                  use:tooltip={t('sourceHealth.serverError', { name, code: serverError })}>
+                  <FluentIcon name="ErrorCircle" size={13} />
+                  <span class="tag-label">HTTP {serverError}</span>
+                </small>
+              {/if}
             </div>
           {/if}
         </div>
         <div class="source-actions">
+          <Button variant="ghost" size="icon" icon="HeartPulse" iconSize={16} disabled={!available}
+            title={t('sourceHealth.check', { name })}
+            onclick={() => uiStore.openDialog('sourceHealth', {
+              id: entry.id, name, origin: sourceUrl && new URL(sourceUrl).origin, load: () => readHealth(entry.id)
+            })} />
           <SourceConnection {name} sourceId={entry.id} url={entry.custom?.manifestUrl ?? (preset ? manifestUrl(preset) : '')}
             enabled={entry.enabled && available} disabled={busy || !available}
-            oncompatibility={value => { compatibility[entry.id] = value; }}
+            oncheck={(result, online) => checked(entry.id, result, online)}
             ontoggle={() => change(() => settingsStore.saveMidiSources(installed.map(s =>
               s.id === entry.id ? { ...s, enabled: !entry.enabled } : s)))} />
           {#if auth && sourceUrl}
@@ -501,6 +526,12 @@
   }
   .source-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; color: var(--text-secondary); }
   small.compatibility { color: var(--warning-color, #e6a23b); }
+  small.server-error {
+    color: color-mix(in srgb, var(--danger-color) 78%, var(--text-primary));
+    white-space: nowrap;
+    flex: none;
+  }
+  .server-error > * { flex-shrink: 0; }
   .trust { display: inline-flex; width: fit-content; align-items: center; gap: 4px; line-height: 1; }
   .tag-label { line-height: 1; }
   input {

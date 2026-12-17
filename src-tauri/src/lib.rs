@@ -3000,6 +3000,7 @@ pub fn run() {
             discovery::discovery_directory,
             discovery::discovery_resolve_source,
             discovery::discovery_check_connection,
+            discovery::health::discovery_health,
             discovery::auth::discovery_account,
             discovery::auth::discovery_browser_sign_in,
             discovery::auth::discovery_save_cookie,

@@ -3,11 +3,11 @@
   import { t } from '../../i18n';
   import Button from '../Common/Button.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
-  import type { SourceCompatibilityWarning } from '$shared/types/onlineMidi';
+  import type { SourceConnectionCheck } from '$shared/types/onlineMidi';
 
-  let { sourceId, url, name, enabled, disabled, ontoggle, oncompatibility }: {
+  let { sourceId, url, name, enabled, disabled, ontoggle, oncheck }: {
     url: string; name: string; enabled: boolean; disabled: boolean; ontoggle: () => Promise<void>;
-    sourceId: string; oncompatibility: (warning: SourceCompatibilityWarning | null) => void;
+    sourceId: string; oncheck: (check: SourceConnectionCheck, online: boolean) => void;
   } = $props();
   let checking = $state(false);
   let changing = $state(false);
@@ -26,12 +26,12 @@
     const id = sourceId;
     async function check() {
       try {
-        const warning = await api.onlineMidi.checkConnection(manifestUrl, id, !online);
-        if (current) { reachable = online; oncompatibility(warning); }
+        const result = await api.onlineMidi.checkConnection(manifestUrl, id, !online);
+        if (current) { reachable = online; oncheck(result, online); }
       } catch {
         if (current && online) {
           const saved = await api.onlineMidi.checkConnection(manifestUrl, id, true).catch(() => null);
-          if (current) oncompatibility(saved);
+          if (current && saved) oncheck(saved, false);
         }
       } finally {
         if (current) checking = false;

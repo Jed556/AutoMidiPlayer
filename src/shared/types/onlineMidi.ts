@@ -1,6 +1,18 @@
 export type DiscoveryFilterField = 'artist' | 'arranger' | 'uploader';
 export type SourceCompatibilityWarning = 'outdatedAddon' | 'outdatedApp';
 
+export interface SourceConnectionCheck {
+  warning: SourceCompatibilityWarning | null;
+  hasHealth: boolean;
+  serverError: number | null;
+}
+
+export interface SourceHealthResponse {
+  httpStatus: number;
+  elapsedMs: number;
+  body: unknown;
+}
+
 interface SourceVersions {
   templateVersion?: string;
   minAppVersion?: string;
@@ -19,7 +31,7 @@ export interface DiscoverySource extends SourceVersions {
   icon?: string;
   verified: boolean;
   auth?: SourceAuthentication;
-  endpoints: Partial<Record<'browse' | 'search' | 'details' | 'preview' | 'download', string>>;
+  endpoints: Partial<Record<'browse' | 'search' | 'details' | 'preview' | 'download' | 'health', string>>;
 }
 
 export interface SourceAuthentication {
