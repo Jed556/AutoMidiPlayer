@@ -193,6 +193,40 @@ fn direct_mode_syncs_initial_page_and_arpeggiates_cross_page_chords_and_lookahea
 }
 
 #[test]
+fn page_lookahead_skips_silent_tracks_and_follows_the_note_at_the_marker_boundary() {
+    for (enabled, page_key, note_key) in [
+        (false, OutputKey::F1, key("q")),
+        (true, OutputKey::F2, key("z")),
+    ] {
+        let mut events = Vec::new();
+        for track_index in [1, 2] {
+            let mut silent = note_pair(0, 50_000, 108);
+            for event in &mut silent {
+                event.track_index = track_index;
+            }
+            events.extend(silent);
+        }
+        events.extend(note_pair(100_000, 200_000, 36));
+        let h = Harness::new(events, false, true);
+        h.engine.set_track_muted(1, true);
+        h.engine.set_track_volume(2, 0.0);
+        // Playback looks 10 ms ahead. The marker shifts C2 to C3 on the next page.
+        h.engine.set_key_markers(vec![amp_core::midi::KeyChangeMarker {
+            time_ms: 110,
+            key_offset: 12,
+            transpose: None,
+            label: String::new(),
+        }]);
+        h.engine.set_key_markers_enabled(enabled);
+        h.engine.request_play().recv_timeout(Duration::from_secs(2)).unwrap().unwrap();
+        h.wait_until_stopped();
+
+        let presses: Vec<_> = h.events().iter().filter(|event| !event.up).map(|event| event.key).collect();
+        assert_eq!(presses, [page_key, note_key], "markers enabled: {enabled}");
+    }
+}
+
+#[test]
 fn relative_mode_steps_twice_between_f1_and_f3() {
     let mut events = Vec::new();
     // Start manually synced to F1 (0): C2 (36 on F1) -> C8 (108 on F3).

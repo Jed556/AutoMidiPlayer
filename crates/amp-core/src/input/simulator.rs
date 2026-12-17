@@ -2,7 +2,7 @@ use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 #[cfg(windows)]
 use enigo::{Mouse, Coordinate, Button};
 use super::{
-    chord_wheel::{ChordWheelOutput, GuitarTimbre, GuitarTimbreMode, StrumDirection, WheelButton},
+    chord_wheel::{ChordWheelOutput, GuitarTimbre, GuitarTimbreMode, StrumDirection, WheelButton, WheelTarget},
     config::ChordWheelConfigJson,
     key_pages::{KeyPageOutput, KeyPageState, ResolvedKeyPages},
 };
@@ -284,7 +284,7 @@ impl KeySimulator {
         }
         self.output = Some(Box::new(EnigoOutput { enigo: Enigo::new(&Settings::default()).map_err(|error| {
             let state = if matches!(error, enigo::NewConError::NoPermission) { ServiceState::PermissionRequired } else { ServiceState::Unavailable };
-            self.observation = ServiceStatus::with_detail(state, &error);
+            self.observation = ServiceStatus::with_detail(state, error);
             #[cfg(target_os = "macos")]
             { format!("Keyboard output is unavailable: {error}. Enable Auto MIDI Player in System Settings > Privacy & Security > Accessibility, then press Start again.") }
             #[cfg(not(target_os = "macos"))]
@@ -426,14 +426,14 @@ impl KeySimulator {
     pub fn prepare_wheel(&mut self, config: &ChordWheelConfigJson, processes: &[String], index: usize, owner: usize) {
         if self.reconcile_wheel(config, index, Some(owner)) { return; }
         let result = self.prepare().and_then(|_| self.wheel.prepare(self.output.as_mut().unwrap().as_mut(),
-            config, processes, Some(index), index / config.positions.len(), Some(owner), Instant::now()));
+            config, processes, WheelTarget::Selection { index, owner: Some(owner) }, Instant::now()));
         if let Err(error) = result { self.cancel_wheel(); self.error = Some(error); }
     }
 
     pub fn sync_wheel_slot(&mut self, config: &ChordWheelConfigJson, processes: &[String], index: usize) {
         if self.reconcile_wheel(config, index, None) { return; }
         let result = self.prepare().and_then(|_| self.wheel.prepare(self.output.as_mut().unwrap().as_mut(),
-            config, processes, Some(index), index / config.positions.len(), None, Instant::now()));
+            config, processes, WheelTarget::Selection { index, owner: None }, Instant::now()));
         if let Err(error) = result { self.cancel_wheel(); self.error = Some(error); }
     }
 
@@ -591,7 +591,7 @@ impl KeySimulator {
         if self.wheel_active() { return Err("The chord wheel is busy".into()); }
         if !send { self.wheel.assume_page(page); return Ok(()); }
         self.prepare()?;
-        let result = self.wheel.prepare(self.output.as_mut().unwrap().as_mut(), config, processes, None, page, None, Instant::now());
+        let result = self.wheel.prepare(self.output.as_mut().unwrap().as_mut(), config, processes, WheelTarget::Page(page), Instant::now());
         if let Err(error) = &result { self.cancel_wheel(); self.error = Some(error.clone()); }
         result
     }

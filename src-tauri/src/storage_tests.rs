@@ -148,7 +148,7 @@ fn cleanup_policy_preserves_saved_files_and_only_advances_marker_on_success() {
     assert!(clean_with(&root, &settings, false, |_| Err("Locked cache".into())).is_err());
     assert_eq!(fs::read_to_string(&marker).unwrap(), "0");
     let removed = clean_with(&root, &settings, false, |paths| {
-        assert_eq!(paths, &[cached.clone()]);
+        assert_eq!(paths, std::slice::from_ref(&cached));
         for path in paths {
             fs::remove_file(path).unwrap();
         }

@@ -127,7 +127,7 @@ fn detect_from_pitch_profile(parsed: &ParsedMidi) -> Vec<KeyChangeMarker> {
         let end_us = window_end_ms * 1000;
 
         if let Some((offset, label)) = analyze_window_pitch_class(&parsed.events, start_us, end_us) {
-            if last_offset.map_or(true, |prev| prev != offset) {
+            if last_offset != Some(offset) {
                 result.push(KeyChangeMarker {
                     time_ms: current_window_start_ms,
                     key_offset: offset,

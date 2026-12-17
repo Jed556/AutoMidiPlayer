@@ -518,7 +518,7 @@ async fn fetch_catalog(s: &Source, query: String, cursor: Option<String>,
     // Keep existing offline pages usable across route moves. A new action has no bundled URL.
     let cache_key = match catalog_url(&s.endpoints) {
         Ok(original) => digest(original.as_str()),
-        Err(_) => digest(&json!([action, item_id, query, cursor, filter_field]).to_string()),
+        Err(_) => digest(json!([action, item_id, query, cursor, filter_field]).to_string()),
     };
     let path = amp_core::paths::app_data_dir()
         .join("cache/discover")

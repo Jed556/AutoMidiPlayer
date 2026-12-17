@@ -236,7 +236,7 @@ impl SynthEngine {
         while i < self.retiring.len() {
             let tail = &mut self.retiring[i];
             tail.stack.render(&mut self.tail_left, &mut self.tail_right);
-            let quiet = self.tail_left.iter().chain(&self.tail_right).all(|v| v.abs() < 0.0000316227766);
+            let quiet = self.tail_left.iter().chain(&self.tail_right).all(|v| v.abs() < 0.000_031_622_778);
             if quiet && !tail.stack.has_pending_notes() { tail.quiet_samples += BLOCK_SIZE as u32; }
             else { tail.quiet_samples = 0; }
             for j in 0..BLOCK_SIZE { self.left_buf[j] += self.tail_left[j]; self.right_buf[j] += self.tail_right[j]; }
@@ -247,7 +247,7 @@ impl SynthEngine {
         }
         let notes_held = self.synth.as_ref().is_some_and(|s| s.has_pending_notes())
             || self.retiring.iter().any(|tail| tail.stack.has_pending_notes());
-        self.normalizer.process(&mut self.left_buf, &mut self.right_buf,
+        self.normalizer.process(&self.left_buf, &self.right_buf,
             self.master_volume, notes_held, out);
     }
 

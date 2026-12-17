@@ -99,6 +99,30 @@ fn live_input_works_without_song_and_survives_backing_pause_seek_stop_and_finish
 }
 
 #[test]
+fn queued_mapping_change_releases_the_old_key_before_the_next_live_note() {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let first = NoteKeyMapping::from_pairs(KeyboardLayout::Diatonic21, &[(60, 'a')]);
+    let second = NoteKeyMapping::from_pairs(KeyboardLayout::Diatonic21, &[(60, 'b')]);
+    let old_key = first.get_key(60).unwrap();
+    let new_key = second.get_key(60).unwrap();
+    let engine = PlaybackEngine::new(None, first, true, None, |_| {});
+    engine.set_keyboard_output(Some(Box::new(Output(events.clone()))));
+    engine.set_note_timing(true, 0);
+    engine.midi_start(7);
+    engine.midi_gate(true);
+    engine.midi_message(7, on(60));
+    engine.set_mapping(second);
+    engine.midi_message(7, on(60));
+    engine.midi_message(7, MidiMessage::Off { channel: 0, pitch: 60 });
+    engine.flush().unwrap();
+
+    assert_eq!(
+        *events.lock().unwrap(),
+        [(old_key, false), (old_key, true), (new_key, false), (new_key, true)]
+    );
+}
+
+#[test]
 fn panic_deactivates_input_and_old_callbacks_cannot_restart_it() {
     let engine = PlaybackEngine::new(
         None,

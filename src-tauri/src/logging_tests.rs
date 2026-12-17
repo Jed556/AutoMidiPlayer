@@ -80,6 +80,13 @@ fn old_log_tail_is_redacted_without_rewriting_the_file() {
 }
 
 #[test]
+fn log_tail_skips_invalid_utf8_and_keeps_later_lines() {
+    let mut log = tempfile::NamedTempFile::new().unwrap();
+    log.write_all(b"first\nsecond\n\xff\nlast\n").unwrap();
+    assert_eq!(read_log_tail(log.path(), 2), "second\nlast");
+}
+
+#[test]
 fn test_read_log_tail() {
     let temp_dir = std::env::temp_dir().join("amp_log_test");
     let _ = fs::create_dir_all(&temp_dir);

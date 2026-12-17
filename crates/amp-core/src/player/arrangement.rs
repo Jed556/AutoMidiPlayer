@@ -1040,7 +1040,7 @@ fn detect_fret_strums(
             let mut pitches: Vec<u8> = window.iter().filter_map(|n| n.pitch).collect();
             pitches.sort_unstable();
             pitches.dedup();
-            if fret_voicings.iter().any(|voicing| *voicing == pitches) {
+            if fret_voicings.contains(&pitches) {
                 for note in window {
                     groups.insert(note.index, group_id);
                 }
@@ -1058,9 +1058,7 @@ fn sweep_choice(
     strings: &[Option<u8>],
     notes: &[SourceNote],
     lead: u8,
-    fret: bool,
-    slot: usize,
-    direction: StrumDirection,
+    binding: ChordBinding,
     approximate: bool,
     mark_slots: &[usize],
 ) -> Option<Choice> {
@@ -1102,7 +1100,7 @@ fn sweep_choice(
         .count();
     let wanted_bass = wanted[0];
     let missed_bass = u64::from(notes.len() >= 3 && (kept_mask & (1u128 << wanted_bass)) == 0);
-    let binding = strum_binding(fret, slot, direction);
+    let (_, slot) = selector(binding);
     Some(Choice {
         binding,
         pitches: u128::MAX,
@@ -1275,6 +1273,11 @@ fn moved(
 const LOOKAHEAD: usize = 24;
 const BEAM: usize = 24;
 
+struct RouteStep {
+    choice: Option<usize>,
+    timbre: Option<GuitarTimbre>,
+}
+
 fn route_phrase(
     mapping: &NoteKeyMapping,
     start: GuitarPlanStart,
@@ -1282,7 +1285,7 @@ fn route_phrase(
     phrase: &[Onset<'_>],
     commit: usize,
     is_guitar_pro: bool,
-) -> (Position, Vec<(Option<usize>, Option<GuitarTimbre>)>) {
+) -> (Position, Vec<RouteStep>) {
     let mut layers = vec![vec![Route {
         position,
         loss: [0; 6],
@@ -1376,7 +1379,7 @@ fn route_phrase(
             committed = route.position;
         }
         if depth <= commit {
-            selected.push((route.choice, route.timbre));
+            selected.push(RouteStep { choice: route.choice, timbre: route.timbre });
         }
         next = route.parent;
     }
@@ -1580,9 +1583,7 @@ pub(in crate::player) fn plan_guitar(
                         pitches,
                         notes,
                         lead_pitch,
-                        *fret,
-                        *slot,
-                        direction,
+                        strum_binding(*fret, *slot, direction),
                         true,
                         &mark_slots,
                     ) {
@@ -1602,9 +1603,7 @@ pub(in crate::player) fn plan_guitar(
                         pitches,
                         notes,
                         lead_pitch,
-                        true,
-                        *slot,
-                        direction,
+                        strum_binding(true, *slot, direction),
                         false,
                         &mark_slots,
                     ) {
@@ -1655,8 +1654,8 @@ pub(in crate::player) fn plan_guitar(
             is_guitar_pro,
         );
         position = last;
-        for (onset, (choice, chosen_timbre)) in phrase.drain(..commit).zip(choices) {
-            if let Some(i) = choice {
+        for (onset, step) in phrase.drain(..commit).zip(choices) {
+            if let Some(i) = step.choice {
                 let option = onset.choices[i];
                 let members = onset.notes.iter().filter(|n| {
                     option.binding.is_wheel_strum()
@@ -1668,7 +1667,7 @@ pub(in crate::player) fn plan_guitar(
                     members,
                     option.binding,
                     onset.notes[0].index,
-                    chosen_timbre,
+                    step.timbre,
                 );
                 result.omitted_accompaniment += onset.notes.len().saturating_sub(option.kept);
             } else {

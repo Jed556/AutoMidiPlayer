@@ -302,7 +302,7 @@ fn genshin_and_petit_planet_harmonize_a_scale_on_their_own_pad_keys() {
         assert_eq!(*preview.pads.lock().unwrap(), slots);
         let hits = preview.hits.lock().unwrap();
         assert_eq!(hits.len(), slots.len() * 6);
-        for (strum, slot) in hits.chunks_exact(6).zip(slots) {
+        for (strum, slot) in hits.as_chunks::<6>().0.iter().zip(slots) {
             let pitches = match slot {
                 0 => [52, 55, 60],
                 3 => [57, 60, 65],
@@ -417,7 +417,7 @@ fn moving_pad_line_uses_the_same_attacks_in_game_and_in_preview() {
     assert_eq!(hits.len(), 24);
     // The fixed top voices of Em, G, F, Am rise, fall and rise with the tune.
     let chords = [[55, 59, 64], [59, 62, 67], [57, 60, 65], [60, 64, 69]];
-    for (strum, chord) in hits.chunks_exact(6).zip(chords) {
+    for (strum, chord) in hits.as_chunks::<6>().0.iter().zip(chords) {
         for (i, pitch) in chord.into_iter().enumerate() {
             assert_eq!(strum[i], (pitch, true));
             assert_eq!(strum[i + 3], (pitch, false));

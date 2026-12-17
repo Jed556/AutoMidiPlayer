@@ -901,12 +901,7 @@ fn find_preset_soundfont(app: &AppHandle, name: &str) -> Option<PathBuf> {
         PathBuf::from(format!("src-tauri/{}", rel_resource)),
         PathBuf::from(format!("../src-tauri/{}", rel_resource)),
     ];
-    for c in candidates {
-        if c.is_file() {
-            return Some(c);
-        }
-    }
-    None
+    candidates.into_iter().find(|path| path.is_file())
 }
 
 fn find_default_soundfont(app: &AppHandle) -> Option<PathBuf> {
@@ -1565,6 +1560,7 @@ fn create_playlist(
 }
 
 #[tauri::command]
+#[expect(clippy::too_many_arguments, reason = "The renderer passes each playlist field as a separate IPC argument")]
 fn update_playlist(
     id: String,
     title: String,
@@ -2148,17 +2144,15 @@ fn set_game_instrument_mapping(
             &game.config.id,
             Some(&instrument.id),
         ))
-    } else if let Some(game) = cm.games.iter().find(|game| {
-        game.config_path
-            .as_ref()
-            .is_some_and(|path| sources.iter().any(|source| source == Path::new(path)))
-    }) {
-        Some(config_manager::sanitize_telemetry_target(
-            &game.config.id,
-            None,
-        ))
     } else {
-        None
+        cm.games
+            .iter()
+            .find(|game| {
+                game.config_path
+                    .as_ref()
+                    .is_some_and(|path| sources.iter().any(|source| source == Path::new(path)))
+            })
+            .map(|game| config_manager::sanitize_telemetry_target(&game.config.id, None))
     };
     drop(cm);
     drop(sources);

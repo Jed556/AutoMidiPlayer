@@ -94,14 +94,12 @@ impl Toolbar {
             (NEXT, 3, "Next"),
         ]
         .map(|(id, glyph, label)| {
-            let mut button = THUMBBUTTON::default();
-            button.dwMask = THB_FLAGS | THB_ICON | THB_TOOLTIP;
-            button.iId = id;
-            button.hIcon = self.icons[glyph].0;
-            button.dwFlags = if self.available {
-                THBF_ENABLED
-            } else {
-                THBF_DISABLED
+            let mut button = THUMBBUTTON {
+                dwMask: THB_FLAGS | THB_ICON | THB_TOOLTIP,
+                iId: id,
+                hIcon: self.icons[glyph].0,
+                dwFlags: if self.available { THBF_ENABLED } else { THBF_DISABLED },
+                ..THUMBBUTTON::default()
             };
             for (target, code) in button.szTip.iter_mut().zip(label.encode_utf16()) {
                 *target = code;

@@ -274,9 +274,7 @@ struct GpLegacyBeatSpec<'a> {
 
 fn build_gp_legacy_binary(
     version: i32,
-    title: &str,
-    artist: &str,
-    album: &str,
+    (title, artist, album): (&str, &str, &str),
     tempo: i32,
     capo: i32,
     is_percussion: bool,
@@ -782,9 +780,7 @@ fn gp3_gp4_and_gp5_binary_versions_parse_brushes_tempos_and_percussion() {
     ] {
         let gp_bytes = build_gp_legacy_binary(
             ver,
-            "Legacy Tab",
-            "Legacy Author",
-            "Legacy LP",
+            ("Legacy Tab", "Legacy Author", "Legacy LP"),
             120,
             2,
             false,
@@ -819,9 +815,7 @@ fn gp3_gp4_and_gp5_binary_versions_parse_brushes_tempos_and_percussion() {
         // Verify reverse brush direction when Beat 0 uses `expected_dir_2` without ties.
         let gp_rev = build_gp_legacy_binary(
             ver,
-            "Legacy Tab 2",
-            "",
-            "",
+            ("Legacy Tab 2", "", ""),
             100,
             0,
             false,
@@ -843,9 +837,7 @@ fn gp3_gp4_and_gp5_binary_versions_parse_brushes_tempos_and_percussion() {
     // Percussion flag tracks channel 9 and Drum Kit track metadata.
     let drums = build_gp_legacy_binary(
         500,
-        "Drum Groove",
-        "Drummer",
-        "",
+        ("Drum Groove", "Drummer", ""),
         120,
         0,
         true,
@@ -896,9 +888,7 @@ fn corrupt_or_invalid_guitar_pro_inputs_return_guitar_pro_errors() {
     ));
     let truncated_gp5 = &build_gp_legacy_binary(
         500,
-        "Trunc",
-        "",
-        "",
+        ("Trunc", "", ""),
         120,
         0,
         false,
@@ -1287,9 +1277,7 @@ fn library_scanner_and_metadata_support_guitar_pro_files_alongside_midi() {
         &gp5_path,
         build_gp_legacy_binary(
             500,
-            "Legacy Anthem",
-            "Composer",
-            "",
+            ("Legacy Anthem", "Composer", ""),
             120,
             0,
             false,

@@ -53,7 +53,7 @@ fn test_library_schema_and_crud() {
     let fetched = db.get_song_by_id("test-song-1").expect("Query failed").expect("Song not found");
     assert_eq!(fetched.title.as_deref(), Some("Test Song"));
     assert_eq!(fetched.key, 2);
-    assert_eq!(fetched.is_missing, true);
+    assert!(fetched.is_missing);
 
     let by_path = db.get_song_by_path("C:\\Music\\test.mid").expect("Query failed").expect("Song not found");
     assert_eq!(by_path.id, "test-song-1");
@@ -284,10 +284,10 @@ fn test_scanner_and_importer() {
     assert_eq!(songs.len(), 1);
     assert_eq!(songs[0].title.as_deref(), Some("Artist Name"));
     assert_eq!(songs[0].artist.as_deref(), Some("Track Name"));
-    assert_eq!(songs[0].is_missing, false); // File exists on disk
+    assert!(!songs[0].is_missing); // File exists on disk
 
     // Import the file again - should recognize existing
-    let imported = import_files(&db, &[midi_file_path.clone()], None).expect("Import failed");
+    let imported = import_files(&db, std::slice::from_ref(&midi_file_path), None).expect("Import failed");
     assert_eq!(imported.len(), 1);
     assert_eq!(imported[0].id, songs[0].id);
 
@@ -438,7 +438,7 @@ fn test_song_defaults_applied_on_add() {
         ..SongDefaults::default()
     };
 
-    let imported = import_files(&db, &[song1_path.clone()], Some(&defaults_auto)).expect("Import failed");
+    let imported = import_files(&db, std::slice::from_ref(&song1_path), Some(&defaults_auto)).expect("Import failed");
     assert_eq!(imported.len(), 1);
     let s1 = &imported[0];
 

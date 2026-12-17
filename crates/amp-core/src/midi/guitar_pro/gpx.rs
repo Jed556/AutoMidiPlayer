@@ -102,7 +102,7 @@ fn decompress_bcfz(payload: &[u8]) -> Result<Vec<u8>, String> {
             };
             for _ in 0..raw_len {
                 let Some(byte) = reader.read_byte() else {
-                    return Ok(strip_bcfs_header(out)?);
+                    return strip_bcfs_header(out);
                 };
                 if out.len() + 1 > MAX_DECOMPRESSED_GPX {
                     return Err("Decompressed .gpx payload exceeds safety limit".into());
@@ -145,10 +145,8 @@ fn read_bcfs_score_gpif(data: &[u8]) -> Result<String, String> {
                 .next()
                 .is_some_and(|base| base.eq_ignore_ascii_case("score.gpif"));
 
-            if is_target {
-                if file_size < 0 || file_size as usize > MAX_GPIF_BYTES {
-                    return Err("Guitar Pro score.gpif in .gpx exceeds 12 MB limit".into());
-                }
+            if is_target && (file_size < 0 || file_size as usize > MAX_GPIF_BYTES) {
+                return Err("Guitar Pro score.gpif in .gpx exceeds 12 MB limit".into());
             }
 
             let pointer_base = offset + 0x94;

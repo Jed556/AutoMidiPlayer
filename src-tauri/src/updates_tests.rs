@@ -254,7 +254,7 @@ mod portable_tests {
             let done_path = std::env::var_os(ENV_DONE).unwrap();
             // Rust's libtest harness rejects unknown CLI flags like --finish-portable-update,
             // so pass the old PID via env to re-enter this test in the swapped binary.
-            let _child = Command::new(&current_exe)
+            let child = Command::new(&current_exe)
                 .args(["--exact", TEST_NAME, "--nocapture"])
                 .env_remove(ENV_ZIP)
                 .env(ENV_OLD_PID, std::process::id().to_string())
@@ -262,6 +262,8 @@ mod portable_tests {
                 .current_dir(&portable_dir)
                 .spawn()
                 .unwrap();
+            // The replacement waits for this process to exit. The outer test waits for it by PID.
+            drop(child);
             fs::remove_dir_all(&staging_dir).unwrap();
             return;
         }

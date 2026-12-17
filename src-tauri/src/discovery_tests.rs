@@ -492,7 +492,7 @@ fn cached_midi_supports_offline_preview_and_flat_download() {
     );
     assert!(!cache.exists());
     assert_eq!(Path::new(&path), temp.path().join("MIDIs/Middle C.mid"));
-    let imported = amp_core::import_files(&db, &[PathBuf::from(path)], None).unwrap();
+    let imported = amp_core::import_files(&db, &[path], None).unwrap();
     assert_eq!(imported[0].title.as_deref(), Some("Middle C"));
 }
 
@@ -677,7 +677,7 @@ fn album_art_folder_and_song_metadata_persist_cover_art() {
     let db = amp_core::LibraryDatabase::new(Some(temp.path().join("library.db"))).unwrap();
     let valid_midi = b"MThd\x00\x00\x00\x06\x00\x00\x00\x01\x00\x60MTrk\x00\x00\x00\x0c\x00\x90\x3c\x50\x60\x80\x3c\x00\x00\xff\x2f\x00";
     fs::write(&midi_path, valid_midi).unwrap();
-    let imported = amp_core::import_files(&db, &[midi_path.clone()], None).unwrap();
+    let imported = amp_core::import_files(&db, std::slice::from_ref(&midi_path), None).unwrap();
     let song_id = imported[0].id.clone();
 
     db.update_song_metadata(

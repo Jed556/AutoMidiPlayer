@@ -166,6 +166,11 @@ struct Attack {
     expired: bool,
 }
 
+pub(super) enum WheelTarget {
+    Page(usize),
+    Selection { index: usize, owner: Option<usize> },
+}
+
 pub(super) struct ChordWheelOutput {
     attack: Option<Attack>,
     held: Option<WheelButton>,
@@ -277,9 +282,7 @@ impl ChordWheelOutput {
         output: &mut dyn KeyboardOutput,
         config: &ChordWheelConfigJson,
         processes: &[String],
-        index: Option<usize>,
-        target_page: usize,
-        owner: Option<usize>,
+        target: WheelTarget,
         now: Instant,
     ) -> Result<(), String> {
         if self.is_active() {
@@ -291,6 +294,12 @@ impl ChordWheelOutput {
         if self.page.is_none_or(|page| page >= config.page_count) {
             return Err("Set the current game page before resuming chord playback.".into());
         }
+        let (index, target_page, owner) = match target {
+            WheelTarget::Page(page) => (None, page, None),
+            WheelTarget::Selection { index, owner } => {
+                (Some(index), index / config.positions.len(), owner)
+            }
+        };
         if target_page >= config.page_count {
             return Err("Chord wheel page is unavailable.".into());
         }

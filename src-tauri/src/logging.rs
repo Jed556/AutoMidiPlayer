@@ -137,7 +137,7 @@ fn contains_any(source: &str, keywords: &[&str]) -> bool {
 fn should_write_message(message: &str, verbosity: u8) -> bool {
     match verbosity {
         v if v >= ALL_STEPS_VERBOSITY => true,
-        v if v <= ERRORS_ONLY_VERBOSITY => contains_any(message, ERROR_KEYWORDS),
+        ERRORS_ONLY_VERBOSITY => contains_any(message, ERROR_KEYWORDS),
         _ => contains_any(message, ERROR_KEYWORDS) || contains_any(message, WARNING_KEYWORDS),
     }
 }
@@ -362,11 +362,10 @@ pub fn read_log_tail(path: &Path, max_lines: usize) -> String {
     let mut lines = Vec::new();
 
     for line in reader.lines() {
-        if let Ok(l) = line {
-            lines.push(l);
-            if lines.len() > max_lines * 2 {
-                lines.drain(0..max_lines);
-            }
+        let Ok(line) = line else { continue };
+        lines.push(line);
+        if lines.len() > max_lines * 2 {
+            lines.drain(0..max_lines);
         }
     }
 

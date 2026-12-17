@@ -63,8 +63,8 @@ fn genshin_chord_layout_preserves_detection_pitches_without_melody_output() {
     for source in [include_str!("../../../src-tauri/resources/defaults/Games/Genshin Impact/Instruments/Strings/Ukulele.json"),
         include_str!("../../../src-tauri/resources/defaults/Games/Genshin Impact/Instruments/Strings/LingeringEuphonia.json")] {
         let instrument: InstrumentConfigJson = serde_json::from_str(source).unwrap();
-        assert_eq!(instrument.keyboard_layouts, [melody.id.clone()]);
-        assert_eq!(instrument.chord_layouts, [layout.id.clone()]);
+        assert_eq!(instrument.keyboard_layouts, [melody.id.as_str()]);
+        assert_eq!(instrument.chord_layouts, [layout.id.as_str()]);
         assert!(instrument.keys.is_some());
         let chord_mapping = NoteKeyMapping::from_pairs(KeyboardLayout::Diatonic21, &[]).with_chord_pads(&instrument, &layout);
         assert_eq!(chord_mapping.chord_pads().len(), 7);

@@ -88,15 +88,13 @@ fn main() {
                 println!("\n\nPlayback complete!");
                 is_running_clone.store(false, Ordering::SeqCst);
             }
-            PlayerEvent::StateChanged(status) => {
-                #[cfg(not(windows))]
-                if status == PlaybackStatus::Paused {
-                    eprintln!("Playback paused. Check keyboard output permissions.");
-                    is_running_clone.store(false, Ordering::SeqCst);
-                }
-                if status == PlaybackStatus::Stopped {
-                    is_running_clone.store(false, Ordering::SeqCst);
-                }
+            #[cfg(not(windows))]
+            PlayerEvent::StateChanged(PlaybackStatus::Paused) => {
+                eprintln!("Playback paused. Check keyboard output permissions.");
+                is_running_clone.store(false, Ordering::SeqCst);
+            }
+            PlayerEvent::StateChanged(PlaybackStatus::Stopped) => {
+                is_running_clone.store(false, Ordering::SeqCst);
             }
             _ => {}
         },

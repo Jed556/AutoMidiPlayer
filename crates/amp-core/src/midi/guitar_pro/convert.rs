@@ -113,7 +113,7 @@ fn expand_master_bar_order(master_bars: &[GpMasterBar]) -> Result<Vec<usize>, St
                 let rep = repeat_stack.last().unwrap();
                 let iter_num = rep.iterations[rep.closing_idx];
                 prev_alt_endings = alt;
-                if iter_num < 0 || iter_num >= 32 {
+                if !(0..32).contains(&iter_num) {
                     true
                 } else {
                     (alt & (1u32 << iter_num)) != 0
@@ -369,11 +369,12 @@ fn layout_voice_beats<'a>(voice: &'a GpVoice, triplet_feel: GpTripletFeel) -> Ve
         let mut dur = beat.duration_beats();
         let mut start = cursor;
         // If previous beat was an OnBeat grace note right at cursor, start slightly after it.
-        if idx > 0 && matches!(voice.beats[idx - 1].grace_type, Some(GpGraceType::OnBeat)) {
-            if dur.cmp_val(grace_dur) == std::cmp::Ordering::Greater {
-                start = start.add(grace_dur);
-                dur = dur.sub(grace_dur);
-            }
+        if idx > 0
+            && matches!(voice.beats[idx - 1].grace_type, Some(GpGraceType::OnBeat))
+            && dur.cmp_val(grace_dur) == std::cmp::Ordering::Greater
+        {
+            start = start.add(grace_dur);
+            dur = dur.sub(grace_dur);
         }
         raw.push(PlacedBeat {
             start_beats: start,

@@ -131,7 +131,7 @@ fn decode_gp_text(bytes: &[u8]) -> String {
     ];
     let mut out = String::with_capacity(trimmed.len());
     for &b in trimmed {
-        if b >= 0x80 && b < 0xA0 {
+        if (0x80..0xA0).contains(&b) {
             out.push(WIN1252[(b - 0x80) as usize]);
         } else {
             out.push(b as char);
@@ -192,11 +192,14 @@ pub(super) fn parse_gp3_to_5(data: &[u8]) -> Result<GpScore, String> {
         .unwrap_or(0);
     let version = maj * 100 + min;
 
-    let mut score = GpScore::default();
-    score.title = cur.read_string_int_unused()?;
+    let title = cur.read_string_int_unused()?;
     let _subtitle = cur.read_string_int_unused()?;
-    score.artist = cur.read_string_int_unused()?;
-    score.album = cur.read_string_int_unused()?;
+    let mut score = GpScore {
+        title,
+        artist: cur.read_string_int_unused()?,
+        album: cur.read_string_int_unused()?,
+        ..GpScore::default()
+    };
     let _words = cur.read_string_int_unused()?;
     if version >= 500 {
         let _music = cur.read_string_int_unused()?;
@@ -468,7 +471,7 @@ pub(super) fn parse_gp3_to_5(data: &[u8]) -> Result<GpScore, String> {
             let mut bar = GpBar::default();
             for _ in 0..voice_count {
                 let beat_count = cur.read_i32_le()?;
-                if beat_count < 0 || beat_count > 4096 {
+                if !(0..=4096).contains(&beat_count) {
                     return Err("Invalid beat count in Guitar Pro bar".into());
                 }
                 if beat_count == 0 {

@@ -228,10 +228,10 @@ fn scanning_a_legacy_database_without_a_unique_path_preserves_existing_song_refe
     let db = temp.db();
     let path = folder.join("legacy.mid");
     write_midi(&path, 60);
-    let song = import_files(&db, &[path.clone()], None).unwrap().remove(0);
+    let song = import_files(&db, std::slice::from_ref(&path), None).unwrap().remove(0);
     let playlist = db.create_playlist("Favorites", None, None).unwrap();
     db.add_to_playlist(&playlist.id, &song.id).unwrap();
-    db.add_to_queue(&[song.id.clone()]).unwrap();
+    db.add_to_queue(std::slice::from_ref(&song.id)).unwrap();
 
     // Repeated imports with another proposed ID must reuse the existing path.
     let mut updated = song.clone();
@@ -263,7 +263,7 @@ fn refresh_tracks_duplicates_and_preserves_missing_records_for_recovery() {
     let outside = temp.folder("songs-other").join("outside.mid");
     let db = temp.db();
     write_midi(&outside, 72);
-    let external_song = import_files(&db, &[outside.clone()], None).unwrap().remove(0);
+    let external_song = import_files(&db, std::slice::from_ref(&outside), None).unwrap().remove(0);
     std::fs::remove_file(outside).unwrap();
 
     let original = folder.join("original.mid");
@@ -302,7 +302,7 @@ fn renames_preserve_song_ids_scoped_settings_playlists_and_queue() {
     let song = db.get_all_songs().unwrap().remove(0);
     let playlist = db.create_playlist("Favorites", None, None).unwrap();
     db.add_to_playlist(&playlist.id, &song.id).unwrap();
-    db.add_to_queue(&[song.id.clone()]).unwrap();
+    db.add_to_queue(std::slice::from_ref(&song.id)).unwrap();
     let context = SongSettingsContext { game_id: "game".into(), instrument_id: "lyre".into() };
     let settings: SongSettingsUpdate = serde_json::from_value(serde_json::json!({
         "key": 5, "baseKey": 2, "transpose": 3, "speed": 1.5, "disabledTracks": "0,2",
@@ -418,8 +418,8 @@ fn library_removal_persists_without_deleting_the_file_and_restore_keeps_scoped_s
         db.update_song_settings_scoped(&id, &settings, &SongSettingsScope::Instrument {
             game_id: context.game_id.clone(), instrument_id: context.instrument_id.clone(),
         }).unwrap();
-        db.add_to_queue(&[id.clone()]).unwrap();
-        db.exclude_songs(&[id.clone()]).unwrap();
+        db.add_to_queue(std::slice::from_ref(&id)).unwrap();
+        db.exclude_songs(std::slice::from_ref(&id)).unwrap();
         assert!(path.is_file());
         assert!(db.get_queue_songs().unwrap().is_empty());
         assert!(db.available_songs(db.get_all_songs().unwrap()).unwrap().is_empty());
@@ -505,7 +505,7 @@ fn disk_deletion_is_a_separate_action_and_only_accepts_removed_file_conflicts() 
     let id = db.get_all_songs().unwrap()[0].id.clone();
     assert!(resolve_file_issue(&db, &path.to_string_lossy(), FileIssueAction::DeleteFile, None).is_err());
     assert!(path.is_file());
-    db.exclude_songs(&[id.clone()]).unwrap();
+    db.exclude_songs(std::slice::from_ref(&id)).unwrap();
     assert!(path.is_file());
     resolve_file_issue(&db, &path.to_string_lossy(), FileIssueAction::DeleteFile, None).unwrap();
     assert!(!path.exists());

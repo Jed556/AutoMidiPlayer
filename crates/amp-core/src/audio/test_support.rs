@@ -17,7 +17,7 @@ pub(super) fn limited_test_font() -> Arc<SoundFont> {
             while sub + 8 <= end {
                 let len = u32::from_le_bytes(bytes[sub + 4..sub + 8].try_into().unwrap()) as usize;
                 if &bytes[sub..sub + 4] == b"igen" {
-                    for generator in bytes[sub + 8..sub + 8 + len].chunks_exact_mut(4) {
+                    for generator in bytes[sub + 8..sub + 8 + len].as_chunks_mut::<4>().0 {
                         // SF2 keyRange generator: cap its inclusive range below key 84.
                         if u16::from_le_bytes([generator[0], generator[1]]) == 43 {
                             generator[2] = generator[2].min(83);

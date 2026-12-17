@@ -195,7 +195,7 @@ fn test_persistent_telemetry_config_serde() {
 
     let loaded: PersistentTelemetryConfig =
         serde_json::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
-    assert_eq!(loaded.has_shown_first_launch, true);
+    assert!(loaded.has_shown_first_launch);
     assert!(loaded.last_opted_out_date.is_some());
     assert_eq!(loaded.anonymous_id.as_deref(), Some("anon-id-123"));
 

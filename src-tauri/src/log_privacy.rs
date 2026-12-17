@@ -89,7 +89,7 @@ impl PathRedactor {
             }
         }
         // Match longest/most-specific paths first (e.g. %LOCALAPPDATA% before %USERPROFILE%).
-        patterns.sort_by(|a, b| b.0.cmp(&a.0));
+        patterns.sort_by_key(|pattern| std::cmp::Reverse(pattern.0));
 
         Self {
             windows_local_app_data: Regex::new(

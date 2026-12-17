@@ -226,7 +226,7 @@ fn short_piano_phrases_keep_each_lower_reply_even_under_a_held_accent() {
                 .unwrap()
         })
         .collect();
-    assert!(tops.chunks_exact(2).all(|pair| pair[0] > pair[1]));
+    assert!(tops.as_chunks::<2>().0.iter().all(|[first, second]| first > second));
     assert_eq!(tops[0..2], tops[4..6]);
     assert!(tops[8] > tops[0] && tops[10] > tops[2]);
 }

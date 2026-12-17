@@ -625,7 +625,7 @@ impl LibraryDatabase {
     }
 
     fn write_song_settings_patch(conn: &Connection, id: &str, scope: &SongSettingsScope, patch: &Value) -> Result<(), rusqlite::Error> {
-        scope.validate().map_err(|e| rusqlite::Error::InvalidParameterName(e))?;
+        scope.validate().map_err(rusqlite::Error::InvalidParameterName)?;
         let exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM Songs WHERE Id = ?1)", [id], |row| row.get(0))?;
         if !exists { return Err(rusqlite::Error::QueryReturnedNoRows); }
         let (game_id, instrument_id) = match scope {

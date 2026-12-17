@@ -1,6 +1,13 @@
 use super::{schedule_step_for, WaitPlan, WaitProfile};
 
 #[test]
+fn queued_midi_commands_do_not_reserve_space_for_a_whole_song_or_mapping() {
+    let bytes = size_of::<super::Command>();
+    assert!(bytes < size_of::<super::ParsedMidi>(), "command grew to {bytes} bytes");
+    assert!(bytes < size_of::<super::NoteKeyMapping>(), "command grew to {bytes} bytes");
+}
+
+#[test]
 fn schedule_step_uses_coarse_waits_until_final_deadline_window() {
     for (boundary_us, expected_windows, expected_macos, expected_other) in [
         (0, WaitPlan::Precise(0), WaitPlan::Precise(0), WaitPlan::Precise(0)),

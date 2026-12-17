@@ -182,13 +182,14 @@ pub fn parse_midi_bytes(bytes: &[u8]) -> Result<ParsedMidi, MidiError> {
                     }
                     _ => {}
                 },
-                TrackEventKind::Midi { channel, message } => {
-                    if let MidiMessage::ProgramChange { program } = message {
-                        let ch = channel.as_int();
-                        let prog = program.as_int();
-                        track_program_changes.entry(track_idx).or_insert(prog);
-                        channel_program_changes.entry(ch).or_insert(prog);
-                    }
+                TrackEventKind::Midi {
+                    channel,
+                    message: MidiMessage::ProgramChange { program },
+                } => {
+                    let ch = channel.as_int();
+                    let prog = program.as_int();
+                    track_program_changes.entry(track_idx).or_insert(prog);
+                    channel_program_changes.entry(ch).or_insert(prog);
                 }
                 _ => {}
             }

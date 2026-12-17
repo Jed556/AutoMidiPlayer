@@ -1,10 +1,10 @@
 use super::*;
 
 fn block(normalizer: &mut VolumeNormalizer, level: f32, volume: f32, held: bool) -> Vec<f32> {
-    let mut left = [level; 256];
-    let mut right = [level * 0.5; 256];
+    let left = [level; 256];
+    let right = [level * 0.5; 256];
     let mut out = Vec::with_capacity(512);
-    normalizer.process(&mut left, &mut right, volume, held, &mut out);
+    normalizer.process(&left, &right, volume, held, &mut out);
     out
 }
 
@@ -16,8 +16,8 @@ fn quiet_audio_is_lifted_with_bounded_gain_and_stereo_balance() {
         out = block(&mut normalizer, 0.02, 1.0, true);
     }
     assert!((rms(&out) - 0.125).abs() < 0.001);
-    for frame in out.chunks_exact(2) {
-        assert_eq!(frame[0] * 0.5, frame[1]);
+    for &[left, right] in out.as_chunks::<2>().0 {
+        assert_eq!(left * 0.5, right);
     }
     assert!(normalizer.gain <= VolumeNormalizer::MAX_GAIN);
 }
@@ -214,7 +214,7 @@ fn disabling_under_peak_reduction_crossfades_the_limiter_too() {
     normalizer.set_enabled(false);
     let mut previous = block(&mut normalizer, 0.2, 1.0, true)[510];
     for _ in 0..8 {
-        for frame in block(&mut normalizer, 0.2, 1.0, true).chunks_exact(2) {
+        for frame in block(&mut normalizer, 0.2, 1.0, true).as_chunks::<2>().0 {
             assert!(
                 (frame[0] - previous).abs() < 0.01,
                 "bypass must not jump out of limiting"

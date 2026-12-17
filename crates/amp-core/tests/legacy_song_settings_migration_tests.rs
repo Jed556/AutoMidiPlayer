@@ -159,7 +159,7 @@ fn legacy_marker_labels_become_text_while_offsets_and_other_marker_fields_are_pr
     let song = db.get_song_by_id("song").unwrap().unwrap();
     assert_eq!(serde_json::from_str::<Value>(song.key_changes.as_ref().unwrap()).unwrap(), expected);
     let ctx = context("game", "instrument");
-    db.migrate_legacy_song_settings(&[ctx.clone()], || {}).unwrap();
+    db.migrate_legacy_song_settings(std::slice::from_ref(&ctx), || {}).unwrap();
     assert_eq!(serde_json::from_str::<Value>(f.profile(&ctx)["keyChanges"].as_str().unwrap()).unwrap(), expected);
 }
 
@@ -170,7 +170,7 @@ fn already_migrated_profiles_get_label_cleanup_without_resetting_instrument_edit
     let global = json!([{"Label": "A♯0 (-26)", "KeyOffset": -26, "TimeMs": 183013, "Transpose": null}]);
     f.conn().execute("UPDATE Songs SET KeyChanges = ?1", [global.to_string()]).unwrap();
     let ctx = context("a", "lyre");
-    db.migrate_legacy_song_settings(&[ctx.clone()], || {}).unwrap();
+    db.migrate_legacy_song_settings(std::slice::from_ref(&ctx), || {}).unwrap();
     let scoped = json!({
         "speed": 1.75, "disabledTracks": "0,2", "unknown": {"keep": true},
         "keyChanges": json!([{"Label": "D4 (+14)", "KeyOffset": 14, "TimeMs": 10748, "Transpose": 3}]).to_string(),
@@ -190,7 +190,7 @@ fn already_migrated_profiles_get_label_cleanup_without_resetting_instrument_edit
     assert_eq!(f.profile(&ctx), expected);
     assert_eq!(f.profile(&context("a", "")), expected);
     assert_eq!(f.profile(&context("a", "cleared")), json!({"keyChanges": null}));
-    assert_eq!(reopened.migrate_legacy_song_settings(&[ctx.clone()], || panic!("do not re-copy profiles")).unwrap(), 0);
+    assert_eq!(reopened.migrate_legacy_song_settings(std::slice::from_ref(&ctx), || panic!("do not re-copy profiles")).unwrap(), 0);
     // Completion is recorded once, and reopening does not rewrite new edits.
     let before: String = f.conn().query_row("SELECT AppliedAt FROM LibraryMigrations WHERE Id = 'marker-label-offsets-v1'", [], |row| row.get(0)).unwrap();
     drop(LibraryDatabase::new_with_migration_callback(Some(f.path.clone()), || panic!("already migrated")).unwrap());

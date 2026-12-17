@@ -112,9 +112,7 @@ fn prepare_first_page(
             output,
             &config(),
             &processes(),
-            Some(0),
-            0,
-            Some(owner),
+            WheelTarget::Selection { index: 0, owner: Some(owner) },
             start,
         )
         .unwrap();
@@ -135,9 +133,7 @@ fn page_changes_finish_before_selector_click_and_strum_keeps_its_own_deadline() 
             &mut output,
             &config,
             &processes(),
-            Some(14),
-            2,
-            Some(42),
+            WheelTarget::Selection { index: 14, owner: Some(42) },
             start,
         )
         .unwrap();
@@ -201,7 +197,7 @@ fn manual_page_changes_take_the_shortest_wrapped_path_without_clicking_or_strumm
     let mut wheel = ChordWheelOutput::default();
     wheel.assume_page(3);
     wheel
-        .prepare(&mut output, &config, &processes(), None, 0, None, start)
+        .prepare(&mut output, &config, &processes(), WheelTarget::Page(0), start)
         .unwrap();
     for ms in [10, 30, 40, 60, 70, 90] {
         wheel.tick(&mut output, at(start, ms)).unwrap();
@@ -247,9 +243,7 @@ fn cancelling_a_partial_page_releases_the_key_and_requires_page_resynchronizatio
             &mut output,
             &config(),
             &processes(),
-            Some(18),
-            3,
-            Some(4),
+            WheelTarget::Selection { index: 18, owner: Some(4) },
             start,
         )
         .unwrap();
@@ -263,9 +257,7 @@ fn cancelling_a_partial_page_releases_the_key_and_requires_page_resynchronizatio
             &mut output,
             &config(),
             &processes(),
-            Some(0),
-            0,
-            Some(5),
+            WheelTarget::Selection { index: 0, owner: Some(5) },
             start
         )
         .is_err());
@@ -281,9 +273,7 @@ fn cancelling_a_partial_page_releases_the_key_and_requires_page_resynchronizatio
             &mut output,
             &config(),
             &processes(),
-            Some(12),
-            2,
-            Some(5),
+            WheelTarget::Selection { index: 12, owner: Some(5) },
             start,
         )
         .unwrap();
@@ -300,9 +290,7 @@ fn focus_loss_during_selection_and_stop_during_strum_release_the_owned_button() 
             &mut output,
             &config(),
             &processes(),
-            Some(0),
-            0,
-            Some(1),
+            WheelTarget::Selection { index: 0, owner: Some(1) },
             start,
         )
         .unwrap();
@@ -368,9 +356,7 @@ fn late_scheduler_ticks_preserve_minimum_selector_and_mouse_holds() {
             &mut output,
             &config(),
             &processes(),
-            Some(0),
-            0,
-            Some(1),
+            WheelTarget::Selection { index: 0, owner: Some(1) },
             start,
         )
         .unwrap();
@@ -407,9 +393,7 @@ fn repeated_chord_strums_reuse_the_selected_slot_without_another_click() {
             &mut output,
             &config(),
             &processes(),
-            Some(0),
-            0,
-            Some(2),
+            WheelTarget::Selection { index: 0, owner: Some(2) },
             at(start, 30),
         )
         .unwrap();
@@ -427,7 +411,7 @@ fn wheel_refuses_input_without_inherited_game_processes() {
     let mut output = Output::default();
     let mut wheel = ChordWheelOutput::default();
     assert!(wheel
-        .prepare(&mut output, &config(), &[], Some(0), 0, Some(1), start)
+        .prepare(&mut output, &config(), &[], WheelTarget::Selection { index: 0, owner: Some(1) }, start)
         .is_err());
     assert!(output.events.is_empty());
 }
@@ -465,7 +449,7 @@ fn next_deadline_tracks_pending_stages_and_clears_once_ready() {
     assert_eq!(wheel.next_deadline(start), None);
 
     wheel
-        .prepare(&mut output, &config, &processes(), Some(0), 0, Some(3), start)
+        .prepare(&mut output, &config, &processes(), WheelTarget::Selection { index: 0, owner: Some(3) }, start)
         .unwrap();
     assert_eq!(wheel.next_deadline(start), Some(start));
     wheel.tick(&mut output, start).unwrap();
@@ -512,7 +496,7 @@ fn next_deadline_keeps_due_cleanup_for_expired_and_ownerless_ready_attacks() {
     assert_eq!(wheel.next_deadline(at(start, 15)), None);
 
     wheel
-        .prepare(&mut output, &config, &processes(), Some(1), 0, None, at(start, 20))
+        .prepare(&mut output, &config, &processes(), WheelTarget::Selection { index: 1, owner: None }, at(start, 20))
         .unwrap();
     wheel.tick(&mut output, at(start, 20)).unwrap();
     wheel.tick(&mut output, at(start, 25)).unwrap();
@@ -555,7 +539,7 @@ fn custom_keyboard_strum_buttons_press_and_release_keys_without_mouse_clicks() {
     let mut output = Output::default();
     let mut wheel = ChordWheelOutput::default();
     wheel
-        .prepare(&mut output, &cfg, &processes(), Some(0), 0, Some(1), start)
+        .prepare(&mut output, &cfg, &processes(), WheelTarget::Selection { index: 0, owner: Some(1) }, start)
         .unwrap();
     for ms in [0, 5, 12] {
         wheel.tick(&mut output, at(start, ms)).unwrap();
@@ -573,7 +557,7 @@ fn custom_keyboard_strum_buttons_press_and_release_keys_without_mouse_clicks() {
     );
 
     wheel
-        .prepare(&mut output, &cfg, &processes(), Some(0), 0, Some(2), at(start, 30))
+        .prepare(&mut output, &cfg, &processes(), WheelTarget::Selection { index: 0, owner: Some(2) }, at(start, 30))
         .unwrap();
     let before_up = output.events.len();
     wheel

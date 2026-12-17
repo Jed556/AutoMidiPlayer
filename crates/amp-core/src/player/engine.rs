@@ -270,7 +270,7 @@ enum Command {
     SetGamePreviewFollowNoteTiming(bool),
     SetPedalsEnabled(bool),
     SetSendInput(bool),
-    LoadSong(ParsedMidi),
+    LoadSong(Arc<ParsedMidi>),
     Panic,
     Shutdown,
     // Phase 4: Audio Synthesizer & Listen Mode commands
@@ -280,7 +280,8 @@ enum Command {
     SetVolumeNormalization(bool),
     SetTrackVolume(usize, f32),
     SetAudioSynth(Option<AudioSynth>),
-    SetMapping(NoteKeyMapping),
+    // Keep infrequent layout changes from inflating every queued MIDI message.
+    SetMapping(Box<NoteKeyMapping>),
     TapNote { pitch: u8, listen_mode: bool },
     // Phase 10: Key Change Modulation markers
     SetKeyMarkers(Vec<KeyChangeMarker>),
@@ -289,10 +290,15 @@ enum Command {
 
 pub struct PlaybackEngine {
     cmd_tx: Sender<Command>,
+    shared: SharedPlaybackState,
+    worker_handle: Option<std::thread::JoinHandle<()>>,
+}
+
+#[derive(Clone)]
+struct SharedPlaybackState {
     status: Arc<Mutex<PlaybackStatus>>,
     current_time_us: Arc<Mutex<u64>>,
     config_available: Arc<AtomicBool>,
-    worker_handle: Option<std::thread::JoinHandle<()>>,
     midi_snapshot: Arc<Mutex<LiveInputSnapshot>>,
     keyboard_status: Arc<Mutex<ServiceStatus>>,
     midi_queued: Arc<AtomicUsize>,
@@ -366,22 +372,17 @@ impl PlaybackEngine {
         F: Fn(PlayerEvent) + Send + Sync + 'static,
     {
         let (cmd_tx, cmd_rx) = unbounded::<Command>();
-        let status = Arc::new(Mutex::new(PlaybackStatus::Stopped));
-        let current_time_us = Arc::new(Mutex::new(0u64));
-        let config_available = Arc::new(AtomicBool::new(true));
-        let config_available_clone = Arc::clone(&config_available);
-
-        let status_clone = Arc::clone(&status);
-        let time_clone = Arc::clone(&current_time_us);
+        let shared = SharedPlaybackState {
+            status: Arc::new(Mutex::new(PlaybackStatus::Stopped)),
+            current_time_us: Arc::new(Mutex::new(0)),
+            config_available: Arc::new(AtomicBool::new(true)),
+            midi_snapshot: Arc::new(Mutex::new(LiveInputSnapshot::default())),
+            keyboard_status: Arc::new(Mutex::new(ServiceStatus::default())),
+            midi_queued: Arc::new(AtomicUsize::new(0)),
+            midi_overflow: Arc::new(AtomicBool::new(false)),
+        };
+        let worker_state = shared.clone();
         let cb = Arc::new(event_callback);
-        let midi_snapshot = Arc::new(Mutex::new(LiveInputSnapshot::default()));
-        let worker_snapshot = Arc::clone(&midi_snapshot);
-        let keyboard_status = Arc::new(Mutex::new(ServiceStatus::default()));
-        let worker_keyboard_status = Arc::clone(&keyboard_status);
-        let midi_queued = Arc::new(AtomicUsize::new(0));
-        let midi_overflow = Arc::new(AtomicBool::new(false));
-        let worker_queued = Arc::clone(&midi_queued);
-        let worker_overflow = Arc::clone(&midi_overflow);
 
         let worker_handle = std::thread::spawn(move || {
             run_playback_loop(
@@ -390,31 +391,19 @@ impl PlaybackEngine {
                 send_input_enabled,
                 audio_synth,
                 cmd_rx,
-                status_clone,
-                time_clone,
-                config_available_clone,
+                worker_state,
                 cb,
-                worker_snapshot,
-                worker_keyboard_status,
-                worker_queued,
-                worker_overflow,
             );
         });
 
         Self {
             cmd_tx,
-            status,
-            current_time_us,
-            config_available,
+            shared,
             worker_handle: Some(worker_handle),
-            midi_snapshot,
-            keyboard_status,
-            midi_queued,
-            midi_overflow,
         }
     }
 
-    pub fn keyboard_status(&self) -> ServiceStatus { self.keyboard_status.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+    pub fn keyboard_status(&self) -> ServiceStatus { self.shared.keyboard_status.lock().unwrap_or_else(|e| e.into_inner()).clone() }
     pub fn observe_keyboard(&self, status: ServiceStatus) { let _ = self.cmd_tx.send(Command::ObserveKeyboard(status)); }
     pub fn midi_start(&self, generation: u64) { let _ = self.cmd_tx.send(Command::MidiStart(generation)); }
     /// Wait for previously submitted worker commands without involving the UI thread.
@@ -425,20 +414,20 @@ impl PlaybackEngine {
     }
     pub fn midi_stop(&self) { let _ = self.cmd_tx.send(Command::MidiStop); }
     pub fn midi_message(&self, generation: u64, message: MidiMessage) {
-        let mut queued = self.midi_queued.load(Ordering::Acquire);
+        let mut queued = self.shared.midi_queued.load(Ordering::Acquire);
         loop {
-            if queued >= 4096 { self.midi_overflow.store(true, Ordering::Release); return; }
-            match self.midi_queued.compare_exchange_weak(queued, queued + 1, Ordering::AcqRel, Ordering::Acquire) {
+            if queued >= 4096 { self.shared.midi_overflow.store(true, Ordering::Release); return; }
+            match self.shared.midi_queued.compare_exchange_weak(queued, queued + 1, Ordering::AcqRel, Ordering::Acquire) {
                 Ok(_) => break,
                 Err(current) => queued = current,
             }
         }
         if self.cmd_tx.send(Command::MidiMessage(generation, message)).is_err() {
-            self.midi_queued.fetch_sub(1, Ordering::AcqRel);
+            self.shared.midi_queued.fetch_sub(1, Ordering::AcqRel);
         }
     }
     pub fn midi_gate(&self, allowed: bool) { let _ = self.cmd_tx.send(Command::MidiGate(allowed)); }
-    pub fn midi_snapshot(&self) -> LiveInputSnapshot { self.midi_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+    pub fn midi_snapshot(&self) -> LiveInputSnapshot { self.shared.midi_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone() }
     pub fn prepare_keyboard(&self) -> Result<(), String> {
         let (tx, rx) = crossbeam_channel::bounded(1);
         self.cmd_tx.send(Command::PrepareKeyboard(tx)).map_err(|e| e.to_string())?;
@@ -467,7 +456,7 @@ impl PlaybackEngine {
 
     /// Block every playback source (including native hotkeys) while its config is unavailable.
     pub fn set_config_available(&self, available: bool) {
-        self.config_available.store(available, Ordering::Release);
+        self.shared.config_available.store(available, Ordering::Release);
         if !available { self.stop(); }
     }
 
@@ -532,7 +521,7 @@ impl PlaybackEngine {
     }
 
     pub fn load_song(&self, song: ParsedMidi) {
-        let _ = self.cmd_tx.send(Command::LoadSong(song));
+        let _ = self.cmd_tx.send(Command::LoadSong(Arc::new(song)));
     }
 
     pub fn panic(&self) {
@@ -564,7 +553,7 @@ impl PlaybackEngine {
     }
 
     pub fn set_mapping(&self, mapping: NoteKeyMapping) {
-        let _ = self.cmd_tx.send(Command::SetMapping(mapping));
+        let _ = self.cmd_tx.send(Command::SetMapping(Box::new(mapping)));
     }
 
     pub fn tap_note(&self, pitch: u8, listen_mode: bool) {
@@ -580,11 +569,11 @@ impl PlaybackEngine {
     }
 
     pub fn get_status(&self) -> PlaybackStatus {
-        *self.status.lock().unwrap()
+        *self.shared.status.lock().unwrap()
     }
 
     pub fn get_current_time_us(&self) -> u64 {
-        *self.current_time_us.lock().unwrap()
+        *self.shared.current_time_us.lock().unwrap()
     }
 }
 
@@ -782,13 +771,7 @@ fn next_paged_group(
     from_index: usize,
     muted_tracks: &HashSet<usize>,
     track_volumes: &HashMap<usize, f32>,
-    key_markers_enabled: bool,
-    key_markers: &[KeyChangeMarker],
-    key_offset: i8,
-    transpose_mode: TransposeMode,
-    min_pitch: u8,
-    max_pitch: u8,
-    playable_notes: &[u8],
+    map_pitch: impl Fn(u8, u64) -> Option<u8>,
     mapping: &NoteKeyMapping,
     current_page: Option<usize>,
 ) -> Option<(u64, usize)> {
@@ -807,21 +790,7 @@ fn next_paged_group(
         if ((ev.velocity as f32) * track_vol).round() <= 0.0 {
             continue;
         }
-        let active_marker = if key_markers_enabled {
-            get_active_marker(key_markers, (ev.time_us + 10_000) / 1000)
-        } else {
-            None
-        };
-        let active_key_offset = active_marker.map(|m| m.key_offset).unwrap_or(key_offset);
-        let active_transpose_mode = active_marker.and_then(|m| m.transpose).unwrap_or(transpose_mode);
-        let Some(mapped_note) = process_note_pitch(
-            ev.note,
-            active_key_offset,
-            active_transpose_mode,
-            min_pitch,
-            max_pitch,
-            playable_notes,
-        ) else {
+        let Some(mapped_note) = map_pitch(ev.note, ev.time_us) else {
             continue;
         };
         if let Some(page) = mapping.note_page(mapped_note) {
@@ -848,15 +817,18 @@ fn run_playback_loop(
     mut send_input: bool,
     mut audio_synth: Option<AudioSynth>,
     cmd_rx: Receiver<Command>,
-    status_arc: Arc<Mutex<PlaybackStatus>>,
-    time_arc: Arc<Mutex<u64>>,
-    config_available: Arc<AtomicBool>,
+    shared: SharedPlaybackState,
     callback: Arc<dyn Fn(PlayerEvent) + Send + Sync>,
-    midi_snapshot: Arc<Mutex<LiveInputSnapshot>>,
-    keyboard_status: Arc<Mutex<ServiceStatus>>,
-    midi_queued: Arc<AtomicUsize>,
-    midi_overflow: Arc<AtomicBool>,
 ) {
+    let SharedPlaybackState {
+        status: status_arc,
+        current_time_us: time_arc,
+        config_available,
+        midi_snapshot,
+        keyboard_status,
+        midi_queued,
+        midi_overflow,
+    } = shared;
     let mut key_sim = KeySimulator::new();
     let mut manual_mode_switch: Option<(bool, Sender<Result<(), String>>)> = None;
     let mut manual_timbre_switch: Option<(GuitarTimbre, Sender<Result<(), String>>)> = None;
@@ -929,7 +901,6 @@ fn run_playback_loop(
     let mut mapping = mapping;
     let mut all_keys = mapping.all_keys();
     let (mut min_pitch, mut max_pitch) = mapping.pitch_range();
-    let mut playable_notes = mapping.playable_notes().to_vec();
     let mut wheel_attacks: Vec<WheelAttack> = Vec::new();
     let mut arrangement = ArrangementState::default();
     let mut arrangement_clear_at = None;
@@ -1365,7 +1336,6 @@ fn run_playback_loop(
                     rebuild_notes = note_processing.merge_notes;
                     rebuild_chords = true;
                     durations = note_durations(&new_song.events);
-                    let new_song = Arc::new(new_song);
                     source_song = Some(Arc::clone(&new_song));
                     current_song = Some(new_song);
                     current_us = 0;
@@ -1541,8 +1511,7 @@ fn run_playback_loop(
                     let (new_min, new_max) = new_mapping.pitch_range();
                     min_pitch = new_min;
                     max_pitch = new_max;
-                    playable_notes = new_mapping.playable_notes().to_vec();
-                    mapping = new_mapping;
+                    mapping = *new_mapping;
                     if let Some(ref synth) = audio_synth {
                         sync_synth_timing(synth, listen_mode, synth_mode, game_preview_follow_note_timing, &mapping);
                     }
@@ -1614,6 +1583,27 @@ fn run_playback_loop(
                 rebuild_chords = true;
             }
         }
+        // Planning, page switches and NoteOn must agree on the same 10 ms marker lookahead.
+        let marker_at = |time_us: u64| {
+            if key_markers_enabled {
+                get_active_marker(&key_markers, (time_us + 10_000) / 1000)
+            } else {
+                None
+            }
+        };
+        let key_offset_at = |time_us| marker_at(time_us).map_or(key_offset, |m| m.key_offset);
+        let map_pitch = |pitch, time_us| {
+            let marker = marker_at(time_us);
+            process_note_pitch(
+                pitch,
+                marker.map_or(key_offset, |m| m.key_offset),
+                marker.and_then(|m| m.transpose).unwrap_or(transpose_mode),
+                min_pitch,
+                max_pitch,
+                mapping.playable_notes(),
+            )
+        };
+
         if rebuild_chords {
             if status == PlaybackStatus::Playing { key_sim.cancel_wheel(); }
             rebuild_chords = false;
@@ -1625,20 +1615,6 @@ fn run_playback_loop(
                                 * track_volumes.get(&event.track_index).copied().unwrap_or(1.0))
                             .round()
                                 > 0.0
-                    };
-                    let transform = |pitch, time_us: u64| {
-                        let marker = key_markers_enabled
-                            .then(|| get_active_marker(&key_markers, (time_us + 10_000) / 1000))
-                            .flatten();
-                        let offset = marker.map(|m| m.key_offset).unwrap_or(key_offset);
-                        process_note_pitch(
-                            pitch,
-                            offset,
-                            marker.and_then(|m| m.transpose).unwrap_or(transpose_mode),
-                            min_pitch,
-                            max_pitch,
-                            &playable_notes,
-                        )
                     };
                     let start = GuitarPlanStart {
                         from_index: 0,
@@ -1661,14 +1637,8 @@ fn run_playback_loop(
                         start,
                         note_processing.chord_detection_milliseconds,
                         enabled,
-                        transform,
-                        |time_us| {
-                            key_markers_enabled
-                                .then(|| get_active_marker(&key_markers, (time_us + 10_000) / 1000))
-                                .flatten()
-                                .map(|m| m.key_offset)
-                                .unwrap_or(key_offset)
-                        },
+                        map_pitch,
+                        key_offset_at,
                     )
                     .notes;
                 }
@@ -1703,14 +1673,12 @@ fn run_playback_loop(
                         && ((event.velocity as f32) * track_volumes.get(&event.track_index).copied().unwrap_or(1.0)).round() > 0.0;
                 let pad_only = mapping.is_pad_only();
                 let transform = |pitch, time_us: u64| {
-                    let marker = key_markers_enabled.then(|| get_active_marker(&key_markers, (time_us + 10_000) / 1000)).flatten();
-                    let offset = marker.map(|m| m.key_offset).unwrap_or(key_offset);
                     if pad_only {
                         // A pad plays a harmony independently of the melody keyboard's range.
+                        let offset = key_offset_at(time_us);
                         return Some(crate::midi::transpose::fold_note_by_octaves(i32::from(pitch) + i32::from(offset), 0, 127) as u8);
                     }
-                    process_note_pitch(pitch, offset, marker.and_then(|m| m.transpose).unwrap_or(transpose_mode),
-                        min_pitch, max_pitch, &playable_notes)
+                    map_pitch(pitch, time_us)
                 };
                 if mapping.chord_wheel().is_some() {
                     let start = GuitarPlanStart {
@@ -1730,13 +1698,7 @@ fn run_playback_loop(
                         note_processing.chord_detection_milliseconds,
                         enabled,
                         transform,
-                        |time_us| {
-                            key_markers_enabled
-                                .then(|| get_active_marker(&key_markers, (time_us + 10_000) / 1000))
-                                .flatten()
-                                .map(|m| m.key_offset)
-                                .unwrap_or(key_offset)
-                        },
+                        key_offset_at,
                     );
                     omissions = (plan.omitted_melody, plan.omitted_accompaniment);
                     plan.notes
@@ -2148,13 +2110,7 @@ fn run_playback_loop(
                         event_idx,
                         &muted_tracks,
                         &track_volumes,
-                        key_markers_enabled,
-                        &key_markers,
-                        key_offset,
-                        transpose_mode,
-                        min_pitch,
-                        max_pitch,
-                        &playable_notes,
+                        map_pitch,
                         &mapping,
                         current_page,
                     ) {
@@ -2393,17 +2349,6 @@ fn run_playback_loop(
             } else if ev.is_note_on && ev.velocity > 0 {
                 let effective_vel = ((ev.velocity as f32) * track_vol).round().clamp(0.0, 127.0) as u8;
 
-                // Look up dynamic key marker with 10ms lookahead (parity with WPF)
-                let active_marker = if key_markers_enabled {
-                    let target_ms = (ev.time_us + 10_000) / 1000;
-                    get_active_marker(&key_markers, target_ms)
-                } else {
-                    None
-                };
-
-                let active_key_offset = active_marker.map(|m| m.key_offset).unwrap_or(key_offset);
-                let active_transpose_mode = active_marker.and_then(|m| m.transpose).unwrap_or(transpose_mode);
-
                 if !muted_tracks.contains(&ev.track_index) && effective_vel > 0 {
                     let adapted_timing = !listen_mode
                         || (synth_mode == SynthMode::Adapted && game_preview_follow_note_timing);
@@ -2420,14 +2365,7 @@ fn run_playback_loop(
                     let mapped_note = if listen_mode && synth_mode == SynthMode::Raw && mapping.is_pad_only() {
                         Some(ev.note)
                     } else {
-                        process_note_pitch(
-                            ev.note,
-                            active_key_offset,
-                            active_transpose_mode,
-                            min_pitch,
-                            max_pitch,
-                            &playable_notes,
-                        )
+                        map_pitch(ev.note, ev.time_us)
                     };
                     let chord = (!listen_mode).then(|| chord_notes.get(owner_index).copied().flatten()).flatten();
                     let chord_pad = chord.is_some_and(|note| note.trigger && !restoring);

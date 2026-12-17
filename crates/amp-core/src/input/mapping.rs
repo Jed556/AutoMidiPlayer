@@ -756,8 +756,7 @@ pub fn parse_key_str(s: &str) -> Option<Key> {
             if trimmed.chars().count() == 1 {
                 let c = trimmed.chars().next().unwrap();
                 char_to_key(c)
-            } else if trimmed.starts_with('^') {
-                let rest = &trimmed[1..];
+            } else if let Some(rest) = trimmed.strip_prefix('^') {
                 if rest.chars().count() == 1 {
                     let c = rest.chars().next().unwrap();
                     char_to_key(c)

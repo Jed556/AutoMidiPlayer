@@ -42,7 +42,7 @@ fn ignores_version_dll_beside_executable_and_in_working_directory() {
     // process-wide. A deliberately invalid DLL makes an unsafe load fail.
     let directory = std::env::temp_dir().join(format!("amp-dll-search-{}", std::process::id()));
     std::fs::create_dir(&directory).unwrap();
-    let result = (|| {
+    let result = {
         let executable = directory.join("dll-search-test.exe");
         std::fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
         std::fs::write(directory.join("VERSION.dll"), b"not a Windows DLL").unwrap();
@@ -52,7 +52,7 @@ fn ignores_version_dll_beside_executable_and_in_working_directory() {
             .current_dir(&directory)
             .output()
             .unwrap()
-    })();
+    };
     std::fs::remove_dir_all(&directory).unwrap();
     assert!(
         result.status.success(),

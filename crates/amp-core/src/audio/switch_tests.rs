@@ -155,8 +155,8 @@ fn inferred_pad_preview_plays_the_entire_chord_without_a_lead_accent() {
             _ => {}
         }
     }
-    for (strum, level) in attacks.chunks_exact(4).zip([48, 40]) {
-        assert_eq!(strum, [62, 65, 67, 71].map(|note| (note, level)));
+    for (strum, level) in attacks.as_chunks::<4>().0.iter().zip([48, 40]) {
+        assert_eq!(*strum, [62, 65, 67, 71].map(|note| (note, level)));
     }
 }
 

@@ -119,7 +119,7 @@ fn create_session(app: &AppHandle) -> Result<Session, String> {
             .ok_or("Main window is unavailable")?
             .hwnd()
             .map_err(|error| error.to_string())?
-            .0 as *mut std::ffi::c_void,
+            .0,
     );
     #[cfg(not(target_os = "windows"))]
     let hwnd = None;
