@@ -11,6 +11,8 @@ export interface SourceHealthResponse {
   httpStatus: number;
   elapsedMs: number;
   body: unknown;
+  device?: unknown;
+  verificationRequired?: boolean;
 }
 
 interface SourceVersions {

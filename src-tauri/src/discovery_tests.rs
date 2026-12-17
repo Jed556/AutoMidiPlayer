@@ -802,10 +802,11 @@ fn hosted_source_preview_and_import() {
     let s = &preset;
     let db = amp_core::LibraryDatabase::new(Some(temp.path().join("library.db"))).unwrap();
     tauri::async_runtime::block_on(async {
-        let paths = s.current_manifest(false).await.unwrap().paths;
-        let bytes = fetch(endpoint(s, &paths, "browse", "").unwrap(), 2 * 1024 * 1024)
-            .await
-            .unwrap();
+        let access = s.current_manifest(false).await.unwrap();
+        let url = endpoint(s, &access.paths, "browse", "").unwrap();
+        let bitmidi::Route::Hosted(bytes) = bitmidi::route(s, &access, url, 2 * 1024 * 1024).await.unwrap() else {
+            panic!("The hosted route requires interactive verification");
+        };
         let page: Value = serde_json::from_slice(&bytes).unwrap();
         let item = page["items"]
             .as_array()
@@ -848,6 +849,97 @@ fn hosted_source_preview_and_import() {
         assert_eq!(songs.len(), 1);
         assert_eq!(songs[0].path, dest.to_string_lossy());
     });
+}
+
+#[test]
+#[cfg(target_os = "windows")]
+#[ignore = "Starts a private Windows WebView and contacts BitMidi. Run in its own process."]
+fn bitmidi_browser_session() {
+    let mut context = tauri::generate_context!();
+    context.config_mut().app.windows.clear();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let app = tauri::Builder::default().any_thread().build(context).unwrap();
+    app.run_return(move |handle, event| {
+        if !matches!(event, tauri::RunEvent::Ready) { return; }
+        let mut source = sources().iter().find(|s| s.id == "bitmidi").unwrap().clone();
+        source.browser.app = Some(handle.clone());
+        let tx = tx.clone();
+        let app = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let result = tokio::time::timeout(Duration::from_secs(70), async {
+                let access = source.current_manifest(false).await?;
+                if !bitmidi::active(&source, &access) {
+                    return Err("The deployed manifest does not declare the reviewed origin".to_owned());
+                }
+                let report = bitmidi::probe(&source, true).await;
+                if report["reachable"] != true { return Err(format!("Probe failed: {report}")); }
+                let health = health::source_health(&source, false).await?;
+                if !health.device.is_some_and(|result| result["reachable"] == true) {
+                    return Err("Expected the live device result alongside the add-on report".into());
+                }
+                for query in ["", "piano"] {
+                    let bytes = bitmidi::catalog(&source, query, None, None, None).await?;
+                    let page: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                    if page["items"].as_array().is_none_or(|items| items.len() != 25) {
+                        return Err("Unexpected page".into());
+                    }
+                }
+                let url = bitmidi::media_url(&source, "77261")?;
+                let bytes = cloudflare::get(&source, url, 8 * 1024 * 1024, false).await?.success()?;
+                amp_core::parse_midi_bytes(&bytes).map_err(|_| "Invalid MIDI".to_owned())?;
+                cloudflare::check_cancellation(&app).await?;
+                Ok::<_,String>(())
+            }).await;
+            let _ = tx.send(result);
+            cloudflare::close_sessions(&app);
+            app.exit(0);
+        });
+    });
+    rx.recv_timeout(Duration::from_secs(2)).unwrap().unwrap().unwrap();
+}
+
+#[test]
+fn bitmidi_is_an_official_opt_in_source_with_separate_media_and_api_origins() {
+    let directory = discovery_directory();
+    let source = directory.iter().find(|s| s.id == "bitmidi").unwrap();
+    assert!(source.verified && source.shared_midi);
+    assert!(!preset_ids().contains(&"bitmidi"));
+    assert!(preset_ids().contains(&"nanomidi"));
+    let settings = json!({"midiSources": [{"id": "bitmidi", "enabled": true}]});
+    assert_eq!(enabled_sources(directory, &settings)[0].id, "bitmidi");
+    assert_eq!(
+        endpoint(source, &source.endpoints, "health", "").unwrap().as_str(),
+        "https://amp-source-bitmidi.vercel.app/api/health"
+    );
+    assert_eq!(source.media_origins, ["https://bitmidi.com"]);
+    assert!(resolve_image_url(source, source.icon.as_deref().unwrap()).is_ok());
+    let mut document = json!({"id":"bitmidi","protocolVersion":1,"endpoints":source.endpoints});
+    assert!(!bitmidi::active(source, &published_manifest(source, &document).unwrap()));
+    document["cloudflare"] = json!({"origin":"https://unexpected.example"});
+    assert!(!published_manifest(source,&document).unwrap().cloudflare);
+    document["cloudflare"] = json!({"origin":"https://bitmidi.com"});
+    assert!(bitmidi::active(source,&published_manifest(source,&document).unwrap()));
+    let mut untrusted = source.clone();
+    untrusted.verified = false;
+    assert!(untrusted.challenge_origin().is_none());
+}
+
+#[test]
+fn custom_cloudflare_access_is_bound_to_the_installed_public_origin() {
+    let mut document = json!({"id":"bitmidi","name":"Custom","protocolVersion":1,
+        "endpoints":{"browse":"/browse"},"cloudflare":{"origin":"https://bitmidi.com"}});
+    let install = |doc: &Value| CustomSource {
+        manifest_url: "https://example.org/manifest.json".into(),
+        manifest: custom::Manifest::parse(doc, "https://example.org").unwrap(),
+    }.descriptor().unwrap();
+    assert!(install(&document).challenge_origin().is_none());
+    document["cloudflare"]["origin"] = json!("https://example.org");
+    let s = install(&document);
+    assert_eq!(s.challenge_origin(), Some("https://example.org"));
+    assert!(s.installed_access().cloudflare);
+    assert!(!bitmidi::active(&s,&s.installed_access()));
+    document["auth"] = json!({"cookieName":"amp","status":"/status"});
+    assert!(install(&document).challenge_origin().is_none());
 }
 
 #[test]

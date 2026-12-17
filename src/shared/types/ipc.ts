@@ -290,7 +290,7 @@ export interface OnlineMidiApi {
   directory(): Promise<DiscoverySource[]>;
   resolveSource(manifestUrl: string): Promise<MidiSourceInstallation>;
   checkConnection(manifestUrl: string, sourceId: string, localOnly?: boolean): Promise<SourceConnectionCheck>;
-  health(sourceId: string): Promise<SourceHealthResponse>;
+  health(sourceId: string, interactive?: boolean): Promise<SourceHealthResponse>;
   takePendingDeepLinks(): Promise<string[]>;
   onDeepLinkAddSource(callback: () => void): () => void;
   downloads(): Promise<[sourceId: string, itemId: string, path: string][]>;

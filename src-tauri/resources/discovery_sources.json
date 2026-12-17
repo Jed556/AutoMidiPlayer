@@ -18,5 +18,27 @@
       "https://api.nanomidi.net"
     ],
     "sharedMidi": true
+  },
+  {
+    "id": "bitmidi",
+    "name": "BitMidi",
+    "protocolVersion": 1,
+    "templateVersion": "0.3.2",
+    "origin": "https://amp-source-bitmidi.vercel.app",
+    "cloudflare": { "origin": "https://bitmidi.com" },
+    "icon": "https://bitmidi.com/apple-touch-icon.png",
+    "endpoints": {
+      "browse": "/api/browse",
+      "search": "/api/search",
+      "details": "/api/details?id={id}",
+      "preview": "/api/preview?id={id}",
+      "download": "/api/download?id={id}",
+      "health": "/api/health"
+    },
+    "mediaOrigins": [
+      "https://bitmidi.com"
+    ],
+    "sharedMidi": true,
+    "optInOnly": true
   }
 ]

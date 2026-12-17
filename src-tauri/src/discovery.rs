@@ -1,5 +1,7 @@
 //! Bundled presets and locally installed manifests share the catalog API. Only presets are verified.
 pub(crate) mod auth;
+mod bitmidi;
+pub(crate) mod cloudflare;
 mod compatibility;
 mod custom;
 pub(crate) mod health;
@@ -30,6 +32,7 @@ struct ManifestAccess {
     paths: Endpoints,
     warning: Option<SourceWarning>,
     use_credentials: bool,
+    cloudflare: bool,
 }
 
 struct PublishedManifest {
@@ -41,6 +44,8 @@ impl ManifestAccess {
     async fn fetch_api(&self, source: &Source, url: Url, limit: usize) -> Result<Vec<u8>, String> {
         if self.use_credentials {
             auth::fetch_api(source, url, limit).await
+        } else if self.cloudflare && source.challenge_origin() == Some(&source.origin) {
+            cloudflare::get(source, url, limit, true).await?.success()
         } else {
             source.fetch_endpoint(url, limit, EndpointKind::Api).await
         }
@@ -66,6 +71,12 @@ pub struct Source {
     media_origins: Vec<String>,
     #[serde(default)]
     shared_midi: bool,
+    #[serde(default, skip_serializing)]
+    opt_in_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cloudflare: Option<cloudflare::Config>,
+    #[serde(skip)]
+    browser: cloudflare::Browser,
     #[serde(default, skip_deserializing)]
     verified: bool,
     #[serde(skip)]
@@ -94,7 +105,12 @@ pub fn discovery_directory() -> &'static [Source] {
 }
 
 pub fn preset_ids() -> Vec<&'static str> {
-    sources().iter().map(|s| s.id.as_str()).collect()
+    // Some sources can require interactive verification on the user's device.
+    sources()
+        .iter()
+        .filter(|s| !s.opt_in_only)
+        .map(|s| s.id.as_str())
+        .collect()
 }
 
 pub fn seed_default_sources(settings: &amp_core::settings::SettingsStore) -> Result<bool, String> {
@@ -284,6 +300,7 @@ impl Source {
             paths: self.endpoints.clone(),
             warning: compatibility.warning,
             use_credentials: self.auth.is_some() && compatibility.accounts_supported,
+            cloudflare: self.challenge_origin().is_some(),
         }
     }
 
@@ -443,6 +460,9 @@ fn published_manifest(s: &Source, manifest: &Value) -> Result<ManifestAccess, St
         paths,
         warning: compatibility.warning,
         use_credentials: s.auth.is_some() && auth_matches && compatibility.accounts_supported,
+        cloudflare: declared_auth.is_none() && s.challenge_origin().is_some_and(|origin| {
+            manifest["cloudflare"]["origin"].as_str() == Some(origin)
+        }),
     })
 }
 
@@ -494,7 +514,8 @@ pub async fn discovery_catalog(
     item_id: Option<String>,
     filter_field: Option<String>,
 ) -> Result<Value, String> {
-    let s = source(&state.settings, &source_id)?;
+    let mut s = source(&state.settings, &source_id)?;
+    s.browser.app = Some(app.clone());
     let mut response = fetch_catalog(&s, query, cursor, item_id, filter_field).await?;
     if s.auth.is_none() && !s.unsupported_auth {
         let index = Arc::clone(&state.discovery_index);
@@ -581,9 +602,13 @@ async fn fetch_catalog(s: &Source, query: String, cursor: Option<String>,
     }
     let refresh = async {
         let access = s.current_manifest(false).await?;
-        let bytes = access
-            .fetch_api(s, catalog_url(&access.paths)?, 2 * 1024 * 1024)
-            .await?;
+        let url = catalog_url(&access.paths)?;
+        let bytes = match bitmidi::route(s, &access, url, 2 * 1024 * 1024).await? {
+            bitmidi::Route::Hosted(bytes) => bytes,
+            bitmidi::Route::VerifyOnDevice => {
+                bitmidi::catalog(s, &query, cursor.as_deref(), item_id.as_deref(), filter_field.as_deref()).await?
+            }
+        };
         tauri::async_runtime::spawn_blocking(move || {
             let data: Value =
                 serde_json::from_slice(&bytes).map_err(|_| "Invalid catalog JSON".to_owned())?;
@@ -738,7 +763,8 @@ pub async fn discovery_media(
     let settings = state.settings.get().map_err(|e| e.to_string())?;
     let folder = download_folder(&root, &settings);
     let art_folder = album_art_folder(&root, &settings);
-    let src = source(&state.settings, &source_id)?;
+    let mut src = source(&state.settings, &source_id)?;
+    src.browser.app = Some(app.clone());
     let result = download_media(
         &root,
         &folder,
@@ -846,22 +872,39 @@ async fn preview_media(
 async fn fetch_midi(s: &Source, id: &str, action: &str) -> Result<Vec<u8>, String> {
     let access = s.current_manifest(false).await?;
     let url = endpoint(s, &access.paths, action, id)?;
-    let data = access.fetch_api(s, url, 64 * 1024).await?;
-    let link: Value = serde_json::from_slice(&data).map_err(|_| "Invalid media response")?;
-    let link = link["url"].as_str().ok_or("Missing media URL")?;
-    let url = if s.verified {
-        locked_url(&s.origin, link, &s.media_origins)?
-    } else {
-        Url::parse(&s.origin)
-            .and_then(|origin| origin.join(link))
-            .map_err(|_| "Invalid MIDI URL")?
+    let url = match bitmidi::route(s, &access, url, 64 * 1024).await? {
+        bitmidi::Route::Hosted(bytes) => media_url(s, bytes)?,
+        bitmidi::Route::VerifyOnDevice => {
+            let media = bitmidi::media_url(s, id)?;
+            if !s.browser.active(s) {
+                cloudflare::probe(s, Url::parse(bitmidi::PROBE).unwrap(), 1024 * 1024, true).await?.success()?;
+            }
+            media
+        },
     };
-    let bytes = s.fetch(url, 8 * 1024 * 1024).await?;
+    let limit = 8 * 1024 * 1024;
+    let bytes = if access.cloudflare && s.challenge_origin() == Some(url.origin().ascii_serialization().as_str()) {
+        cloudflare::get(s, url, limit, false).await?.success()?
+    } else {
+        s.fetch(url, limit).await?
+    };
     if !bytes.starts_with(b"MThd") {
         return Err("Expected a MIDI file".into());
     }
     amp_core::parse_midi_bytes(&bytes).map_err(|_| "Invalid MIDI file")?;
     Ok(bytes)
+}
+
+fn media_url(s: &Source, data: Vec<u8>) -> Result<Url, String> {
+    let link: Value = serde_json::from_slice(&data).map_err(|_| "Invalid media response")?;
+    let link = link["url"].as_str().ok_or("Missing media URL")?;
+    if s.verified {
+        locked_url(&s.origin, link, &s.media_origins)
+    } else {
+        Url::parse(&s.origin)
+            .and_then(|origin| origin.join(link))
+            .map_err(|_| "Invalid MIDI URL".into())
+    }
 }
 
 fn download_stem(title: &str) -> String {
@@ -1024,7 +1067,8 @@ pub async fn discovery_preview(
     source_id: String,
     id: String,
 ) -> Result<PreviewHandle, String> {
-    let s = source(&state.settings, &source_id)?;
+    let mut s = source(&state.settings, &source_id)?;
+    s.browser.app = Some(webview.app_handle().clone());
     let bytes = if s.auth.is_some() {
         if id.is_empty() || id.len() > 512 { return Err("Invalid item ID".into()); }
         fetch_midi(&s, &id, "preview").await?

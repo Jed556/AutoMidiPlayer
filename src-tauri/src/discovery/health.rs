@@ -1,6 +1,6 @@
 use super::{
-    custom, endpoint, installed_or_directory_source, read_limited, ManifestAccess, Source,
-    SourceWarning,
+    bitmidi, cloudflare, custom, endpoint, installed_or_directory_source, read_limited,
+    ManifestAccess, Source, SourceWarning,
 };
 use reqwest::StatusCode;
 use serde::Serialize;
@@ -32,6 +32,10 @@ pub struct HealthResponse {
     pub(super) http_status: u16,
     pub(super) elapsed_ms: u128,
     pub(super) body: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) device: Option<Value>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(super) verification_required: bool,
 }
 
 impl Source {
@@ -62,9 +66,7 @@ pub(super) async fn read_health(
 ) -> Result<HealthResponse, String> {
     let status = response.status();
     let body = match read_limited(response, 128 * 1024).await {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
-            Value::String(String::from_utf8_lossy(&bytes).chars().take(4096).collect())
-        }),
+        Ok(bytes) => health_body(&bytes),
         Err(error) if status.is_server_error() => Value::String(error),
         Err(error) => return Err(error),
     };
@@ -72,22 +74,66 @@ pub(super) async fn read_health(
         http_status: status.as_u16(),
         elapsed_ms: start.elapsed().as_millis(),
         body,
+        device: None,
+        verification_required: false,
+    })
+}
+
+fn health_body(bytes: &[u8]) -> Value {
+    serde_json::from_slice(bytes).unwrap_or_else(|_| {
+        Value::String(String::from_utf8_lossy(bytes).chars().take(4096).collect())
     })
 }
 
 #[tauri::command]
 pub async fn discovery_health(
+    app: tauri::AppHandle,
     state: tauri::State<'_, super::super::AppState>,
     source_id: String,
+    interactive: Option<bool>,
 ) -> Result<HealthResponse, String> {
-    let source = installed_or_directory_source(&state.settings, &source_id)?;
+    let mut source = installed_or_directory_source(&state.settings, &source_id)?;
+    source.browser.app = Some(app);
+    source_health(&source, interactive.unwrap_or(false)).await
+}
+
+pub(super) async fn source_health(
+    source: &Source,
+    interactive: bool,
+) -> Result<HealthResponse, String> {
     let mut paths = source.known_endpoints();
     if !paths.contains_key("health") {
         paths = source.current_manifest(true).await?.paths;
     }
-    let url = endpoint(&source, &paths, "health", "")?;
+    let access = if source.challenge_origin().is_some() {
+        source.current_manifest(false).await.ok()
+    } else {
+        None
+    };
+    let url = endpoint(
+        source,
+        access.as_ref().map_or(&paths, |a| &a.paths),
+        "health",
+        "",
+    )?;
     // Health never uses saved account cookies, including for a disconnected add-on.
     let start = Instant::now();
+    if access.as_ref().is_some_and(|a| a.cloudflare)
+        && source.challenge_origin() == Some(&source.origin)
+    {
+        let reply = cloudflare::probe(source, url, 128 * 1024, interactive).await?;
+        return Ok(HealthResponse {
+            http_status: reply.status.as_u16(),
+            elapsed_ms: start.elapsed().as_millis(),
+            body: if reply.challenge {
+                serde_json::json!({"verificationRequired":true})
+            } else {
+                health_body(&reply.bytes)
+            },
+            device: None,
+            verification_required: reply.challenge,
+        });
+    }
     let response = custom::client_for(&url)?
         .get(url)
         .timeout(Duration::from_secs(12))
@@ -95,5 +141,16 @@ pub async fn discovery_health(
         .send()
         .await
         .map_err(|e| e.without_url().to_string())?;
-    read_health(response, start).await
+    let mut report = read_health(response, start).await?;
+    if (200..300).contains(&report.http_status)
+        && access.as_ref().is_some_and(|a| bitmidi::active(source, a))
+    {
+        let challenge = bitmidi::needs_verification(&report.body);
+        if source.browser.active(source) || (challenge && interactive) {
+            report.device = Some(bitmidi::probe(source, interactive).await);
+        } else {
+            report.verification_required = challenge;
+        }
+    }
+    Ok(report)
 }

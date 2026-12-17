@@ -1202,7 +1202,10 @@ async fn update_app_settings(
         if let Some(sources) = settings.get("midiSources") {
             let changed = &preferences.get()?["midiSources"] != sources;
             discovery::auth::change_sources(&preferences, sources, || preferences.update(&settings))?;
-            if changed { let _ = app.emit("library:updated", ()); }
+            if changed {
+                discovery::cloudflare::close_disconnected(&app, sources);
+                let _ = app.emit("library:updated", ());
+            }
         } else {
             preferences.update(&settings)?;
         }
@@ -1247,6 +1250,7 @@ fn played_note_logging_enabled(settings: &serde_json::Value) -> bool {
 #[tauri::command]
 async fn reset_app_settings(state: State<'_, AppState>, app: AppHandle) -> Result<bool, String> {
     state.midi_input.reset();
+    discovery::cloudflare::close_sessions(&app);
     let preferences = Arc::clone(&state.settings);
     tauri::async_runtime::spawn_blocking(move ||
         discovery::auth::change_sources(&preferences, &serde_json::Value::Null, || preferences.reset())
@@ -1293,6 +1297,7 @@ async fn clear_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<()
         let _update = updates.lock().map_err(|e| e.to_string())?;
         artwork_watchers.lock().map_err(|e| e.to_string())?.clear();
         amp_core::legacy_migration::prevent_reimport().map_err(|e| e.to_string())?;
+        discovery::cloudflare::close_sessions(&app);
         storage::clear_data_files()?;
         configs.lock().map_err(|e| e.to_string())?.reset()?;
         // Refresh process targets without broadcasting events to stale stores.
@@ -2920,6 +2925,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                discovery::cloudflare::close_sessions(window.app_handle());
+            }
             if let Some(state) = window.app_handle().try_state::<AppState>() {
                 match event {
                     tauri::WindowEvent::Focused(focused) => {

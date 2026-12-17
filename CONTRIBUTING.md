@@ -26,6 +26,10 @@ Set `templateVersion` to the upstream template release your add-on implements, c
 
 Official sources publish their current paths at `/manifest.json` on their registered HTTPS origin. AMP refreshes the manifest on connection and caches it for five minutes during use. The application retains the registered source identity, media origins, and account contract.
 
+Public JSON sources protected by Cloudflare can declare `"cloudflare": { "origin": "https://source.example" }` in the manifest. Replace the example with the exact HTTPS origin of the manifest, without a trailing slash. Keep the manifest publicly readable. AMP waits for an HTTP 403 with `cf-mitigated: challenge` before opening a private verification window for a catalog request. Background health checks only report the need for verification. Sources with accounts cannot use this flow.
+
+An external upstream requires a reviewed desktop adapter and an origin pinned in the bundled directory. For BitMidi, the hosted adapter marks an upstream challenge with HTTP 502 and `X-AMP-Verify: cloudflare`, and reports `service.upstream.verificationRequired` on Health. AMP reads the catalog in the user's private browser session while that session is active. A plain 403 or an unmarked 502 never requests verification.
+
 User-installed sources keep the API paths accepted at installation. AMP checks their published version and sign-in method before sending a saved session cookie. Updating the template version in a deployed manifest clears the add-on warning on the next compatible connection check.
 
 To support exact matches before a download, include the SHA-256 digest of the MIDI file as a 64-character hexadecimal `fileHash` or `sha256` on each catalog item. Use the same item ID on browse, search, and detail responses. AMP can read `artist` and `album` as top-level strings or labeled entries in `details`. Public catalog matches use artwork already present in the Discover image cache.

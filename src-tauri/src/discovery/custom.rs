@@ -26,6 +26,8 @@ pub struct Manifest {
     pub auth: Option<super::auth::AuthConfig>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     unsupported_auth: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cloudflare: Option<super::cloudflare::Config>,
     endpoints: BTreeMap<String, String>,
 }
 
@@ -50,6 +52,8 @@ impl Manifest {
                 .to_owned(),
             icon: document["icon"].as_str().map(str::to_owned),
             unsupported_auth: declared_auth.is_some() && auth.is_none(),
+            cloudflare: document.get("cloudflare").and_then(|v| serde_json::from_value(v.clone()).ok())
+                .filter(|c: &super::cloudflare::Config| c.origin == origin && declared_auth.is_none()),
             auth,
             endpoints: super::supported_paths(origin, document)?,
         })
@@ -115,6 +119,9 @@ impl CustomSource {
             endpoints: m.endpoints.clone(),
             media_origins: vec![],
             shared_midi: false,
+            opt_in_only: true,
+            cloudflare: m.cloudflare.clone().filter(|c| c.origin == url.origin().ascii_serialization()),
+            browser: Default::default(),
             verified: false,
             custom_manifest: Some((url, m.id.clone())),
             published: Default::default(),

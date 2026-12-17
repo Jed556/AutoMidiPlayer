@@ -22,7 +22,7 @@
   let directory = $state<DiscoverySource[]>([]);
   let connections = $state<Record<string, SourceConnectionCheck>>({});
   let healthErrors = $state<Record<string, number | null>>({});
-  const readHealth = createHealthReader(id => api.onlineMidi.health(id), (id, code) => {
+  const readHealth = createHealthReader((id, interactive) => api.onlineMidi.health(id, interactive), (id, code) => {
     healthErrors[id] = code;
   });
 
@@ -470,7 +470,8 @@
           <Button variant="ghost" size="icon" icon="HeartPulse" iconSize={16} disabled={!available}
             title={t('sourceHealth.check', { name })}
             onclick={() => uiStore.openDialog('sourceHealth', {
-              id: entry.id, name, origin: sourceUrl && new URL(sourceUrl).origin, load: () => readHealth(entry.id)
+              id: entry.id, name, origin: sourceUrl && new URL(sourceUrl).origin,
+              load: (interactive = false) => readHealth(entry.id, interactive)
             })} />
           <SourceConnection {name} sourceId={entry.id} url={entry.custom?.manifestUrl ?? (preset ? manifestUrl(preset) : '')}
             enabled={entry.enabled && available} disabled={busy || !available}

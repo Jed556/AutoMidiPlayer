@@ -60,3 +60,31 @@ test('transport failures do not invent HTTP errors or prevent retries', async ()
   await read('custom');
   assert.deepEqual(changes, [null]);
 });
+
+test('verification uses a native flag and preserves both device and add-on health', () => {
+  const blocked = snapshot(200, { reachable: false, httpStatus: 403, verificationRequired: true }, 'unavailable');
+  assert.equal(summarizeHealth(blocked).verificationRequired, false);
+  assert.equal(summarizeHealth({ ...blocked, verificationRequired: true }).verificationRequired, true);
+  const device = { reachable: true, httpStatus: 200, latencyMs: 25 };
+  const available = summarizeHealth({ ...blocked, device });
+  assert.equal(available.status, 'operational');
+  assert.equal(available.upstreamStatus, 200);
+  assert.equal(available.upstreamMs, 25);
+  assert.equal(available.upstreamDown, false);
+  assert.equal(summarizeHealth({ ...blocked, httpStatus: 502, device }).serverError, 502);
+  assert.equal(summarizeHealth({ ...snapshot(200, { httpStatus: 503 }), device }).serverError, 503);
+});
+
+test('background health cannot start or consume an interactive request', async () => {
+  const calls = [];
+  const read = createHealthReader(async (id, interactive) => {
+    calls.push([id, interactive]);
+    return snapshot(200, {});
+  }, () => {});
+  const background = read('bitmidi');
+  const verify = read('bitmidi', true);
+  assert.equal(verify, read('bitmidi', true));
+  assert.notEqual(background, verify);
+  await Promise.all([background, verify]);
+  assert.deepEqual(calls, [['bitmidi', false], ['bitmidi', true]]);
+});

@@ -11,7 +11,7 @@
   let { source }: { source: {
     name: string;
     origin?: string;
-    load: () => Promise<SourceHealthResponse>;
+    load: (interactive?: boolean) => Promise<SourceHealthResponse>;
   } } = $props();
 
   let response = $state.raw<SourceHealthResponse>();
@@ -22,7 +22,9 @@
   const summary = $derived(response && summarizeHealth(response));
   const status = $derived(loading ? 'checking' : error ? 'failed' : summary?.status ?? 'unknown');
   const number = $derived(new Intl.NumberFormat(i18n.currentLocale, { maximumFractionDigits: 1 }));
-  const text = $derived(typeof response?.body === 'string' ? response.body : JSON.stringify(response?.body, null, 2));
+  const text = $derived(response?.device
+    ? JSON.stringify({ device: response.device, addon: response.body }, null, 2)
+    : typeof response?.body === 'string' ? response.body : JSON.stringify(response?.body, null, 2));
 
   function uptime(seconds: number) {
     const days = Math.floor(seconds / 86400);
@@ -31,12 +33,12 @@
     return days ? t('sourceHealth.days', { count: days }) + ' ' + clock : clock;
   }
 
-  async function refresh() {
+  async function refresh(interactive = false) {
     loading = true;
     error = '';
     response = undefined;
     try {
-      response = await source.load();
+      response = await source.load(interactive);
       if (summary?.status === 'unknown' || response.httpStatus >= 400) expanded = true;
     } catch (reason) {
       error = (reason instanceof Error ? reason.message : String(reason)) || t('sourceHealth.failed');
@@ -75,23 +77,27 @@
   {/snippet}
   {#snippet topRight()}
     <Button variant="ghost" size="icon" icon="ArrowClockwise" iconSize={16}
-      title={t('sourceHealth.refresh')} disabled={loading} onclick={refresh} />
+      title={t('sourceHealth.refresh')} disabled={loading} onclick={() => refresh()} />
   {/snippet}
 
   <div class="report" aria-busy={loading}>
     <div class="status" data-state={status} role="status">
       <span class="dot" aria-hidden="true"></span>
-      <strong>{t('sourceHealth.' + (summary?.upstreamDown ? 'upstreamDown' : status))}</strong>
+      <strong>{t('sourceHealth.' + (summary?.verificationRequired ? 'verificationRequired' : summary?.upstreamDown ? 'upstreamDown' : status))}</strong>
       {#if response}<span class="code">{t('sourceHealth.endpointStatus', { code: response.httpStatus })}</span>{/if}
     </div>
 
-    {#if error || summary?.error}
+    {#if summary?.verificationRequired}
+      <div class="verify">
+        <Button variant="accent" onclick={() => refresh(true)}>{t('sourceHealth.verify')}</Button>
+      </div>
+    {:else if error || summary?.error}
       <p class="error" role="alert">{error || summary?.error}</p>
     {/if}
     {#if !error}
       <dl>
         {@render metric('responseTime', response && number.format(response.elapsedMs) + ' ms', '6ch')}
-        {@render metric('upstream', summary?.upstreamStatus != null ? 'HTTP ' + summary.upstreamStatus : null, '8ch')}
+        {@render metric(response?.device ? 'device' : 'upstream', summary?.upstreamStatus != null ? 'HTTP ' + summary.upstreamStatus : null, '8ch')}
         {@render metric('latency', summary?.upstreamMs != null ? number.format(summary.upstreamMs) + ' ms' : null, '7ch')}
         {@render metric('uptime', summary?.uptimeSeconds != null ? uptime(summary.uptimeSeconds) : null, '10ch')}
         {@render metric('version', summary?.version, '5ch')}
@@ -127,6 +133,7 @@
   }
   .status strong { font-weight: 600; flex: 1; }
   .code { color: var(--text-secondary); font-size: 12px; }
+  .verify { margin-top: 12px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-secondary); }
   [data-state="operational"] .dot { background: var(--success-color, #22b96b); }
   [data-state="degraded"] .dot { background: var(--warning-color, #e6a23b); }
