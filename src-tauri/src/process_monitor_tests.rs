@@ -56,6 +56,25 @@ fn prefers_focused_instance_and_clears_exited_processes() {
     assert!(!status_for_target(&target, None, &[], &windows).is_running);
 }
 #[test]
+fn bundled_roblox_detects_the_player_without_a_window_title() {
+    let roblox: GameProcessTarget =
+        serde_json::from_str(include_str!("../resources/defaults/Games/Roblox/game.json")).unwrap();
+    let player = [process(
+        7,
+        &["/Applications/Roblox.app/Contents/MacOS/RobloxPlayer"],
+    )];
+    let mut windows = WindowSnapshot::default();
+    let status = status_for_target(&roblox, None, &player, &windows);
+    assert!(status.is_running);
+    assert!(!status.is_focused);
+    assert_eq!(status.pid, Some(7));
+
+    windows.foreground_pid = Some(7);
+    assert!(status_for_target(&roblox, None, &player, &windows).is_focused);
+    let studio = process(8, &["RobloxStudio"]);
+    assert!(!status_for_target(&roblox, None, &[studio], &windows).is_running);
+}
+#[test]
 fn titles_disambiguate_generic_launchers_and_cannot_match_other_processes() {
     let target = target(&["launcher"], &["Harry Potter: Magic Awakened"]);
     let processes = [process(1, &["launcher.exe"]), process(2, &["browser"])];
