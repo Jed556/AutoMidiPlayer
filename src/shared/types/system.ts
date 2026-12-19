@@ -16,4 +16,8 @@ export interface SystemSnapshot {
   tray: ServiceStatus;
   mediaControls: ServiceStatus;
 }
-export interface SystemApi { getSnapshot(): Promise<SystemSnapshot> }
+export interface SystemApi {
+  getSnapshot(): Promise<SystemSnapshot>;
+  macosAccessibilityGranted(): Promise<boolean>;
+  openMacosAccessibilitySettings(): Promise<void>;
+}

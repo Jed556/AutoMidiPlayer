@@ -29,6 +29,26 @@ fn url_command(target: Platform, url: &str) -> Result<Command, String> {
     Ok(command)
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn macos_accessibility_granted() -> bool {
+    amp_core::input::simulator::accessibility_granted()
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn accessibility_settings_command() -> Command {
+    let mut command = Command::new("/usr/bin/open");
+    command.arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
+    command
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn open_macos_accessibility_settings() -> Result<(), String> {
+    let status = accessibility_settings_command().status().map_err(|e| e.to_string())?;
+    if status.success() { Ok(()) } else { Err(format!("System Settings exited with {status}")) }
+}
+
 fn path_command(target: Platform, path: &Path) -> Result<Command, String> {
     if path.as_os_str().is_empty() { return Err("A path is required.".into()); }
     // xdg-open does not support a leading '-' filename. An absolute path also

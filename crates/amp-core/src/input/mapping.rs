@@ -614,7 +614,8 @@ impl NoteKeyMapping {
 ///
 /// On Windows, ASCII letters and digits use enigo's layout-independent virtual
 /// key variants (`Key::A`, `Key::Num1`, ...). Those variants only exist on
-/// Windows, so other platforms send them as `Key::Unicode`.
+/// Windows. Other platforms represent them as `Key::Unicode` until output,
+/// where macOS uses the virtual keycode from the main thread's layout snapshot.
 pub fn char_to_key(c: char) -> Option<Key> {
     let c = if c.is_ascii_alphabetic() { c.to_ascii_lowercase() } else { c };
     #[cfg(target_os = "windows")]

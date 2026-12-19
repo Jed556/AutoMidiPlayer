@@ -70,6 +70,8 @@ fn main() {
         ctrl_c_running.store(false, Ordering::SeqCst);
     });
 
+    #[cfg(target_os = "macos")]
+    amp_core::input::initialize_keyboard_layout();
     let engine = PlaybackEngine::new(
         Some(parsed),
         mapping,

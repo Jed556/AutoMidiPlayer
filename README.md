@@ -53,6 +53,10 @@ On **Wayland**, game output requires permission through the desktop's Remote Des
 
 On **macOS**, the app isn't notarized, so the first launch is blocked by Gatekeeper. Open it once, then click **Open Anyway** in **System Settings → Privacy & Security** (or run `xattr -cr "/Applications/Auto MIDI Player.app"`). If game keys stop working after an update, re-enable AMP under **Privacy & Security → Accessibility**. See [First launch on macOS][wiki-macos-first-launch].
 
+When game playback needs Accessibility permission, choose **Open System Settings** in AMP and turn on **Auto MIDI Player** under **Privacy & Security → Accessibility**. If it isn’t listed, click **+** to add the app. Return to AMP and start playback again. You can also choose **Cancel** and use Listen Mode without granting access.
+
+AMP uses the active macOS keyboard layout for game keys. If AMP reports a missing key, choose a macOS input source that matches the layout selected in AMP. Both default Roblox piano layouts use QWERTY.
+
 > [!NOTE]
 > macOS and Linux support should work in theory, however it isn't tested due to my system's limitations, so help in testing would be appreciated!
 

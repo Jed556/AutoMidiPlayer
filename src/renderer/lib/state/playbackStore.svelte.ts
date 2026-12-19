@@ -12,6 +12,7 @@ import { getKeyNoteName, getMarkerNoteDisplay, formatSignedOffset } from '../uti
 import { sortLibrarySongs } from '../utils/libraryOrdering.js';
 import { notificationCenter } from '../ui/notificationCenter.svelte';
 import { PlaybackPositionGate } from '../utils/playbackPosition.js';
+import { isAccessibilityError } from '../utils/accessibility.js';
 import { uiStore } from './uiStore.svelte.js';
 import { gameStore } from './gameStore.svelte.js';
 import { libraryStore } from './libraryStore.svelte.js';
@@ -420,6 +421,7 @@ class PlaybackStore {
       if (typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)) {
         import('@tauri-apps/api/event').then(async ({ listen }) => {
           const unsubs = await Promise.all([
+            listen('playback:accessibility_required', () => uiStore.requestAccessibility()),
             listen<RawLoadedMidiFile>('playback:song_loaded', (event) => {
               if (event.payload) {
                 const loadedSong = loadedMidiToMidiFile(event.payload);
@@ -1394,6 +1396,20 @@ class PlaybackStore {
           return false;
         }
       } else {
+        // Ask while AMP is still in front. Granting access never starts a song.
+        if (settingsStore.isMacOS) {
+          try {
+            const granted = await api.system.macosAccessibilityGranted();
+            if (playRequest !== this.playRequestRevision || this.isListenMode) return false;
+            if (!granted) {
+              uiStore.requestAccessibility();
+              return false;
+            }
+          } catch (error) {
+            if (playRequest === this.playRequestRevision) notificationCenter.error(t('accessibility.checkFailed'), String(error));
+            return false;
+          }
+        }
         await gameStore.focusActiveGame();
       }
     }
@@ -1525,7 +1541,9 @@ class PlaybackStore {
       if (playRequest !== this.playRequestRevision) return false;
       if (this.status === 'Playing') this.status = previousStatus;
       restoreSourceState();
-      if (!String(error).includes('cancelled')) notificationCenter.error('Unable to start playback', String(error));
+      if (settingsStore.isMacOS && !this.isListenMode && await isAccessibilityError(api.system, error)) {
+        if (playRequest === this.playRequestRevision) uiStore.requestAccessibility();
+      } else if (!String(error).includes('cancelled')) notificationCenter.error('Unable to start playback', String(error));
       return false;
     }
   }

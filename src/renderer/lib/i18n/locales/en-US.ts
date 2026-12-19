@@ -1199,6 +1199,16 @@ export const enUS = {
     toastTitleDebug: 'Debug Trigger',
     toastDebugSample: 'Sample snackbar notification trigger test.'
   },
+  accessibility: {
+    title: 'Accessibility permission required',
+    description: 'Allow Auto MIDI Player to send keystrokes to your game. You can use Listen Mode without granting access.',
+    privacy: 'Privacy & Security',
+    pane: 'Accessibility',
+    instructions: 'Turn on Auto MIDI Player. If it isn’t listed, click + to add it from Applications.',
+    open: 'Open System Settings',
+    openFailed: 'Couldn’t open System Settings. Open it from the Apple menu and follow the steps above.',
+    checkFailed: 'Couldn’t check Accessibility access. Close this dialog and try again.',
+  },
   dialogs: {
     songDetailsSection: 'Song Details',
     savedGlobally: 'Saved Globally',

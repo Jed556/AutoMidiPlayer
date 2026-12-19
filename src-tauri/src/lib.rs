@@ -2575,6 +2575,12 @@ pub fn run() {
                 Some(line!()),
             );
 
+            #[cfg(target_os = "macos")]
+            {
+                amp_core::input::initialize_keyboard_layout();
+                amp_core::input::simulator::use_in_app_accessibility_dialog();
+            }
+
             // Register dialog plugin
             app.handle().plugin(tauri_plugin_dialog::init())?;
 
@@ -2701,6 +2707,10 @@ pub fn run() {
                         true, // Key simulation enabled
                         audio_synth.clone(),
                         move |event| match event {
+                            #[cfg(target_os = "macos")]
+                            PlayerEvent::AccessibilityRequired => {
+                                let _ = app_handle.emit("playback:accessibility_required", ());
+                            }
                             PlayerEvent::TimeUpdate { time_us, seek_id } => {
                                 let _ = app_handle.emit("playback:time", serde_json::json!({
                                     "timeMs": time_us as f64 / 1000.0,
@@ -2982,6 +2992,10 @@ pub fn run() {
             tray::on_window_event(window, event);
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "macos")]
+            desktop_open::macos_accessibility_granted,
+            #[cfg(target_os = "macos")]
+            desktop_open::open_macos_accessibility_settings,
             system_info::get_system_snapshot,
             media_controls::sync_media_controls,
             midi_input::get_midi_input_state,

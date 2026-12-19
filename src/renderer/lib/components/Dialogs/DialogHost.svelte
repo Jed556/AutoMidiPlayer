@@ -10,6 +10,7 @@
   import ResetConfirmDialog from './ResetConfirmDialog.svelte';
   import ThirdPartyLicensesDialog from './ThirdPartyLicensesDialog.svelte';
   import ActionDialog from './ActionDialog.svelte';
+  import AccessibilityDialog from './AccessibilityDialog.svelte';
   import PedalSettingsDialog from './PedalSettingsDialog.svelte';
   import SheetLegendDialog from './SheetLegendDialog.svelte';
   import PlaylistDialog from './PlaylistDialog.svelte';
@@ -47,7 +48,9 @@
       out:dialogScaleOut
       role="dialog"
       aria-modal="true"
-      aria-labelledby={uiStore.activeDialog === 'sourceHealth' ? 'source-health-title' : undefined}
+      aria-labelledby={uiStore.activeDialog === 'sourceHealth' ? 'source-health-title'
+        : uiStore.activeDialog === 'accessibility' ? 'accessibility-title' : undefined}
+      aria-describedby={uiStore.activeDialog === 'accessibility' ? 'accessibility-description' : undefined}
     >
       {#if uiStore.activeDialog === 'edit'}
         <EditDialog />
@@ -65,6 +68,8 @@
         <ThirdPartyLicensesDialog />
       {:else if uiStore.activeDialog === 'action'}
         <ActionDialog />
+      {:else if uiStore.activeDialog === 'accessibility'}
+        <AccessibilityDialog />
       {:else if uiStore.activeDialog === 'pedalSettings'}
         <PedalSettingsDialog />
       {:else if uiStore.activeDialog === 'sheetLegend'}
@@ -131,6 +136,7 @@
   }
 
   .dialog-box.dialog-action,
+  .dialog-box.dialog-accessibility,
   .dialog-box.dialog-sourceAccount,
   .dialog-box.dialog-sourceHealth,
   .dialog-box.dialog-pedalSettings,

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { compileModule } from 'svelte/compiler';
 import { PlaybackPositionGate } from '../src/renderer/lib/utils/playbackPosition.ts';
+import { isAccessibilityError } from '../src/renderer/lib/utils/accessibility.ts';
 import * as libraryOrdering from '../src/renderer/lib/utils/libraryOrdering.ts';
 import * as music from '../src/renderer/lib/utils/musicConstants.ts';
 import * as sessionPreferences from '../src/renderer/lib/utils/sessionPreferences.ts';
@@ -77,6 +78,7 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
     '../utils/libraryOrdering.js': libraryOrdering,
     '../ui/notificationCenter.svelte': { notificationCenter: new Proxy({}, { get: (_, method) => (...args) => notifications.push([method, ...args]) }) },
     '../utils/playbackPosition.js': { PlaybackPositionGate },
+    '../utils/accessibility.js': { isAccessibilityError },
     './uiStore.svelte.js': { uiStore: { init: async () => {}, studio: { ...sharedDefaults.DEFAULT_UI_PREFERENCES.studio } } },
     './gameStore.svelte.js': { gameStore },
     './libraryStore.svelte.js': { libraryStore },
@@ -93,9 +95,48 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
   delete globalThis[key];
   player.isListenMode = true;
   const { uiStore } = mocks['./uiStore.svelte.js'];
-  return { player, songs, writes, shuffleWrites, playbackCalls, libraryStore, songSettingsWrites, gameStore, settingsStore, uiStore, preferenceWrites, notifications };
+  return { player, songs, writes, shuffleWrites, playbackCalls, libraryStore, songSettingsWrites, gameStore, settingsStore, uiStore, preferenceWrites, notifications, api };
 }
 const ids = songs => songs.map(s => s.id);
+
+test('macOS asks before focusing the game, checks again on retry and leaves Listen Mode alone', async () => {
+  const h = await createPlayer();
+  h.settingsStore.isMacOS = true;
+  h.player.isListenMode = false;
+  h.gameStore.activeGame = { id: 'Roblox', isRunning: true };
+  let granted = false;
+  const steps = [];
+  h.api.system = { macosAccessibilityGranted: async () => { steps.push('check'); return granted; } };
+  h.uiStore.requestAccessibility = () => steps.push('dialog');
+  h.gameStore.focusActiveGame = async () => steps.push('focus');
+  assert.equal(await h.player.play(h.songs[0]), false);
+  assert.deepEqual(steps, ['check', 'dialog']);
+  assert.ok(!h.playbackCalls.some(([name]) => name === 'play'));
+  assert.deepEqual(h.notifications, []);
+  granted = true;
+  assert.equal(await h.player.play(h.songs[0]), true);
+  assert.deepEqual(steps, ['check', 'dialog', 'check', 'focus']);
+  h.player.isListenMode = true;
+  granted = false;
+  assert.equal(await h.player.play(h.songs[1]), true);
+  assert.equal(steps.length, 4);
+});
+
+test('stopping while a macOS permission check is pending cannot open a stale dialog', async () => {
+  const h = await createPlayer();
+  h.settingsStore.isMacOS = true;
+  h.player.isListenMode = false;
+  h.gameStore.activeGame = { isRunning: true };
+  let finish;
+  h.api.system = { macosAccessibilityGranted: () => new Promise(resolve => { finish = resolve; }) };
+  h.uiStore.requestAccessibility = () => assert.fail('stale request');
+  const request = h.player.play(h.songs[0]);
+  while (!finish) await Promise.resolve();
+  await h.player.stop();
+  finish(false);
+  assert.equal(await request, false);
+  assert.deepEqual(h.notifications, []);
+});
 
 test('Wayland playback allows manual focus without pretending game detection is available', async () => {
   const h = await createPlayer();

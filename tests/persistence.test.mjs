@@ -33,6 +33,20 @@ async function createUi(preferences = {}) {
   return { ui: uiStore, saved };
 }
 
+test('macOS permission requests preserve an open editor and show only one dialog', async () => {
+  const { ui } = await createUi();
+  ui.openDialog('edit', { title: 'Unfinished' });
+  ui.requestAccessibility();
+  ui.requestAccessibility();
+  assert.equal(ui.activeDialog, 'edit');
+  assert.equal(ui.dialogData.title, 'Unfinished');
+  ui.closeDialog();
+  assert.equal(ui.activeDialog, 'accessibility');
+  ui.requestAccessibility();
+  ui.closeDialog();
+  assert.equal(ui.activeDialog, null);
+});
+
 test('navigation and Studio preferences survive store recreation including history navigation', async () => {
   const { ui, saved } = await createUi();
   ui.activeTab = 'studio';

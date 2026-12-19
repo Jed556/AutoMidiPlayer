@@ -16,6 +16,15 @@ fn browser_links_use_the_platform_handler_and_one_url_argument() {
 }
 
 #[test]
+fn accessibility_opens_only_the_fixed_settings_pane() {
+    let command = accessibility_settings_command();
+    let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+    assert_eq!(command.get_program(), OsStr::new("/usr/bin/open"));
+    assert_eq!(command.get_args().collect::<Vec<_>>(), [OsStr::new(pane)]);
+    assert!(url_command(Platform::Macos, pane).is_err());
+}
+
+#[test]
 fn invalid_links_and_desktop_options_are_rejected_before_spawning() {
     for url in ["", "-a Calculator", "file:///tmp/song.mid", "javascript:alert(1)", "https://"] {
         for platform in [Platform::Windows, Platform::Macos, Platform::Linux] {

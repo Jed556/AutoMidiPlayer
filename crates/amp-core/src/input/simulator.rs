@@ -1,4 +1,6 @@
-use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+use enigo::{Direction, Enigo, Key, Settings};
+#[cfg(not(target_os = "macos"))]
+use enigo::Keyboard;
 #[cfg(windows)]
 use enigo::{Mouse, Coordinate, Button};
 use super::{
@@ -124,6 +126,8 @@ pub trait KeyboardOutput: Send {
 
 struct EnigoOutput {
     enigo: Enigo,
+    #[cfg(target_os = "macos")]
+    held_codes: HashMap<char, u16>,
     #[cfg(windows)]
     wheel_window: Option<usize>,
     /// Left/right/middle buttons pressed through mouse note bindings.
@@ -160,10 +164,26 @@ fn own_window_focused() -> bool {
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" { fn AXIsProcessTrusted() -> bool; }
 
+#[cfg(target_os = "macos")]
+pub fn accessibility_granted() -> bool {
+    // SAFETY: a passive process-wide query with no arguments or ownership transfer.
+    unsafe { AXIsProcessTrusted() }
+}
+
+#[cfg(target_os = "macos")]
+static APP_MANAGES_ACCESSIBILITY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The desktop renderer explains the permission and offers to open Settings.
+/// The standalone CLI still relies on the native prompt.
+#[cfg(target_os = "macos")]
+pub fn use_in_app_accessibility_dialog() {
+    APP_MANAGES_ACCESSIBILITY.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 impl KeyboardOutput for EnigoOutput {
     fn failure_state(&self) -> ServiceState {
         #[cfg(target_os = "macos")]
-        if !unsafe { AXIsProcessTrusted() } { return ServiceState::PermissionRequired; }
+        if !accessibility_granted() { return ServiceState::PermissionRequired; }
         ServiceState::Unavailable
     }
     fn key(&mut self, key: Key, up: bool) -> Result<(), String> {
@@ -182,7 +202,13 @@ impl KeyboardOutput for EnigoOutput {
             self.mouse_held[index] = true;
             return Ok(());
         }
-        self.enigo.key(key, if up { Direction::Release } else { Direction::Press }).map_err(|e| e.to_string())
+        let direction = if up { Direction::Release } else { Direction::Press };
+        #[cfg(target_os = "macos")]
+        {
+            super::macos::send_key(&mut self.enigo, &mut self.held_codes, key, direction, super::macos::keycode)
+        }
+        #[cfg(not(target_os = "macos"))]
+        self.enigo.key(key, direction).map_err(|e| e.to_string())
     }
     #[cfg(windows)]
     fn wheel_move(&mut self, processes: &[String], point: [u16; 2]) -> Result<(), String> {
@@ -230,7 +256,7 @@ impl KeyboardOutput for EnigoOutput {
     }
     fn error(&self) -> Option<String> {
         #[cfg(target_os = "macos")]
-        if !unsafe { AXIsProcessTrusted() } {
+        if !accessibility_granted() {
             return Some("Keyboard permission was revoked. Enable AMP in System Settings > Privacy & Security > Accessibility, then press Start again.".into());
         }
         None
@@ -282,14 +308,30 @@ impl KeySimulator {
             self.observation = ServiceStatus::new(ServiceState::PermissionRequired);
             return Err("Wayland keyboard output requires an authorized desktop keyboard session.".into());
         }
-        self.output = Some(Box::new(EnigoOutput { enigo: Enigo::new(&Settings::default()).map_err(|error| {
-            let state = if matches!(error, enigo::NewConError::NoPermission) { ServiceState::PermissionRequired } else { ServiceState::Unavailable };
-            self.observation = ServiceStatus::with_detail(state, error);
+        let settings = Settings {
             #[cfg(target_os = "macos")]
-            { format!("Keyboard output is unavailable: {error}. Enable Auto MIDI Player in System Settings > Privacy & Security > Accessibility, then press Start again.") }
-            #[cfg(not(target_os = "macos"))]
-            { error.to_string() }
-        })?, #[cfg(windows)] wheel_window: None, #[cfg(windows)] mouse_held: [false; 3] }));
+            open_prompt_to_get_permissions: !APP_MANAGES_ACCESSIBILITY.load(std::sync::atomic::Ordering::Relaxed),
+            ..Settings::default()
+        };
+        let enigo = Enigo::new(&settings).map_err(|error| {
+            let state = if matches!(error, enigo::NewConError::NoPermission) { ServiceState::PermissionRequired } else { ServiceState::Unavailable };
+            let message = error.to_string();
+            #[cfg(target_os = "macos")]
+            let message = if state == ServiceState::PermissionRequired {
+                "Enable Auto MIDI Player in System Settings > Privacy & Security > Accessibility, then try again.".to_owned()
+            } else { message };
+            self.observation = ServiceStatus::with_detail(state, &message);
+            message
+        })?;
+        self.output = Some(Box::new(EnigoOutput {
+            enigo,
+            #[cfg(target_os = "macos")]
+            held_codes: HashMap::new(),
+            #[cfg(windows)]
+            wheel_window: None,
+            #[cfg(windows)]
+            mouse_held: [false; 3],
+        }));
         self.observation = ServiceStatus::new(ServiceState::Ready);
         Ok(())
     }

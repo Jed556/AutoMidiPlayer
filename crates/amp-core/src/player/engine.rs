@@ -220,6 +220,8 @@ struct WheelAttack {
 
 #[derive(Debug, Clone)]
 pub enum PlayerEvent {
+    #[cfg(target_os = "macos")]
+    AccessibilityRequired,
     TimeUpdate { time_us: u64, seek_id: u64 },
     ActiveNotes(Vec<u8>),
     PedalsChanged(PedalState),
@@ -1783,6 +1785,10 @@ fn run_playback_loop(
             midi.stop(&mut key_sim, &audio_synth);
             if (cfg!(not(windows)) || mapping.chord_wheel().is_some() || mapping.key_pages().is_some())
                 && send_input && !listen_mode && status == PlaybackStatus::Playing {
+                #[cfg(target_os = "macos")]
+                if key_sim.status().state == ServiceState::PermissionRequired {
+                    callback(PlayerEvent::AccessibilityRequired);
+                }
                 // A missing keyboard backend cannot play the remaining game
                 // notes. Keep the current position available for permission
                 // recovery instead of silently advancing through the song.

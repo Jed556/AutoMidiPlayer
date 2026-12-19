@@ -1201,6 +1201,16 @@ export const zhCN: TranslationSchema = {
     toastTitleDebug: '调试测试',
     toastDebugSample: '这是一条用于测试弹窗提示样式的测试消息。'
   },
+  accessibility: {
+    title: '需要辅助功能权限',
+    description: 'Auto MIDI Player 需要辅助功能权限才能向游戏发送按键。无需授权也可以使用试听模式。',
+    privacy: '隐私与安全性',
+    pane: '辅助功能',
+    instructions: '打开 Auto MIDI Player 旁边的开关。如果列表中没有此应用，请点击“+”并从“应用程序”中添加。',
+    open: '打开系统设置',
+    openFailed: '无法打开系统设置。请从苹果菜单打开系统设置，然后按照上述步骤操作。',
+    checkFailed: '无法检查辅助功能权限。请关闭此对话框并重试。',
+  },
   dialogs: {
     songDetailsSection: '歌曲信息',
     savedGlobally: '全局保存',

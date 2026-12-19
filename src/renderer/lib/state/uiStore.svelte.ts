@@ -256,6 +256,14 @@ class UiStore {
   gameSelectorAnchor = $state<HTMLElement | null>(null);
   activeDialog = $state<string | null>(null);
   dialogData = $state<any>(null);
+  private accessibilityPending = false;
+
+  requestAccessibility() {
+    if (this.activeDialog === 'accessibility') return;
+    // Background MIDI errors must not replace an unsaved edit or confirmation.
+    if (this.activeDialog) this.accessibilityPending = true;
+    else this.openDialog('accessibility');
+  }
 
   openDialog(name: string, data?: any) {
     this.activeDialog = name;
@@ -277,6 +285,10 @@ class UiStore {
     }
     this.activeDialog = null;
     this.dialogData = null;
+    if (this.accessibilityPending) {
+      this.accessibilityPending = false;
+      this.openDialog('accessibility');
+    }
   }
 
   // Library Sidebar Layout (Compressed: 80px, 2-Column: 260px, 3-Column: 340px)

@@ -2,6 +2,10 @@ pub mod config;
 pub mod config_scan;
 pub mod defaults_sync;
 pub mod key_pages;
+#[cfg(any(target_os = "macos", test))]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::initialize_keyboard_layout;
 pub mod mapping;
 pub mod simulator;
 pub mod chord_wheel;

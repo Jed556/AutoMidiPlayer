@@ -18,6 +18,7 @@ const normalizeRepressGapMs = (value: unknown): number => typeof value === 'numb
 class SettingsStore {
   settings = $state<AppSettings>(createDefaultSettings());
   isWindows = $state(false);
+  isMacOS = $state(false);
   isScanningFolder = $state(false);
   isResettingHotkeys = $state(false);
   hotkeyTriggers = $state<Record<string, string>>({});
@@ -85,7 +86,9 @@ class SettingsStore {
   async init() {
     try {
       if (api.system) {
-        this.isWindows = (await api.system.getSnapshot()).environment.desktopSession === 'windows';
+        const { desktopSession } = (await api.system.getSnapshot()).environment;
+        this.isWindows = desktopSession === 'windows';
+        this.isMacOS = desktopSession === 'macos';
       }
       this.dataLocationPath = await api.settings.getDataDirectory();
       const remote = await api.settings.getSettings();

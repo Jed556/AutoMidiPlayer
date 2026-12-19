@@ -355,6 +355,8 @@
   }
 
   function handleGlobalKeydown(e: KeyboardEvent) {
+    // Space activates the focused permission button without toggling playback.
+    if (uiStore.activeDialog === 'accessibility') return;
     if (updateStore.isApplyingUpdate) {
       if (e.key === 'F5' || (e.ctrlKey && e.key.toLowerCase() === 'r')) e.preventDefault();
       return;

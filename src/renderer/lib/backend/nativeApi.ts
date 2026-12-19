@@ -116,7 +116,11 @@ export function createAppApi(): AppWindowApi {
   const getGames = async () => (await getConfigs()).games;
 
   return {
-    system: { getSnapshot: () => invokeTauri<SystemSnapshot>('System', 'get_system_snapshot', undefined) },
+    system: {
+      getSnapshot: () => invokeTauri<SystemSnapshot>('System', 'get_system_snapshot', undefined),
+      macosAccessibilityGranted: () => invokeTauri<boolean>('System', 'macos_accessibility_granted', undefined),
+      openMacosAccessibilitySettings: () => invokeTauri<void>('System', 'open_macos_accessibility_settings', undefined),
+    },
     midiInput: {
       getState: () => invokeTauri<MidiInputState>('MidiInput', 'get_midi_input_state', undefined),
       refreshPorts: () => invokeTauri<MidiInputState>('MidiInput', 'refresh_midi_inputs', undefined),
