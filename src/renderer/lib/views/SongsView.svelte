@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy, untrack } from 'svelte';
   import { playbackStore } from '../state/playbackStore.svelte';
-  import { ALL_SONGS_PLAYLIST_ID, isBuiltInPlaylist, libraryStore } from '../state/libraryStore.svelte';
+  import { ALL_SONGS_PLAYLIST_ID, ALL_SONGS_THEME, isBuiltInPlaylist, libraryStore } from '../state/libraryStore.svelte';
   import { uiStore } from '../state/uiStore.svelte';
   import { animationStore } from '../state/animationStore.svelte';
   import { notificationCenter } from '../ui/notificationCenter.svelte';
@@ -67,9 +67,8 @@
   const playlistTitle = $derived(currentPlaylist?.title || t('nav.songs'));
   let isCustomPlaylist = $derived(Boolean(currentPlaylist && !isBuiltInPlaylist(currentPlaylist.id)));
 
-  let activeBannerColor = $derived(
-    currentPlaylist?.bannerColor || 'rgba(29, 185, 84, 0.45)'
-  );
+  const activeBannerColor = $derived(currentPlaylist?.bannerColor || ALL_SONGS_THEME.bannerColor);
+  const activeGradient = $derived(currentPlaylist?.gradient || ALL_SONGS_THEME.gradient);
 
   let playlistSongs = $derived.by(() => {
     if (!currentPlaylist || currentPlaylist.id === 'songs' || currentPlaylist.id === 'all-songs') {
@@ -144,7 +143,7 @@
       title: playlistTitle,
       description: currentPlaylist?.description,
       icon: currentPlaylist?.icon || 'Cd',
-      gradient: currentPlaylist?.gradient || 'linear-gradient(135deg, #1DB954 0%, #0d9488 100%)',
+      gradient: activeGradient,
       badge: 'Playlist',
       songCountText: `${filteredSongs.length} ${filteredSongs.length === 1 ? 'song' : 'songs'}`,
       durationText: totalDurationFormatted,
@@ -368,15 +367,15 @@
           style="background: {previousPlaylist.gradient};"
           aria-hidden="true"
         >
-          <FluentIcon name={previousPlaylist.icon} filled={true} size={56} />
+          <FluentIcon class="playlist-cover-icon" name={previousPlaylist.icon} filled={true} />
         </div>
       {/if}
       <div
         class="hero-artwork-layer hero-artwork-curr"
         class:sweeping={isSweeping}
-        style="background: {currentPlaylist?.gradient || 'linear-gradient(135deg, #1DB954 0%, #0d9488 100%)'};"
+        style="background: {activeGradient};"
       >
-        <FluentIcon name={currentPlaylist?.icon || 'Cd'} filled={true} size={56} />
+        <FluentIcon class="playlist-cover-icon" name={currentPlaylist?.icon || 'Cd'} filled={true} />
       </div>
     </div>
 
@@ -544,7 +543,7 @@
     height: 285px;
     pointer-events: none;
     z-index: 0;
-    background: linear-gradient(180deg, var(--header-gradient-color, rgba(29, 185, 84, 0.45)) 0%, transparent 100%);
+    background: linear-gradient(180deg, var(--header-gradient-color) 0%, transparent 100%);
     transition: --header-gradient-color var(--header-gradient-duration, 0s) cubic-bezier(0.16, 1, 0.3, 1);
   }
 

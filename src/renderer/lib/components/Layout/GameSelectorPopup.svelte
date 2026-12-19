@@ -269,7 +269,7 @@
   }
 
   .game-card.selected:hover {
-    background: rgba(29, 185, 84, 0.2);
+    background: var(--accent-glow);
   }
 
   .game-card.selected .game-name {

@@ -8,6 +8,11 @@ import { t } from '../i18n';
 export const ALL_SONGS_PLAYLIST_ID = 'songs';
 export const LIKED_SONGS_PLAYLIST_ID = 'liked-songs';
 
+export const ALL_SONGS_THEME = {
+  gradient: 'linear-gradient(135deg, var(--accent) 0%, var(--accent-gradient-end) 100%)',
+  bannerColor: 'color-mix(in srgb, var(--accent) 45%, transparent)',
+};
+
 export function isBuiltInPlaylist(id: string | null | undefined): boolean {
   return !id || id === ALL_SONGS_PLAYLIST_ID || id === 'all-songs' || id === LIKED_SONGS_PLAYLIST_ID;
 }
@@ -108,8 +113,7 @@ class LibraryStore {
           title: 'All Songs',
           subtitle: `All library songs`,
           icon: 'Cd',
-          gradient: 'linear-gradient(135deg, #1DB954 0%, #0d9488 100%)',
-          bannerColor: 'rgba(29, 185, 84, 0.45)',
+          ...ALL_SONGS_THEME,
           songCount: this.songs.length,
           isBuiltIn: true,
         },

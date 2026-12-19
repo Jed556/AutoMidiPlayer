@@ -3,7 +3,7 @@
 @property --header-gradient-color {
   syntax: '<color>';
   inherits: true;
-  initial-value: rgba(29, 185, 84, 0.45);
+  initial-value: transparent;
 }
 
 @property --resizer-line {
@@ -115,6 +115,8 @@
   --switch-thumb-checked: var(--bg-app);
   --accent: #1DB954;
   --accent-color: #1DB954;
+  --accent-gradient-end: color-mix(in srgb, var(--accent) 75%, black);
+  --accent-button-fill: color-mix(in srgb, var(--accent-color) 85%, transparent);
   --accent-glow: rgba(29, 185, 84, 0.25);
   --accent-subtle: rgba(29, 185, 84, 0.12);
   --text-primary: #FFFFFF;
@@ -235,6 +237,15 @@ body {
   height: 100vh;
   width: 100vw;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Keep the 22px / 46px sidebar ratio even for icons with their own fixed dimensions. */
+.playlist-cover-icon {
+  --cover-icon-size: calc(100% * 22 / 46);
+  width: var(--cover-icon-size) !important;
+  height: var(--cover-icon-size) !important;
+  /* Album and Radio touch the SVG edges, which can clip at fractional sizes. */
+  overflow: visible;
 }
 
 /* Custom Fluent Scrollbars */

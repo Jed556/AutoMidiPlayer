@@ -246,7 +246,7 @@
             data-tooltip-follow="false"
           >
             <div class="compressed-thumb" style="background: {playlist.gradient};">
-              <FluentIcon name={playlist.icon} filled={isSelected} />
+              <FluentIcon class="playlist-cover-icon" name={playlist.icon} filled={isSelected} />
             </div>
           </button>
         {/each}
@@ -375,7 +375,7 @@
             >
               <!-- Thumbnail Box -->
               <div class="card-thumb" style="background: {playlist.gradient};">
-                <FluentIcon name={playlist.icon} filled={true} />
+                <FluentIcon class="playlist-cover-icon" name={playlist.icon} filled={true} />
 
                 <!-- Spotify-Style Hover Play Button -->
                 <button
@@ -1114,22 +1114,7 @@
     box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
   }
 
-  /* Match the original 22px icon on a 46px collapsed thumbnail. */
-  .compressed-thumb > :global(svg),
-  .card-thumb > :global(svg) {
-    width: calc(100% * 22 / 46);
-    height: auto;
-  }
-
-  .card-thumb :global(svg) {
-    transition: transform var(--transition-fast);
-  }
-
-  .playlist-card:hover .card-thumb :global(svg) {
-    transform: scale(1.06);
-  }
-
-  /* Spotify-style Floating Green Play Button on Card Hover */
+  /* Floating play button on playlist hover */
   .hover-play-btn {
     position: absolute;
     bottom: 8px;
@@ -1137,7 +1122,7 @@
     width: 34px;
     height: 34px;
     border-radius: 50%;
-    background: var(--accent, #1DB954);
+    background: var(--accent);
     color: #000000;
     border: none;
     display: flex;
@@ -1152,14 +1137,13 @@
     z-index: 5;
   }
 
-  .hover-play-btn:hover {
-    background: #1ed760;
-    transform: translateY(0) scale(1.08);
-  }
-
   .playlist-card:hover .hover-play-btn {
     opacity: 1;
     transform: translateY(0);
+  }
+
+  .playlist-card .hover-play-btn:hover {
+    transform: translateY(0) scale(1.08);
   }
 
   /* Card Metadata */

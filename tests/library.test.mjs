@@ -356,6 +356,26 @@ async function storeHarness() {
   return { store, ALL_SONGS_PLAYLIST_ID, LIKED_SONGS_PLAYLIST_ID, isBuiltInPlaylist, api, calls, toasts };
 }
 
+test('All Songs follows the live accent without recoloring saved playlists', async () => {
+  const h = await storeHarness();
+  const saved = [
+    { id: h.LIKED_SONGS_PLAYLIST_ID, title: 'Liked Songs', gradient: 'linear-gradient(purple, blue)', bannerColor: 'purple' },
+    { id: 'custom', title: 'Custom', gradient: 'linear-gradient(#1DB954, #0d9488)', bannerColor: 'rgba(29, 185, 84, 0.45)' },
+  ];
+  h.api.playlists.getPlaylists = async () => saved;
+  await h.store.init();
+
+  const [allSongs, ...others] = h.store.playlists;
+  assert.equal(allSongs.id, h.ALL_SONGS_PLAYLIST_ID);
+  assert.match(allSongs.gradient, /^linear-gradient\(135deg, var\(--accent\).*var\(--accent-gradient-end\)/);
+  assert.match(allSongs.bannerColor, /var\(--accent\)/);
+  assert.equal(others.length, saved.length);
+  for (const [i, playlist] of others.entries()) {
+    assert.equal(playlist.gradient, saved[i].gradient);
+    assert.equal(playlist.bannerColor, saved[i].bannerColor);
+  }
+});
+
 test('library changes show batched add/remove toasts and quiet scans show none', async () => {
   const h = await storeHarness();
   await h.store.init();
@@ -700,6 +720,19 @@ test('formatBpm safely handles valid, null, undefined, and non-finite BPM values
   assert.equal(formatBpm(Number.NaN), '');
   assert.equal(formatBpm(Number.POSITIVE_INFINITY), '');
   assert.equal(formatBpm(Number.NEGATIVE_INFINITY), '');
+});
+
+test('sidebar and both playlist transition layers scale cover icons without clipping their edges', () => {
+  const drawer = readFileSync(new URL('../src/renderer/lib/components/Layout/NavigationDrawer.svelte', import.meta.url), 'utf8');
+  const view = readFileSync(new URL('../src/renderer/lib/views/SongsView.svelte', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('../src/renderer/app.css', import.meta.url), 'utf8');
+  assert.match(styles, /\.playlist-cover-icon\s*\{[^}]*overflow:\s*visible/);
+  for (const [source, layer] of [[drawer, 'compressed-thumb'], [drawer, 'card-thumb'],
+    [view, 'hero-artwork-prev'], [view, 'hero-artwork-curr']]) {
+    const icon = source.slice(source.indexOf(layer)).match(/<FluentIcon\b[^>]*>/)?.[0] ?? '';
+    assert.match(icon, /class="playlist-cover-icon"/, layer);
+    assert.doesNotMatch(icon, /\bsize=/, layer);
+  }
 });
 
 test('playlist rows fade below the sticky header only after the hero scrolls away', () => {

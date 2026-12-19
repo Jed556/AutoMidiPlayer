@@ -1130,7 +1130,6 @@
             isSoftActive={playbackStore.pedals.unaCorda}
             isSostenutoActive={playbackStore.pedals.sostenuto}
             isSustainActive={playbackStore.pedals.sustain}
-            pressedColor="#1db954"
           />
           {@render bottomLabel(t('instrument.pedals'))}
         </button>

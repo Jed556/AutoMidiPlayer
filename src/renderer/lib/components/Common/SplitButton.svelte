@@ -76,8 +76,8 @@
 <style>
   .split-button { display: inline-flex; }
   .split-button :global(.split-main) { border-radius: var(--radius-sm, 4px) 0 0 var(--radius-sm, 4px); }
-  .split-toggle { display: grid; place-items: center; width: 30px; height: 32px; padding: 0; color: #fff; background: var(--accent-color); border: 0; border-radius: 0 var(--radius-sm, 4px) var(--radius-sm, 4px) 0; cursor: pointer; transition: filter var(--transition-fast), transform var(--transition-fast), opacity var(--transition-fast); }
-  .split-toggle:hover:not(:disabled) { filter: brightness(1.1); }
+  .split-toggle { display: grid; place-items: center; width: 30px; height: 32px; padding: 0; color: #fff; background: var(--accent-button-fill); border: 0; border-radius: 0 var(--radius-sm, 4px) var(--radius-sm, 4px) 0; cursor: pointer; transition: background var(--transition-fast), transform var(--transition-fast), opacity var(--transition-fast); }
+  .split-toggle:is(:hover, :focus-visible, [aria-expanded='true']):not(:disabled) { background: var(--accent-color); }
   .split-toggle:active:not(:disabled) { transform: scale(0.96); }
   .split-chevron { display: flex; transition: transform var(--transition-fast); }
   .split-chevron.open { transform: rotate(180deg); }

@@ -1700,7 +1700,7 @@
   }
 
   .toc-nav-item.active {
-    background: var(--card-bg-selected, rgba(29, 185, 84, 0.10));
+    background: var(--accent-subtle);
     color: var(--accent, #1DB954);
     font-weight: 600;
   }

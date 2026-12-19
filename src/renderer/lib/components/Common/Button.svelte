@@ -104,7 +104,6 @@
                 border-color var(--transition-fast, 0.16s cubic-bezier(0, 0, 0.2, 1)),
                 color var(--transition-fast, 0.16s cubic-bezier(0, 0, 0.2, 1)),
                 opacity var(--transition-normal, 0.22s cubic-bezier(0, 0, 0.2, 1)),
-                filter var(--transition-fast, 0.16s cubic-bezier(0, 0, 0.2, 1)),
                 transform var(--transition-fast, 0.16s cubic-bezier(0, 0, 0.2, 1));
     border: 1px solid transparent;
     outline: none;
@@ -224,26 +223,20 @@
   /* Accent / Primary Button (Matches WPF ButtonFilled ColorMode=Accent & WPF UI Primary) */
   .variant-accent,
   .variant-primary {
-    background: var(--accent-color);
+    background: var(--accent-button-fill);
     border-color: transparent;
     color: #FFFFFF;
     font-weight: 600;
   }
 
-  .variant-accent:hover:not(:disabled),
-  .variant-primary:hover:not(:disabled) {
+  .variant-accent:is(:hover, :focus-visible, .is-active):not(:disabled),
+  .variant-primary:is(:hover, :focus-visible, .is-active):not(:disabled) {
     background: var(--accent-color);
-    filter: brightness(1.06);
   }
 
   .variant-accent:active:not(:disabled),
   .variant-primary:active:not(:disabled) {
     opacity: 0.88;
-  }
-
-  .variant-accent.is-active,
-  .variant-primary.is-active {
-    filter: brightness(1.1);
   }
 
   /* Danger Button (Matches WPF ButtonDangerNormalColor #FFC42B1C & ButtonDangerHoverColor #FFE04F3F) */

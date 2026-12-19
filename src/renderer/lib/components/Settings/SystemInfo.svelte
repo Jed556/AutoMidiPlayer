@@ -68,7 +68,7 @@
   .value { min-width: 0; }
   .status { display: block; color: var(--text-secondary); font-size: 12px; }
   .indicator { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 6px; align-self: flex-start; margin-top: 7px; background: var(--text-tertiary); }
-  .indicator.good { background: var(--success-color, var(--accent-color)); }
+  .indicator.good { background: var(--status-success); }
   .indicator.warning { background: var(--warning-color); }
   .error-detail { display: block; color: var(--text-secondary); font-size: 12px; line-height: 1.4; margin-top: 4px; overflow-wrap: anywhere; }
   .refresh-error { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 12px; font-size: 12px; color: var(--text-secondary); }

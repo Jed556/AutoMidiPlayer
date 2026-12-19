@@ -5,19 +5,20 @@ export interface AccentColorOption {
   name: string;
   hex: string;
   value: string;
+  gradientEnd: string;
 }
 
 export const ACCENT_COLORS: AccentColorOption[] = [
-  { name: 'Green', hex: '#1DB954', value: '#1DB954' },
-  { name: 'Blue', hex: '#0078D4', value: '#0078D4' },
-  { name: 'Purple', hex: '#8B5CF6', value: '#8B5CF6' },
-  { name: 'Red', hex: '#EF4444', value: '#EF4444' },
-  { name: 'Orange', hex: '#F97316', value: '#F97316' },
-  { name: 'Pink', hex: '#EC4899', value: '#EC4899' },
-  { name: 'Teal', hex: '#14B8A6', value: '#14B8A6' },
-  { name: 'Yellow', hex: '#EAB308', value: '#EAB308' },
-  { name: 'Indigo', hex: '#6366F1', value: '#6366F1' },
-  { name: 'Cyan', hex: '#06B6D4', value: '#06B6D4' }
+  { name: 'Green', hex: '#1DB954', value: '#1DB954', gradientEnd: '#0D9488' },
+  { name: 'Blue', hex: '#0078D4', value: '#0078D4', gradientEnd: '#4338CA' },
+  { name: 'Purple', hex: '#8B5CF6', value: '#8B5CF6', gradientEnd: '#C026D3' },
+  { name: 'Red', hex: '#EF4444', value: '#EF4444', gradientEnd: '#DB2777' },
+  { name: 'Orange', hex: '#F97316', value: '#F97316', gradientEnd: '#DC2626' },
+  { name: 'Pink', hex: '#EC4899', value: '#EC4899', gradientEnd: '#A21CAF' },
+  { name: 'Teal', hex: '#14B8A6', value: '#14B8A6', gradientEnd: '#0284C7' },
+  { name: 'Yellow', hex: '#EAB308', value: '#EAB308', gradientEnd: '#EA580C' },
+  { name: 'Indigo', hex: '#6366F1', value: '#6366F1', gradientEnd: '#9333EA' },
+  { name: 'Cyan', hex: '#06B6D4', value: '#06B6D4', gradientEnd: '#2563EB' }
 ];
 
 const defaultIsDark = DEFAULT_APP_SETTINGS.theme === 'System'
@@ -179,8 +180,10 @@ class ThemeStore {
       root.style.colorScheme = 'light';
     }
 
+    const preset = ACCENT_COLORS.find(color => color.value === this.accentColor.toUpperCase());
     root.style.setProperty('--accent', this.accentColor);
     root.style.setProperty('--accent-color', this.accentColor);
+    root.style.setProperty('--accent-gradient-end', preset?.gradientEnd ?? null);
     root.style.setProperty('--accent-glow', `${this.accentColor}33`);
     root.style.setProperty('--accent-subtle', `${this.accentColor}18`);
   }
