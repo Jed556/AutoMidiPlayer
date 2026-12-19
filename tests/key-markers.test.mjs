@@ -11,6 +11,14 @@ const source = stripTypeScriptTypes(readFileSync(new URL('../src/renderer/lib/ba
   .replace('../utils/musicConstants.js', new URL('../src/renderer/lib/utils/musicConstants.ts', import.meta.url).href);
 const { songRecordToMidiFile, loadedMidiToMidiFile } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 
+test('database ordering fields survive native song mapping, including zero and unranked positions', () => {
+  const row = { id: 'a', path: 'a.mid', sortOrder: 7, shuffleOrder: 0 };
+  const mapped = songRecordToMidiFile(row);
+  assert.equal(mapped.sortOrder, 7);
+  assert.equal(mapped.shuffleOrder, 0);
+  assert.equal(songRecordToMidiFile({ ...row, shuffleOrder: null }).shuffleOrder, null);
+});
+
 test('native note beat positions survive normalization for sheet rhythm', () => {
   const song = loadedMidiToMidiFile({ id: 'tempo-change', notes: [
     { noteNumber: 60, startMs: 500, startBeat: 1 },

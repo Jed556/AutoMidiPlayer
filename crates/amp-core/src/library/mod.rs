@@ -2,6 +2,7 @@ pub mod models;
 pub mod provenance;
 pub mod metadata;
 pub mod db;
+mod ordering;
 mod downloads;
 pub mod scanner;
 pub mod watcher;

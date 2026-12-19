@@ -232,6 +232,7 @@ export function createAppApi(): AppWindowApi {
     songs: {
       setSettingsContext: (context) => { songSettingsContext = context ? { ...context } : null; },
       getSongs,
+      reorderLibrary: songIds => invokeTauri<boolean>('Songs', 'reorder_library', { songIds }),
       readMidiFile: async (path) => loadedMidiToMidiFile(
         await invokeTauri<RawLoadedMidiFile>('Songs', 'read_midi_file', { path })),
       getSongById: async (id) => {
@@ -320,7 +321,8 @@ export function createAppApi(): AppWindowApi {
       removeFromQueue: (songIds) => invokeTauri<boolean>('Queue', 'remove_from_queue', { songIds }),
       clearQueue: () => invokeTauri<boolean>('Queue', 'clear_queue', undefined),
       reorderQueue: (songIds) => invokeTauri<boolean>('Queue', 'reorder_queue', { songIds }),
-      setQueue: (songIds) => invokeTauri<boolean>('Queue', 'set_queue', { songIds }),
+      setQueue: (songIds, shuffledSongIds, shuffleOnly = false) =>
+        invokeTauri<boolean>('Queue', 'set_queue', { songIds, shuffledSongIds, shuffleOnly }),
     },
 
     games: {

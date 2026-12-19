@@ -18,7 +18,7 @@ const SONG_COLUMNS: &[(&str, &str)] = &[
     ("HoldNotes", "INTEGER"), ("TapThresholdMs", "INTEGER DEFAULT 0"), ("ImagePath", "TEXT"),
     ("CachedDurationMs", "INTEGER"), ("CachedNativeBpm", "REAL"),
     ("ChordDetectionMilliseconds", "INTEGER"), ("KeyChanges", "TEXT"),
-    ("EnableKeyChangeMarkers", "INTEGER DEFAULT 1"),
+    ("EnableKeyChangeMarkers", "INTEGER DEFAULT 1"), ("SortOrder", "INTEGER"),
 ];
 const LEGACY_SONG_SETTINGS_MIGRATION: &str = "legacy-instrument-song-settings-v1";
 const MARKER_LABEL_MIGRATION: &str = "marker-label-offsets-v1";
@@ -34,7 +34,7 @@ const SONG_SELECT_COLUMNS: &str =
      s.ImagePath, s.CachedDurationMs, s.CachedNativeBpm, s.ChordDetectionMilliseconds,
      s.KeyChanges, s.EnableKeyChangeMarkers, s.TapThresholdMs,
      (SELECT json_extract(Settings, '$.metadata') FROM SongSettings
-        WHERE SongId = s.Id AND GameId = '' AND InstrumentId = '')";
+        WHERE SongId = s.Id AND GameId = '' AND InstrumentId = ''), s.SortOrder";
 
 fn song_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SongRecord> {
     let path_str: String = row.get(3)?;
@@ -43,6 +43,8 @@ fn song_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SongRecord> {
     let image_missing = image_path.as_deref().map(Path::new).is_some_and(|p| p.is_absolute() && !p.is_file());
     Ok(SongRecord {
         id: row.get(0)?,
+        sort_order: row.get(25)?,
+        shuffle_order: None,
         base_key: row.get(1)?,
         key: row.get(2)?,
         path: path_str,
@@ -150,8 +152,13 @@ impl LibraryDatabase {
             db_path,
         };
 
-        db.init_schema()?;
+        Self::init_schema(&mut db.conn.lock().unwrap())?;
         Ok(db)
+    }
+
+    fn has_shuffle_order(conn: &Connection) -> rusqlite::Result<bool> {
+        conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('Queue') WHERE name = 'ShuffleOrder' COLLATE NOCASE)",
+            [], |row| row.get(0))
     }
 
     fn needs_migration(conn: &Connection) -> Result<bool, rusqlite::Error> {
@@ -160,7 +167,7 @@ impl LibraryDatabase {
              AND name IN ('Albums', 'Songs', 'Playlists', 'PlaylistSongs', 'Queue', 'SongSettings', 'LibraryFileIssues', 'LibraryMigrations')",
             [], |row| row.get(0),
         )?;
-        if table_count != 8 { return Ok(true); }
+        if table_count != 8 || !Self::has_shuffle_order(conn)? { return Ok(true); }
         let mut pragma = conn.prepare("PRAGMA table_info(Songs)")?;
         let columns = pragma.query_map([], |row| row.get::<_, String>(1))?
             .collect::<Result<Vec<_>, _>>()?;
@@ -220,35 +227,60 @@ impl LibraryDatabase {
         ))
     }
 
-    /// Replaces the current database file with a legacy database file, upgrades schema in-place,
-    /// and reconnects SQLite cleanly.
-    pub fn replace_with_legacy_database(&self, legacy_db_path: &Path) -> Result<(), rusqlite::Error> {
-        let mut conn_guard = self.conn.lock().unwrap();
-        // Switch to an in-memory connection to completely release file locks on self.db_path
-        *conn_guard = Connection::open_in_memory()?;
+    /// Only swap after the selected legacy database has been copied, upgraded and checked.
+    /// SQLite's backup API includes committed WAL pages and rolls back an interrupted restore.
+    pub fn replace_with_legacy_database(&self, legacy_db_path: &Path) -> rusqlite::Result<()> {
+        use rusqlite::backup::{Backup, StepResult, NO_PROGRESS};
 
-        if legacy_db_path != self.db_path {
-            let _ = std::fs::remove_file(&self.db_path);
-            let _ = std::fs::remove_file(self.db_path.with_extension("db-wal"));
-            let _ = std::fs::remove_file(self.db_path.with_extension("db-shm"));
-            if let Some(parent) = self.db_path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+        fn copy(source: &Connection, destination: &mut Connection) -> rusqlite::Result<()> {
+            let backup = Backup::new(source, destination)?;
+            match backup.step(-1)? {
+                StepResult::Done => Ok(()),
+                _ => Err(rusqlite::Error::InvalidParameterName("Database is busy during legacy import".into())),
             }
-            std::fs::copy(legacy_db_path, &self.db_path)
-                .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
         }
 
-        *conn_guard = Connection::open(&self.db_path)?;
-        conn_guard.execute("PRAGMA foreign_keys = ON;", [])?;
-        drop(conn_guard);
+        let source = Connection::open_with_flags(legacy_db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        // Refuse empty or unrelated databases before creating any tables.
+        source.prepare("SELECT Id, Path FROM Songs")?;
+        let mut staged = Connection::open_in_memory()?;
+        let page_size: i64 = source.query_row("PRAGMA page_size", [], |row| row.get(0))?;
+        staged.pragma_update(None, "page_size", page_size)?;
+        copy(&source, &mut staged)?;
+        Self::init_schema(&mut staged)?;
+        staged.prepare(&format!("SELECT {SONG_SELECT_COLUMNS} FROM Songs s"))?;
+        let check: String = staged.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+        if check != "ok" {
+            return Err(rusqlite::Error::InvalidParameterName(format!("Invalid legacy database: {check}")));
+        }
 
-        self.init_schema()?;
-        Ok(())
+        let mut current = self.conn.lock().unwrap();
+        // A later settings or archive failure must leave the pre-import library recoverable.
+        // On a retry, do not replace the original snapshot with a partially imported library.
+        let recovery = self.db_path.with_extension("db.pre-legacy-import");
+        if !recovery.try_exists().map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))? {
+            let temporary = self.db_path.with_extension(format!("db.{}.tmp", Uuid::new_v4()));
+            let saved = current.backup(rusqlite::MAIN_DB, &temporary, NO_PROGRESS)
+                .and_then(|_| std::fs::rename(&temporary, &recovery)
+                    .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e))));
+            if saved.is_err() {
+                let _ = std::fs::remove_file(&temporary);
+            }
+            saved?;
+        }
+        copy(&staged, &mut current)
+    }
+
+    /// Call only after the selected import, preference writes and legacy archive all succeeded.
+    pub fn finish_legacy_database_import(&self) -> std::io::Result<()> {
+        match std::fs::remove_file(self.db_path.with_extension("db.pre-legacy-import")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
     }
 
     /// Ensure tables and columns exist while maintaining 100% backward compatibility
-    fn init_schema(&self) -> Result<(), rusqlite::Error> {
-        let mut connection = self.conn.lock().unwrap();
+    fn init_schema(connection: &mut Connection) -> Result<(), rusqlite::Error> {
 
         // Enforce SQLite foreign key cascades
         connection.execute("PRAGMA foreign_keys = ON;", [])?;
@@ -307,6 +339,7 @@ impl LibraryDatabase {
                 ChordDetectionMilliseconds INTEGER,
                 KeyChanges TEXT,
                 EnableKeyChangeMarkers INTEGER DEFAULT 1,
+                SortOrder INTEGER,
                 FOREIGN KEY (AlbumId) REFERENCES Albums(Id) ON DELETE SET NULL
             );",
             [],
@@ -376,10 +409,15 @@ impl LibraryDatabase {
             "CREATE TABLE IF NOT EXISTS Queue (
                 SongId TEXT PRIMARY KEY,
                 SortOrder INTEGER NOT NULL,
+                ShuffleOrder INTEGER,
                 FOREIGN KEY (SongId) REFERENCES Songs(Id) ON DELETE CASCADE
             );",
             [],
         )?;
+
+        if !Self::has_shuffle_order(conn)? {
+            conn.execute("ALTER TABLE Queue ADD COLUMN ShuffleOrder INTEGER", [])?;
+        }
 
         // Existing Songs columns remain the global defaults for old libraries.
         conn.execute_batch("CREATE TABLE IF NOT EXISTS SongSettings (
@@ -554,9 +592,14 @@ impl LibraryDatabase {
         }
         songs.into_iter().map(|song| {
             let Some(patches) = patches.get(&song.id) else { return Ok(song); };
-            let mut resolved = serde_json::to_value(song).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+            let mut resolved = serde_json::to_value(&song).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
             for patch in patches { merge_json_object(&mut resolved, patch); }
-            serde_json::from_value(resolved).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+            let mut result: SongRecord = serde_json::from_value(resolved)
+                .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+            // Game/instrument settings cannot override a library or queue position.
+            result.sort_order = song.sort_order;
+            result.shuffle_order = song.shuffle_order;
+            Ok(result)
         }).collect()
     }
 
@@ -679,6 +722,10 @@ impl LibraryDatabase {
     // Read once when moving preferences from older rewrite builds to settings.json.
     pub fn legacy_app_settings(&self) -> Result<Option<Value>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
+        Self::read_legacy_app_settings(&conn)
+    }
+
+    fn read_legacy_app_settings(conn: &Connection) -> rusqlite::Result<Option<Value>> {
         let exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'AppSettings')", [], |row| row.get(0))?;
         if !exists { return Ok(None); }
         let raw: Option<String> = conn.query_row("SELECT Value FROM AppSettings WHERE Key = 'renderer'", [], |row| row.get(0)).optional()?;
@@ -689,8 +736,23 @@ impl LibraryDatabase {
         }).transpose()
     }
 
-    pub fn remove_legacy_app_settings(&self) -> Result<(), rusqlite::Error> {
-        self.conn.lock().unwrap().execute_batch("DROP TABLE IF EXISTS AppSettings")
+    /// Retire only the verified renderer row. Other keys may belong to a different version.
+    pub(crate) fn remove_legacy_app_settings(&self, expected: &Value) -> rusqlite::Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let Some(current) = Self::read_legacy_app_settings(&tx)? else {
+            return Ok(()); // Cleanup already committed on the previous launch.
+        };
+        if &current != expected {
+            return Err(rusqlite::Error::InvalidParameterName(
+                "AppSettings changed during the upgrade. Both versions were kept.".into(),
+            ));
+        }
+        tx.execute("DELETE FROM AppSettings WHERE Key = 'renderer'", [])?;
+        if !tx.query_row("SELECT EXISTS(SELECT 1 FROM AppSettings)", [], |row| row.get::<_, bool>(0))? {
+            tx.execute("DROP TABLE AppSettings", [])?;
+        }
+        tx.commit()
     }
 
     pub fn canonical_song_id(&self, id: &str) -> Result<Option<String>, rusqlite::Error> {
@@ -1212,27 +1274,17 @@ impl LibraryDatabase {
     pub fn get_queue_songs(&self) -> Result<Vec<SongRecord>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(&format!(
-            "SELECT {SONG_SELECT_COLUMNS}
+            "SELECT {SONG_SELECT_COLUMNS}, q.ShuffleOrder
              FROM Songs s
              INNER JOIN Queue q ON s.Id = q.SongId
              ORDER BY q.SortOrder ASC"
         ))?;
-        let songs = stmt.query_map([], song_from_row)?.collect();
+        let songs = stmt.query_map([], |row| {
+            let mut song = song_from_row(row)?;
+            song.shuffle_order = row.get(26)?;
+            Ok(song)
+        })?.collect();
         songs
-    }
-
-    pub fn set_queue(&self, song_ids: &[String]) -> Result<(), rusqlite::Error> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
-        tx.execute("DELETE FROM Queue", [])?;
-        {
-            let mut stmt = tx.prepare("INSERT OR REPLACE INTO Queue (SongId, SortOrder) VALUES (?1, ?2)")?;
-            for (idx, song_id) in song_ids.iter().enumerate() {
-                stmt.execute(params![song_id, idx as i32])?;
-            }
-        }
-        tx.commit()?;
-        Ok(())
     }
 
     pub fn add_to_queue(&self, song_ids: &[String]) -> Result<(), rusqlite::Error> {
@@ -1242,7 +1294,8 @@ impl LibraryDatabase {
 
         let tx = conn.transaction()?;
         {
-            let mut stmt = tx.prepare("INSERT OR REPLACE INTO Queue (SongId, SortOrder) VALUES (?1, ?2)")?;
+            let mut stmt = tx.prepare("INSERT INTO Queue (SongId, SortOrder) VALUES (?1, ?2)
+                ON CONFLICT(SongId) DO UPDATE SET SortOrder = excluded.SortOrder")?;
             for (idx, song_id) in song_ids.iter().enumerate() {
                 stmt.execute(params![song_id, max_order + 1 + (idx as i32)])?;
             }

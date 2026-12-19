@@ -1,11 +1,12 @@
 use crate::logging::{self, LogChannel};
+use amp_core::settings::write_json_atomic;
 use chrono::{DateTime, Utc};
 use sentry::protocol::{Event, Log, LogAttribute, LogLevel, Map};
 use sentry::{BeforeCallback, ClientInitGuard, ClientOptions, Hub, Level, Scope, User};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -16,15 +17,23 @@ pub const SENTRY_DSN: &str =
 const SENTRY_TEST_COOLDOWN_SECS: u64 = 600; // 10 minutes
 pub const OPT_OUT_REFRESH_INTERVAL_DAYS: i64 = 30; // 30 days (1 month)
 
+const CONFIG: &str = "telemetry.json";
+const UPGRADE: &str = ".amp-telemetry-upgrade.json";
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct PersistentTelemetryConfig {
+    #[serde(alias = "last_opted_out_date")]
     pub last_opted_out_date: Option<DateTime<Utc>>,
+    #[serde(alias = "has_shown_first_launch")]
     pub has_shown_first_launch: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "anonymous_id", default, skip_serializing_if = "Option::is_none")]
     pub anonymous_id: Option<String>,
     // Keep opt-out counts independent of opted-in diagnostics and playback.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "opt_out_id", default, skip_serializing_if = "Option::is_none")]
     pub opt_out_id: Option<sentry::types::Uuid>,
+    #[serde(flatten)]
+    extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Default for PersistentTelemetryConfig {
@@ -34,12 +43,72 @@ impl Default for PersistentTelemetryConfig {
             has_shown_first_launch: true,
             anonymous_id: None,
             opt_out_id: None,
+            extra: Default::default(),
         }
     }
 }
 
 pub fn get_telemetry_config_path() -> PathBuf {
-    logging::get_appdata_dir().join("telemetry.json")
+    logging::get_appdata_dir().join(CONFIG)
+}
+
+fn read_document(path: &Path) -> Result<Option<serde_json::Value>, String> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+        Ok(meta) if !meta.is_file() => return Err(format!("Expected a file at {}", path.display())),
+        Ok(_) => {}
+    }
+    let bytes = fs::read(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+    serde_json::from_slice(&bytes).map(Some)
+        .map_err(|e| format!("Cannot parse {}: {e}", path.display()))
+}
+
+fn converted_config(original: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let config: PersistentTelemetryConfig = serde_json::from_value(original.clone())
+        .map_err(|e| format!("Invalid {CONFIG}: {e}"))?;
+    serde_json::to_value(config).map_err(|e| e.to_string())
+}
+
+/// Run before initializing the client or checking whether an opt-out report is due.
+/// Existing IDs may go months without triggering a normal save.
+pub(crate) fn migrate_config(root: &Path) -> Result<(), String> {
+    let path = root.join(CONFIG);
+    let recovery = root.join(UPGRADE);
+    let current = read_document(&path)?;
+    let pending = read_document(&recovery)?;
+    let Some(original) = pending.as_ref().or(current.as_ref()) else { return Ok(()) };
+    let expected = converted_config(original)?;
+    if pending.is_none() && original == &expected {
+        return Ok(());
+    }
+    if current.as_ref().is_some_and(|current| current != original && current != &expected) {
+        return Err(format!("{CONFIG} changed during an interrupted upgrade. Both versions were kept."));
+    }
+    if pending.is_none() {
+        write_json_atomic(&recovery, original)?;
+        if read_document(&recovery)?.as_ref() != Some(original) {
+            return Err(format!("Failed to verify the {CONFIG} recovery copy"));
+        }
+    }
+    if current.as_ref() != Some(&expected) {
+        write_json_atomic(&path, &expected)?;
+    }
+    if read_document(&path)? != Some(expected) {
+        return Err(format!("Failed to verify {CONFIG}"));
+    }
+    Ok(())
+}
+
+pub(crate) fn finish_config_migration(root: &Path) -> Result<(), String> {
+    let recovery = root.join(UPGRADE);
+    if let Some(original) = read_document(&recovery)? {
+        if read_document(&root.join(CONFIG))? != Some(converted_config(&original)?) {
+            return Err(format!("Cannot discard the unverified {CONFIG} recovery copy"));
+        }
+        fs::remove_file(recovery).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 pub fn load_telemetry_config() -> PersistentTelemetryConfig {
@@ -53,12 +122,8 @@ pub fn load_telemetry_config() -> PersistentTelemetryConfig {
 }
 
 pub fn save_telemetry_config(cfg: &PersistentTelemetryConfig) {
-    let path = get_telemetry_config_path();
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    if let Ok(json) = serde_json::to_string_pretty(cfg) {
-        let _ = fs::write(path, json);
+    if let Err(error) = write_json_atomic(&get_telemetry_config_path(), cfg) {
+        log::warn!("Could not save {CONFIG}: {error}");
     }
 }
 

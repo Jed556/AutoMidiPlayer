@@ -55,7 +55,7 @@
       getPlaylistSongs(playlist),
       uiStore.songsSortMode,
       uiStore.songsSortDirection,
-      isAllSongs ? uiStore.librarySongOrder : []
+      isAllSongs
     );
   }
 

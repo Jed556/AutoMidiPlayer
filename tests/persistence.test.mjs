@@ -96,29 +96,26 @@ test('the Note Modifiers display selection survives restart', async () => {
   assert.equal(restored.studio.displayMode, 'NoteModifiers');
 });
 
-test('custom library order and sort direction survive store recreation', async () => {
-  const { ui, saved } = await createUi();
+test('the selected sort and direction persist without rewriting the old song ID list', async () => {
+  const { ui, saved } = await createUi({ librarySongOrder: ['song-c', 'unavailable-song', 'song-a', 'song-b'] });
   ui.songsSortMode = 'custom';
   ui.songsSortDirection = 'desc';
-  ui.librarySongOrder = ['song-c', 'unavailable-song', 'song-a', 'song-b'];
   ui.persistPreferences('songs');
   ui.persistPreferences('songs');
-  assert.equal(saved.length, 1, 'An unchanged library order does not produce idle writes');
-  assert.deepEqual(saved[0].librarySongOrder, ['song-c', 'unavailable-song', 'song-a', 'song-b']);
+  assert.equal(saved.length, 1, 'An unchanged sort does not produce idle writes');
+  assert.equal('librarySongOrder' in saved[0], false);
   const restored = (await createUi(saved[0])).ui;
   assert.equal(restored.songsSortMode, 'custom');
   assert.equal(restored.songsSortDirection, 'desc');
-  assert.deepEqual([...restored.librarySongOrder], ['song-c', 'unavailable-song', 'song-a', 'song-b']);
+  assert.equal('librarySongOrder' in restored, false);
 });
 
-test('malformed ordering preferences normalize without discarding usable song IDs', async () => {
+test('malformed sorting preferences normalize independently of the obsolete ordering list', async () => {
   const { ui } = await createUi({ songsSortMode: 'invalid', songsSortDirection: 'sideways',
     librarySongOrder: ['song-b', null, '', '   ', 7, 'song-b', 'song-a', false] });
   assert.equal(ui.songsSortMode, 'title');
   assert.equal(ui.songsSortDirection, 'asc');
-  assert.deepEqual([...ui.librarySongOrder], ['song-b', 'song-a']);
   const invalidContainer = (await createUi({ librarySongOrder: { id: 'song-a' }, songsSortDirection: false })).ui;
-  assert.deepEqual([...invalidContainer.librarySongOrder], []);
   assert.equal(invalidContainer.songsSortDirection, 'asc');
 });
 

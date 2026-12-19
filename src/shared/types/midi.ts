@@ -68,6 +68,8 @@ export interface MidiTrack {
 export interface MidiFile {
   isMissing?: boolean;
   id: string;
+  sortOrder?: number | null;
+  shuffleOrder?: number | null;
   title: string;
   artist: string;
   album: string;

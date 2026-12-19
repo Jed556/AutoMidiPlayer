@@ -144,6 +144,7 @@ export interface SongFileAnalysis {
 export interface SongsApi {
   setSettingsContext: (context: SongSettingsContext | null) => void;
   getSongs: () => Promise<MidiFile[]>;
+  reorderLibrary: (songIds: string[]) => Promise<boolean>;
   getSongById: (id: string) => Promise<MidiFile | null>;
   readMidiFile: (path: string) => Promise<MidiFile>;
   saveSong: (song: MidiFile, scope: SongSettingsContext & { kind: 'instrument' }) => Promise<boolean>;
@@ -206,7 +207,7 @@ export interface QueueApi {
   removeFromQueue: (songIds: string[]) => Promise<boolean>;
   clearQueue: () => Promise<boolean>;
   reorderQueue: (newOrderIds: string[]) => Promise<boolean>;
-  setQueue: (songIds: string[]) => Promise<boolean>;
+  setQueue: (songIds: string[], shuffledSongIds: string[], shuffleOnly?: boolean) => Promise<boolean>;
 }
 
 export interface GamesApi {

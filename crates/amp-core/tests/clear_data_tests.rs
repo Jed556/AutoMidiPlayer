@@ -13,7 +13,7 @@ fn clear_data_empties_library_and_preferences_without_deleting_source_files_or_r
     conn.execute_batch("INSERT INTO Albums (Id, Title, DateAdded) VALUES ('album', 'Album', 'now');
         INSERT INTO Songs (Id, Path, AlbumId) VALUES ('song', 'original.mid', 'album');
         INSERT INTO SongSettings VALUES ('song', 'game', 'instrument', '{\"key\":5}');
-        INSERT INTO Queue VALUES ('song', 0);
+        INSERT INTO Queue (SongId, SortOrder) VALUES ('song', 0);
         INSERT INTO Playlists (Id, Title, DateCreated) VALUES ('custom', 'Custom', 'now');
         INSERT INTO PlaylistSongs VALUES ('custom', 'song', 0);
         INSERT INTO PlaylistSongs VALUES ('liked-songs', 'song', 0);
@@ -32,7 +32,7 @@ fn clear_data_empties_library_and_preferences_without_deleting_source_files_or_r
     assert_eq!(db.get_playlists().unwrap()[0].id, "liked-songs");
     assert_eq!(settings.get().unwrap(), SettingsStore::defaults());
     assert_eq!(settings.get().unwrap()["onboardingCompleted"], false);
-    let persisted: serde_json::Value = serde_json::from_slice(&std::fs::read(&settings_path).unwrap()).unwrap();
+    let persisted: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("state.json")).unwrap()).unwrap();
     assert!(persisted.get("_legacyUserConfig").is_none());
     assert_eq!(persisted["_migrations"]["userConfig"], true);
     drop(settings);

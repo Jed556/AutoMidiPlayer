@@ -9,8 +9,8 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
 
-const MANIFEST: &str = "configuration-state.json";
-const LEGACY_MANIFEST: &str = ".bundled-defaults.json";
+const MANIFEST: &str = "configuration.json";
+const PREVIOUS_MANIFESTS: [&str; 2] = ["configuration-state.json", ".bundled-defaults.json"];
 
 pub struct BundledDefault<'a> {
     pub path: &'a Path,
@@ -190,20 +190,30 @@ fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), String> {
     result
 }
 
-fn read_manifest(root: &Path) -> Result<Manifest, String> {
-    let path = contained_path(root, Path::new(MANIFEST))?;
-    let bytes = match fs::read(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            fs::read(contained_path(root, Path::new(LEGACY_MANIFEST))?)
-        }
-        result => result,
-    };
-    match bytes {
+fn read_history(root: &Path, name: &str) -> Result<Option<Manifest>, String> {
+    let path = contained_path(root, Path::new(name))?;
+    match fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|e| format!("Cannot read default configuration history: {e}")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Manifest::new()),
-        Err(e) => Err(e.to_string()),
+            .map(Some)
+            .map_err(|e| format!("Cannot read default configuration history in {name}: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("Cannot read {name}: {e}")),
     }
+}
+
+fn read_manifest(root: &Path) -> Result<Manifest, String> {
+    if let Some(history) = read_history(root, MANIFEST)? {
+        return Ok(history);
+    }
+    for name in PREVIOUS_MANIFESTS {
+        if let Some(history) = read_history(root, name)? {
+            // Startup review runs before the rest of the profile upgrade. Preserve the
+            // reviewed revisions before comparing them with the current bundled files.
+            save_manifest(root, &history)?;
+            return Ok(history);
+        }
+    }
+    Ok(Manifest::new())
 }
 
 fn save_manifest(root: &Path, manifest: &Manifest) -> Result<(), String> {
@@ -211,20 +221,37 @@ fn save_manifest(root: &Path, manifest: &Manifest) -> Result<(), String> {
     let path = contained_path(root, Path::new(MANIFEST))?;
     if fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
         write_atomic(&path, &bytes)?;
+        if fs::read(&path).map_err(|e| e.to_string())? != bytes {
+            return Err(format!("Failed to verify {MANIFEST}"));
+        }
     }
-    // Remove the former filename only after the new state has been saved safely.
-    let legacy = contained_path(root, Path::new(LEGACY_MANIFEST))?;
-    match fs::remove_file(legacy) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.to_string()),
+    Ok(())
+}
+
+/// Called after the profile upgrade succeeds. A review in the meantime may have
+/// legitimately advanced the new history, so never restore an older copy here.
+pub fn retire_old_manifests(root: &Path) -> Result<(), String> {
+    if read_history(root, MANIFEST)?.is_none() {
+        if PREVIOUS_MANIFESTS.iter().any(|name| root.join(name).exists()) {
+            return Err(format!("Cannot retire configuration history without {MANIFEST}"));
+        }
+        return Ok(());
+    }
+    for name in PREVIOUS_MANIFESTS {
+        let legacy = contained_path(root, Path::new(name))?;
+        match fs::remove_file(legacy) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("Cannot retire {name}: {error}")),
+        }
     }
     Ok(())
 }
 
 /// Only used after an explicit full configuration reset, including to recover corrupt history.
 pub fn reset_default_history(root: &Path) -> Result<(), String> {
-    save_manifest(root, &Manifest::new())
+    save_manifest(root, &Manifest::new())?;
+    retire_old_manifests(root)
 }
 
 /// An explicit in-app edit can advance an already-reviewed local baseline.

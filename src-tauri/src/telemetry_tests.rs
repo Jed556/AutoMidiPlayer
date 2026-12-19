@@ -188,6 +188,7 @@ fn test_persistent_telemetry_config_serde() {
         has_shown_first_launch: true,
         anonymous_id: Some("anon-id-123".to_string()),
         opt_out_id: Some(sentry::types::random_uuid()),
+        ..Default::default()
     };
 
     let json = serde_json::to_string(&cfg).unwrap();
@@ -201,7 +202,8 @@ fn test_persistent_telemetry_config_serde() {
 
     let without_id = PersistentTelemetryConfig::default();
     let without_id_json = serde_json::to_string(&without_id).unwrap();
-    assert!(!without_id_json.contains("anonymous_id"));
+    assert!(!without_id_json.contains("anonymousId"));
+    assert!(!without_id_json.contains("optOutId"));
 
     let legacy_json =
         r#"{"last_opted_out_date":"2026-11-17T15:54:48.680689Z","has_shown_first_launch":true}"#;
@@ -211,6 +213,71 @@ fn test_persistent_telemetry_config_serde() {
     assert!(legacy_loaded.anonymous_id.is_none());
 
     let _ = fs::remove_dir_all(temp_dir);
+}
+
+#[test]
+fn telemetry_upgrade_preserves_identifiers_and_timing_before_any_reporting() {
+    let profile = tempfile::tempdir().unwrap();
+    let root = profile.path();
+    let original = serde_json::json!({
+        "last_opted_out_date": "2026-11-17T15:54:48.680689Z",
+        "has_shown_first_launch": false,
+        "anonymous_id": "existing-id",
+        "opt_out_id": "11111111-2222-4333-8444-555555555555",
+        "futureField": { "retain": true }
+    });
+    write_json_atomic(&root.join(CONFIG), &original).unwrap();
+    migrate_config(root).unwrap();
+    assert_eq!(read_document(&root.join(UPGRADE)).unwrap(), Some(original));
+    let converted = read_document(&root.join(CONFIG)).unwrap().unwrap();
+    assert_eq!(converted, serde_json::json!({
+        "lastOptedOutDate": "2026-11-17T15:54:48.680689Z",
+        "hasShownFirstLaunch": false,
+        "anonymousId": "existing-id",
+        "optOutId": "11111111-2222-4333-8444-555555555555",
+        "futureField": { "retain": true }
+    }));
+    migrate_config(root).unwrap();
+    finish_config_migration(root).unwrap();
+    migrate_config(root).unwrap();
+    finish_config_migration(root).unwrap();
+    assert_eq!(read_document(&root.join(CONFIG)).unwrap(), Some(converted));
+    assert!(!root.join(UPGRADE).exists());
+}
+
+#[test]
+fn telemetry_upgrade_recovers_a_staged_input_and_never_generates_optional_ids() {
+    let profile = tempfile::tempdir().unwrap();
+    let root = profile.path();
+    migrate_config(root).unwrap();
+    assert!(!root.join(CONFIG).exists());
+    let input = serde_json::json!({"last_opted_out_date": null, "has_shown_first_launch": true});
+    write_json_atomic(&root.join(UPGRADE), &input).unwrap();
+    migrate_config(root).unwrap();
+    let converted = serde_json::json!({"lastOptedOutDate": null, "hasShownFirstLaunch": true});
+    assert_eq!(read_document(&root.join(CONFIG)).unwrap(), Some(converted.clone()));
+    let newer = serde_json::json!({"lastOptedOutDate": null, "hasShownFirstLaunch": false});
+    write_json_atomic(&root.join(CONFIG), &newer).unwrap();
+    assert!(finish_config_migration(root).is_err());
+    assert!(migrate_config(root).is_err());
+    assert_eq!(read_document(&root.join(CONFIG)).unwrap(), Some(newer));
+    assert_eq!(read_document(&root.join(UPGRADE)).unwrap(), Some(input));
+    write_json_atomic(&root.join(CONFIG), &converted).unwrap();
+    finish_config_migration(root).unwrap();
+}
+
+#[test]
+fn invalid_telemetry_does_not_get_replaced_with_defaults() {
+    let profile = tempfile::tempdir().unwrap();
+    let root = profile.path();
+    for invalid in ["{", r#"{"has_shown_first_launch":"true"}"#,
+        r#"{"has_shown_first_launch":true,"hasShownFirstLaunch":false}"#,
+        r#"{"has_shown_first_launch":true,"opt_out_id":"invalid"}"#] {
+        fs::write(root.join(CONFIG), invalid).unwrap();
+        assert!(migrate_config(root).is_err());
+        assert!(!root.join(UPGRADE).exists());
+        assert_eq!(fs::read_to_string(root.join(CONFIG)).unwrap(), invalid);
+    }
 }
 
 #[test]

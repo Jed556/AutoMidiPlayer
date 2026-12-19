@@ -14,6 +14,7 @@ const source = stripTypeScriptTypes(readFileSync(new URL('../src/renderer/lib/st
 let harnessId = 0;
 async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong, readMidi, playback = {}, native = false, preferences = {} } = {}) {
   const writes = [];
+  const shuffleWrites = [];
   const playbackCalls = [];
   const songSettingsWrites = [];
   const preferenceWrites = [];
@@ -45,11 +46,15 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
       return true;
     } },
     queue: {
-      getQueue: async () => readQueue ? readQueue() : persisted.map(id => songs.find(s => s.id === id)),
-      setQueue: async ids => {
+      getQueue: async () => readQueue ? readQueue() : persisted,
+      setQueue: async (ids, shuffledIds, shuffleOnly) => {
         writes.push([...ids]);
-        if (writeQueue) await writeQueue(ids);
-        persisted = [...ids];
+        shuffleWrites.push([...shuffledIds]);
+        if (writeQueue) await writeQueue(ids, shuffledIds, shuffleOnly);
+        persisted = ids.map(id => {
+          const position = shuffledIds.indexOf(id);
+          return { ...songs.find(s => s.id === id), shuffleOrder: position === -1 ? null : position };
+        });
         return true;
       },
     },
@@ -88,7 +93,7 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
   delete globalThis[key];
   player.isListenMode = true;
   const { uiStore } = mocks['./uiStore.svelte.js'];
-  return { player, songs, writes, playbackCalls, libraryStore, songSettingsWrites, gameStore, settingsStore, uiStore, preferenceWrites, notifications };
+  return { player, songs, writes, shuffleWrites, playbackCalls, libraryStore, songSettingsWrites, gameStore, settingsStore, uiStore, preferenceWrites, notifications };
 }
 const ids = songs => songs.map(s => s.id);
 
@@ -360,23 +365,17 @@ test('processing edits to an unloaded preview cannot change the previous native 
 });
 
 test('startup restores song, playhead, shuffle order and audio choices without starting playback', async () => {
-  const { player, playbackCalls, libraryStore } = await createPlayer({
-    readQueue: async () => [],
+  const { player, playbackCalls, libraryStore, writes } = await createPlayer({
+    readQueue: async () => libraryStore.songs.slice(0, 3).map((song, i) => ({ ...song, shuffleOrder: [1, 2, 0][i] })),
     preferences: {
       selectedPlaylistId: 'favorites', pedalsEnabled: false,
       playback: { activeSongId: 'c', positionSeconds: 23.5, queuePlaylistId: 'favorites',
-        isShuffled: true, shuffledSongIds: ['c', 'a', 'b'], loopMode: 'all',
+        isShuffled: true, loopMode: 'all',
         volume: 1.2, isListenMode: false, synthMode: 'raw' },
     },
   });
-  // Queue records come from SQLite, while session preferences reference stable IDs.
-  await player.setQueueList(libraryStore.songs.slice(0, 3));
-  await player.restoreSession({
-    selectedPlaylistId: 'favorites', pedalsEnabled: false,
-    playback: { activeSongId: 'c', positionSeconds: 23.5, queuePlaylistId: 'favorites',
-      isShuffled: true, shuffledSongIds: ['c', 'a', 'b'], loopMode: 'all',
-      volume: 1.2, isListenMode: false, synthMode: 'raw' },
-  });
+  await player.initialize();
+  assert.equal(writes.length, 0);
   assert.equal(player.activeSong.id, 'c');
   assert.equal(player.activeQueueIndex, 0);
   assert.equal(player.currentTimeSeconds, 23.5);
@@ -440,19 +439,63 @@ test('a session survives recreation and clamps a restored position to song durat
   await first.player.setQueueList(first.songs.slice(0, 3), 0, 'favorites');
   first.player.loadSong(first.songs[1]);
   first.player.currentTimeSeconds = 200;
-  first.player.isShuffled = true;
-  first.player.shuffledQueue = [first.songs[2], first.songs[1], first.songs[0]];
+  await first.player.toggleShuffle();
   first.player.loopMode = 'single';
   await first.player.flushPersistence();
   const saved = first.preferenceWrites.at(-1);
-  const second = await createPlayer({ preferences: saved });
-  await second.player.setQueueList(second.songs.slice(0, 3));
+  const ranks = first.shuffleWrites.at(-1);
+  assert.equal('shuffledSongIds' in saved.playback, false);
+  assert.equal(first.writes.length, 2, 'progress and flush do not rewrite the queue');
+  const second = await createPlayer({ preferences: saved,
+    readQueue: async () => first.songs.slice(0, 3).map(song => ({ ...song, shuffleOrder: ranks.indexOf(song.id) })),
+  });
   await second.player.initialize();
   assert.equal(second.player.activeSong.id, 'b');
-  assert.equal(second.player.activeQueueIndex, 1);
+  assert.equal(second.player.activeQueueIndex, 0);
   assert.equal(second.player.currentTimeSeconds, 60);
-  assert.deepEqual(ids(second.player.shuffledQueue), ['c', 'b', 'a']);
+  assert.deepEqual(ids(second.player.shuffledQueue), ranks);
   assert.equal(second.player.loopMode, 'single');
+  await second.player.toggleShuffle();
+  assert.deepEqual(second.writes.at(-1), ['a', 'b', 'c']);
+  assert.deepEqual(second.shuffleWrites.at(-1), []);
+  assert.equal(second.player.activeQueueIndex, 1);
+});
+
+test('shuffle toggle and its retry must not replace hidden queue entries', async () => {
+  const modes = [];
+  const { player, songs } = await createPlayer({ writeQueue: async (_, __, only) => {
+    modes.push(only);
+    if (modes.length === 2) throw new Error('temporary write failure');
+  } });
+  await player.setQueueList(songs.slice(0, 3));
+  await player.toggleShuffle();
+  await player.flushPersistence();
+  assert.deepEqual(modes, [false, true, true]);
+});
+
+test('reset audio defaults leaves playback and saved queue positions untouched', async () => {
+  const { player, songs, writes, preferenceWrites } = await createPlayer();
+  await player.setQueueList(songs.slice(0, 3));
+  player.loadSong(songs[1]);
+  player.currentTimeSeconds = 15;
+  player.loopMode = 'single';
+  await player.toggleShuffle();
+  const queue = ids(player.shuffledQueue);
+  player.volume = 0.5;
+  player.synthMode = 'raw';
+  player.pedals.enabled = false;
+  await player.resetAudioPreferences();
+  await player.flushPersistence();
+  const last = preferenceWrites.at(-1).playback;
+  assert.equal(last.volume, sharedDefaults.DEFAULT_UI_PREFERENCES.playback.volume);
+  assert.equal(last.synthMode, sharedDefaults.DEFAULT_UI_PREFERENCES.playback.synthMode);
+  assert.equal(player.pedals.enabled, sharedDefaults.DEFAULT_UI_PREFERENCES.pedalsEnabled);
+  assert.equal(last.positionSeconds, 15);
+  assert.equal(last.activeSongId, 'b');
+  assert.equal(last.loopMode, 'single');
+  assert.equal(last.isShuffled, true);
+  assert.deepEqual(ids(player.shuffledQueue), queue);
+  assert.equal(writes.length, 2);
 });
 
 test('checkpoints skip unchanged state and the final flush always drains settings writes', async () => {
@@ -469,12 +512,12 @@ test('checkpoints skip unchanged state and the final flush always drains setting
   assert.equal(preferenceWrites.at(-1).playback.positionSeconds, 8);
 });
 
-test('a deleted session selection leaves the player empty and reconciles saved shuffle IDs', async () => {
+test('a deleted selection leaves the player empty and unranked queue rows follow shuffled rows', async () => {
   const { player, songs, libraryStore } = await createPlayer();
-  await player.setQueueList(songs.slice(0, 3));
+  player.queue = [{ ...songs[0], shuffleOrder: 3 }, { ...songs[1], shuffleOrder: 0 }, { ...songs[2], shuffleOrder: null }];
   await player.restoreSession({ selectedPlaylistId: 'deleted', playback: {
     activeSongId: 'deleted', queuePlaylistId: 'deleted', positionSeconds: 22,
-    isShuffled: true, shuffledSongIds: ['deleted', 'b', 'b', 'a'],
+    isShuffled: true,
   } });
   assert.equal(player.activeSong, null);
   assert.equal(player.currentTimeSeconds, 0);
@@ -482,6 +525,32 @@ test('a deleted session selection leaves the player empty and reconciles saved s
   assert.deepEqual(ids(player.shuffledQueue), ['b', 'a', 'c']);
   assert.equal(player.queuePlaylistId, null);
   assert.equal(libraryStore.selectedPlaylistId, 'songs');
+});
+
+test('queue edits persist normal and shuffled positions together, independently of progress', async () => {
+  const { player, songs, writes, shuffleWrites, preferenceWrites } = await createPlayer();
+  await player.setQueueList(songs.slice(0, 3));
+  player.loadSong(songs[0]);
+  await player.toggleShuffle();
+  const sequence = ids(player.shuffledQueue);
+  await player.reorderQueue([songs[2], songs[1], songs[0]]);
+  assert.deepEqual(writes.at(-1), ['c', 'b', 'a']);
+  assert.deepEqual(shuffleWrites.at(-1), sequence);
+  await player.playNext(songs[3]);
+  await player.addToQueue(songs[4]);
+  await player.removeMultipleFromQueue(['b']);
+  assert.deepEqual(writes.at(-1), ['c', 'a', 'd', 'e']);
+  assert.deepEqual(shuffleWrites.at(-1), ['a', 'd', 'c', 'e']);
+  await player.loadQueueFromDb();
+  assert.deepEqual(ids(player.shuffledQueue), ['a', 'd', 'c', 'e']);
+  const count = writes.length;
+  player.persistSession(5);
+  await player.flushPersistence();
+  assert.equal(writes.length, count);
+  assert.ok(preferenceWrites.every(p => !('shuffledSongIds' in p.playback)));
+  await player.clearQueue();
+  assert.deepEqual(writes.at(-1), []);
+  assert.deepEqual(shuffleWrites.at(-1), []);
 });
 
 test('Play after restoration loads the engine and seeks to the saved position', async () => {

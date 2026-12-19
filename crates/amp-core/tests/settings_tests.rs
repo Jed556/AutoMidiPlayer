@@ -49,7 +49,10 @@ fn launch_settings_round_trip_without_exposing_or_overwriting_internal_metadata(
     for key in ["_migrations", "_legacyUserConfig", "_futureMetadata"] {
         assert!(store.update(&json!({ key: {} })).is_err());
     }
-    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let prefs: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(prefs.get("onboardingCompleted").is_none());
+    assert!(prefs.get("_migrations").is_none());
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(directory.join("state.json")).unwrap()).unwrap();
     assert_eq!(saved["onboardingCompleted"], true);
     for key in ["_legacyUserConfig", "_futureMetadata"] {
         assert_eq!(saved[key], document[key]);
@@ -124,12 +127,21 @@ fn settings_merge_persist_and_reset() {
         expected["ui"]["libraryWidth"] = json!(340);
         expected["ui"]["songColumnWidths"] = json!({"album": 180, "bpm": 90});
         assert_eq!(db.get().unwrap(), expected);
+        let before = std::fs::read(directory.join("state.json")).unwrap();
         db.reset().unwrap();
-        assert_eq!(db.get().unwrap(), SettingsStore::defaults());
+        let mut after = SettingsStore::defaults();
+        after["activeGameId"] = json!("game");
+        after["ui"]["libraryWidth"] = json!(340);
+        after["ui"]["songColumnWidths"] = json!({"album": 180, "bpm": 90});
+        assert_eq!(db.get().unwrap(), after);
+        assert_eq!(std::fs::read(directory.join("state.json")).unwrap(), before);
     }
     {
         let db = SettingsStore::open(path.clone(), &library, &[], &HashMap::new()).unwrap();
-        assert_eq!(db.get().unwrap(), SettingsStore::defaults());
+        let reopened = db.get().unwrap();
+        assert_eq!(reopened["ui"]["libraryWidth"], 340);
+        assert_eq!(reopened["activeGameId"], "game");
+        assert_eq!(reopened["ui"]["locale"], "en-US");
     }
     drop(library);
     std::fs::remove_dir_all(directory).unwrap();

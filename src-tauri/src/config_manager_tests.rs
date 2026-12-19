@@ -29,7 +29,7 @@ fn embedded_default_updates_add_missing_files_and_review_existing_json() {
     local["customMetadata"] = serde_json::json!({ "keep": true });
     let original = serde_json::to_vec_pretty(&local).unwrap();
     fs::write(&layout_path, &original).unwrap();
-    fs::remove_file(manager.base_dir.join("configuration-state.json")).unwrap();
+    fs::remove_file(manager.base_dir.join("configuration.json")).unwrap();
     fs::remove_file(manager.layouts_dir.join("Genshin_QWERTY_Chords.json")).unwrap();
     let report = manager.default_config_updates().unwrap();
     assert_eq!(report.added_files, ["KeyboardLayouts/Genshin_QWERTY_Chords.json"]);
@@ -193,6 +193,8 @@ fn reset_restores_defaults_removes_custom_entries_and_preserves_other_data() {
     assert!(manager.reset_with(|_| Err("recycle failed".into())).is_err());
     assert!(custom_instrument.is_file());
     let recovery = root.join("recovery");
+    fs::write(root.join("configuration-state.json"), b"{}").unwrap();
+    fs::write(root.join(".bundled-defaults.json"), b"{}").unwrap();
     fs::create_dir_all(&recovery).unwrap();
     manager.reset_with(|paths| {
         for path in paths {
@@ -202,6 +204,9 @@ fn reset_restores_defaults_removes_custom_entries_and_preserves_other_data() {
     }).unwrap();
     assert!(!layout.exists());
     assert!(!custom_instrument.exists());
+    assert!(root.join("configuration.json").is_file());
+    assert!(!root.join("configuration-state.json").exists());
+    assert!(!root.join(".bundled-defaults.json").exists());
     assert!(recovery.join("Games/Custom/Instruments/custom.json").is_file());
     assert_eq!(fs::read_to_string(root.join("settings.db")).unwrap(), "keep");
     assert!(manager.issues.is_empty(), "{:?}", manager.issues);

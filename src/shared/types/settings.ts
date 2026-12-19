@@ -22,7 +22,6 @@ export interface PlaybackPreferences {
   activeSongId: string | null;
   positionSeconds: number;
   queuePlaylistId: string | null;
-  shuffledSongIds: string[];
   isShuffled: boolean;
   isAutoplay: boolean;
   autoplaySourcePlaylistId: string | null;
@@ -40,7 +39,6 @@ export interface UiPreferences {
   selectedPlaylistId?: string;
   songsSortMode?: 'custom' | 'title' | 'artist' | 'dateAdded' | 'duration';
   songsSortDirection?: 'asc' | 'desc';
-  librarySongOrder?: string[];
   scrollPositions?: Record<string, { x: number; y: number }>;
   studioSidebarCollapsed?: boolean;
   studio?: Partial<StudioPreferences>;

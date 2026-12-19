@@ -236,8 +236,8 @@ class SettingsStore {
 
   private save() {
     try {
-      // UI preferences and active-game selection are owned by their respective stores.
-      const { ui, activeGameId, selectedInstrumentIds, selectedLayoutIds, midiInputPortId, midiSources, ...settings } = this.settings;
+      // Only explicit setup and session writes may change onboarding and active selections.
+      const { ui, onboardingCompleted, activeGameId, selectedInstrumentIds, selectedLayoutIds, midiInputPortId, midiSources, ...settings } = this.settings;
       api.settings.updateSettings(settings).catch((error) => console.error('[SettingsStore] Save failed:', error));
       this.syncSongDefaults();
     } catch (e) {
@@ -515,32 +515,32 @@ class SettingsStore {
     }, 600);
   }
 
-  resetAllDefaults() {
+  async resetAllDefaults() {
     this.isResettingAll = true;
     this.pendingOverlapSettings = null;
-    this.settings = { ...createDefaultSettings(), onboardingCompleted: this.settings.onboardingCompleted };
-    this.settings.autoCorrectThreshold = getDefaultAutoCorrectThreshold(this.autoCorrectThresholdTicks);
-    api.settings.resetSettings()
-      .then(() => {
-        void api.settings.getSettings()
-          .then((saved) => {
-            if (Array.isArray(saved?.midiSources)) {
-              this.settings.midiSources = saved.midiSources;
-            }
-          })
-          .catch(() => {});
-      })
-      .catch((error) => console.error('[SettingsStore] Failed to reset persisted settings:', error))
-      .finally(() => this.save());
-    this.syncHotkeys();
-    void this.syncMidiFolder();
-    themeStore.setTheme(DEFAULT_APP_SETTINGS.theme);
-    themeStore.setAccentColor(DEFAULT_APP_SETTINGS.accentColor);
-    this.onDoNotRepeatPlayedSongsChanged?.(this.settings.doNotRepeatPlayedSongs);
-    notificationCenter.info(t('settings.toastTitleReset'), t('settings.toastResetSuccess'));
-    setTimeout(() => {
+    try {
+      if (!await api.settings.resetSettings()) throw new Error(t('settings.resetDefaultsFailed'));
+      // The combined snapshot retains the session, game selections and completion flags.
+      const saved = await api.settings.getSettings();
+      this.settings = { ...createDefaultSettings(), onboardingCompleted: this.settings.onboardingCompleted, ...saved };
+      this.settings.autoCorrectThreshold = getDefaultAutoCorrectThreshold(this.autoCorrectThresholdTicks);
+      this.save();
+      this.syncHotkeys();
+      void this.syncMidiFolder();
+      themeStore.setTheme(this.settings.theme);
+      themeStore.setAccentColor(this.settings.accentColor);
+      this.onDoNotRepeatPlayedSongsChanged?.(this.settings.doNotRepeatPlayedSongs);
+      updateStore.configureTimer(this.settings, false);
+      logger.setVerbosity(this.settings.crashLogVerbosity);
+      logger.setDebugMode(this.settings.debugModeEnabled);
+      await telemetry.setEnabled(this.settings.telemetryOptIn);
+      return true;
+    } catch (error) {
+      notificationCenter.error(t('common.error'), String(error));
+      return false;
+    } finally {
       this.isResettingAll = false;
-    }, 600);
+    }
   }
 }
 

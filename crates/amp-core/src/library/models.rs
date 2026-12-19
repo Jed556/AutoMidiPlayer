@@ -36,6 +36,12 @@ impl SongSettingsScope {
 #[serde(rename_all = "camelCase")]
 pub struct SongRecord {
     pub id: String,
+    /// Position in the custom All Songs ordering, independent of playlists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort_order: Option<i64>,
+    /// Only populated by queue reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shuffle_order: Option<i64>,
     pub base_key: Option<i32>,
     pub key: i32,
     pub path: String,

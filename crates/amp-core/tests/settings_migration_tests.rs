@@ -153,7 +153,7 @@ fn portable_config_imports_preferences_selections_and_session_without_changing_l
         original
     );
     let saved: Value =
-        serde_json::from_slice(&fs::read(f.root.join("settings.json")).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(f.root.join("state.json")).unwrap()).unwrap();
     assert_eq!(saved["_legacyUserConfig"]["FutureLegacyOption"], "Keep me");
     assert!(settings.get("_legacyUserConfig").is_none());
 }
@@ -182,9 +182,40 @@ fn database_preferences_move_to_json_and_existing_json_wins_over_both_sources() 
     store.update(&json!({"theme": "System"})).unwrap();
     assert_eq!(f.open(&db).unwrap().get().unwrap()["theme"], "System");
     store.reset().unwrap();
+    let mut reset = SettingsStore::defaults();
+    reset["ui"]["studio"]["zoomX"] = json!(300);
+    assert_eq!(f.open(&db).unwrap().get().unwrap(), reset);
+}
+
+#[test]
+fn cleanup_only_removes_verified_renderer_preferences() {
+    let f = Fixture::new();
+    let db = f.db();
+    f.old_preferences(json!({"_migrations": false}));
+    let conn = Connection::open(db.path()).unwrap();
+    conn.execute(
+        "INSERT INTO AppSettings VALUES ('other', 'untouched', '2026-10-30')",
+        [],
+    )
+    .unwrap();
+    assert!(f.open(&db).is_err());
+    assert!(!f.root.join("settings.json").exists());
     assert_eq!(
-        f.open(&db).unwrap().get().unwrap(),
-        SettingsStore::defaults()
+        db.legacy_app_settings().unwrap(),
+        Some(json!({"_migrations":false}))
+    );
+    conn.execute(
+        "UPDATE AppSettings SET Value = ?1 WHERE Key = 'renderer'",
+        [json!({"theme": "Light"}).to_string()],
+    )
+    .unwrap();
+    assert_eq!(f.open(&db).unwrap().get().unwrap()["theme"], "Light");
+    assert_eq!(db.legacy_app_settings().unwrap(), None);
+    assert_eq!(
+        conn.query_row("SELECT Value FROM AppSettings", [], |row| row
+            .get::<_, String>(0))
+            .unwrap(),
+        "untouched"
     );
 }
 
@@ -301,7 +332,10 @@ fn explicit_legacy_settings_import_works_after_clear_data_without_automatic_reim
     assert_eq!(store.get().unwrap()["midiFolder"], r"C:\Legacy MIDIs");
     assert_eq!(store.get().unwrap()["keyPressDelayMs"], 65);
     assert_eq!(store.get().unwrap()["defaultSpeed"], 1.5);
-    assert_eq!(fs::read_to_string(f.root.join("user.config")).unwrap(), original);
+    assert_eq!(
+        fs::read_to_string(f.root.join("user.config")).unwrap(),
+        original
+    );
     assert!(store.get().unwrap().get("_migrations").is_none());
 }
 
@@ -329,6 +363,10 @@ fn missing_legacy_settings_use_app_defaults_and_are_written_to_json() {
     let saved: Value =
         serde_json::from_slice(&fs::read(f.root.join("settings.json")).unwrap()).unwrap();
     for key in defaults.as_object().unwrap().keys() {
+        if key == "onboardingCompleted" {
+            assert!(saved.get(key).is_none());
+            continue;
+        }
         assert!(saved.get(key).is_some(), "Missing persisted default: {key}");
     }
     assert_eq!(saved["repressGapMs"], 20);

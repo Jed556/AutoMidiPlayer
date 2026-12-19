@@ -1,19 +1,20 @@
 pub mod legacy;
 pub mod defaults;
 pub mod soundfonts;
+mod profile;
+pub use profile::write_json_atomic;
+use profile::Files;
 
 use crate::{KeyboardLayoutJson, LibraryDatabase, LoadedGameBundle};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap},
-    fs,
-    io::Write,
     path::{Path, PathBuf},
     sync::Mutex,
 };
 
-/// Application preferences belong in settings.json; the library DB owns songs,
-/// playlists, queue entries, and per-instrument song settings.
+/// Serialize all writers, including native MIDI and SoundFont updates. The in-memory
+/// document is shared by callers; its two disk projections have independent lifetimes.
 pub struct SettingsStore {
     path: PathBuf,
     document: Mutex<Value>,
@@ -112,17 +113,10 @@ impl SettingsStore {
         preset_ids: &[&str],
     ) -> Result<Value, String> {
         let mut settings = Self::defaults();
-        match fs::read(path) {
-            Ok(bytes) => {
-                let saved: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-                if !saved.is_object() {
-                    return Err("settings.json must contain an object".into());
-                }
-                merge(&mut settings, &saved);
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.to_string()),
-        }
+        merge(&mut settings, &profile::launch_document(path)?);
+        // Setup may echo this snapshot after the native migration has finished.
+        settings["ui"].as_object_mut().unwrap().remove("librarySongOrder");
+        settings["ui"]["playback"].as_object_mut().unwrap().remove("shuffledSongIds");
         seed_midi_sources_in_value(&mut settings, preset_ids);
         Ok(public_settings(settings))
     }
@@ -133,28 +127,18 @@ impl SettingsStore {
         games: &[LoadedGameBundle],
         layouts: &HashMap<String, KeyboardLayoutJson>,
     ) -> Result<Self, String> {
-        let existing: Value = match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|e| format!("Cannot read {}: {e}", path.display()))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
-            Err(e) => return Err(e.to_string()),
-        };
-        if !existing.is_object() {
-            return Err("settings.json must contain an object".into());
+        if let Some(document) = profile::resume(&path, db)? {
+            return Ok(Self { path, document: Mutex::new(document) });
         }
-        if existing
-            .get("_migrations")
-            .is_some_and(|value| !value.is_object())
-        {
-            return Err("settings.json migration metadata must contain an object".into());
-        }
-        let mut document = existing.clone();
+        let files = Files::load(&path)?;
+        let existing = files.combined();
         let mut inherited = Self::defaults();
-        let database_preferences = db
-            .legacy_app_settings()
-            .map_err(|e| e.to_string())?
-            .unwrap_or_else(|| json!({}));
-        merge(&mut inherited, &database_preferences);
+        let database_preferences = db.legacy_app_settings().map_err(|e| e.to_string())?;
+        if let Some(saved) = &database_preferences {
+            profile::validate(saved).map_err(|e| format!("Invalid AppSettings preferences: {e}"))?;
+            merge(&mut inherited, saved);
+            profile::restore_preferences(&mut inherited);
+        }
         let mut legacy_values = existing
             .get("_legacyUserConfig")
             .cloned()
@@ -207,20 +191,11 @@ impl SettingsStore {
             inherited["_migrations"]["userConfigSelections"] = json!(true);
         }
         inherited["_migrations"]["databasePreferences"] = json!(true);
-        let changed = inherited != document;
-        document = inherited;
-        let store = Self {
+        let document = profile::upgrade(&path, db, files, inherited, database_preferences)?;
+        Ok(Self {
             path,
             document: Mutex::new(document),
-        };
-        if changed || !store.path.is_file() {
-            let current = store.document.lock().map_err(|e| e.to_string())?;
-            store.persist(&current)?;
-        }
-        // The file has been flushed and atomically installed before removing
-        // the old table. A crash between these operations is safe to retry.
-        db.remove_legacy_app_settings().map_err(|e| e.to_string())?;
-        Ok(store)
+        })
     }
 
     pub fn get(&self) -> Result<Value, String> {
@@ -241,7 +216,11 @@ impl SettingsStore {
         let mut current = self.document.lock().map_err(|e| e.to_string())?;
         let mut next = current.clone();
         merge(&mut next, patch);
-        self.persist(&next)?;
+        if patch.get("audio").is_some() || patch.get("input").is_some() {
+            profile::validate(&next)?;
+            profile::restore_preferences(&mut next);
+        }
+        self.persist(&current, &next)?;
         *current = next;
         Ok(())
     }
@@ -252,7 +231,7 @@ impl SettingsStore {
         if !seed_midi_sources_in_value(&mut next, preset_ids) {
             return Ok(false);
         }
-        self.persist(&next)?;
+        self.persist(&current, &next)?;
         *current = next;
         Ok(true)
     }
@@ -260,15 +239,11 @@ impl SettingsStore {
     pub fn reset(&self) -> Result<(), String> {
         let mut current = self.document.lock().map_err(|e| e.to_string())?;
         let mut next = Self::defaults();
-        for (key, value) in current.as_object().unwrap() {
-            if key.starts_with('_') {
-                next[key] = value.clone();
-            }
-        }
+        merge(&mut next, &Files::split(&current)?.state);
         if let Some(migrations) = next.get_mut("_migrations").and_then(Value::as_object_mut) {
             migrations.remove("seededMidiSources");
         }
-        self.persist(&next)?;
+        self.persist(&current, &next)?;
         *current = next;
         Ok(())
     }
@@ -284,40 +259,19 @@ impl SettingsStore {
         if let Some(migrations) = next.get_mut("_migrations").and_then(Value::as_object_mut) {
             migrations.remove("seededMidiSources");
         }
-        self.persist(&next)?;
+        self.persist(&current, &next)?;
         *current = next;
         Ok(())
     }
 
-    fn persist(&self, document: &Value) -> Result<(), String> {
-        let parent = self
-            .path
-            .parent()
-            .ok_or("Settings path requires a parent directory")?;
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        let temporary = parent.join(format!(".settings-{}.tmp", uuid::Uuid::new_v4()));
-        let result = (|| -> Result<(), String> {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)
-                .map_err(|e| e.to_string())?;
-            serde_json::to_writer_pretty(&mut file, document).map_err(|e| e.to_string())?;
-            file.write_all(b"\n")
-                .and_then(|_| file.sync_all())
-                .map_err(|e| e.to_string())?;
-            drop(file);
-            fs::rename(&temporary, &self.path)
-                .map_err(|e| format!("Cannot save {}: {e}", self.path.display()))
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(temporary);
-        }
-        result
+    fn persist(&self, current: &Value, next: &Value) -> Result<(), String> {
+        Files::split(current)?.save_changes(&self.path, &Files::split(next)?)
     }
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod profile_tests;
 #[cfg(test)]
 mod midi_source_seed_tests;

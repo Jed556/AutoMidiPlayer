@@ -424,6 +424,35 @@ test('native file conflict actions keep disk deletion separate from library remo
   ]);
 });
 
+test('library and queue writes pass their own positions to the correct native commands', async () => {
+  const { api, calls } = await nativeHarness();
+  await api.songs.reorderLibrary(['b', 'a']);
+  await api.queue.setQueue(['a', 'b'], ['b', 'a']);
+  await api.queue.setQueue(['a', 'b'], [], true);
+  assert.deepEqual(calls, [
+    ['reorder_library', { songIds: ['b', 'a'] }],
+    ['set_queue', { songIds: ['a', 'b'], shuffledSongIds: ['b', 'a'], shuffleOnly: false }],
+    ['set_queue', { songIds: ['a', 'b'], shuffledSongIds: [], shuffleOnly: true }],
+  ]);
+});
+
+test('library reorder reloads database ranks only after successful persistence', async () => {
+  const h = await storeHarness();
+  let ranked = false;
+  h.api.songs.getSongs = async () => [{ id: 'a', sortOrder: ranked ? 1 : null }, { id: 'b', sortOrder: ranked ? 0 : null }];
+  h.api.songs.reorderLibrary = async ids => {
+    assert.deepEqual(ids, ['b', 'a']);
+    ranked = true;
+    return true;
+  };
+  await h.store.init();
+  await h.store.reorderLibrary(['b', 'a']);
+  assert.deepEqual(h.store.songs.map(song => song.sortOrder), [1, 0]);
+  h.api.songs.reorderLibrary = async () => false;
+  await assert.rejects(h.store.reorderLibrary(['a', 'b']), /could not be saved/);
+  assert.deepEqual(h.store.songs.map(song => song.sortOrder), [1, 0]);
+});
+
 test('playlist ordering goes through the playlist API and refreshes its stored membership order', async () => {
   const h = await storeHarness();
   const currentSongs = [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }];

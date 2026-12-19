@@ -98,6 +98,7 @@ class PlaybackStore {
   private _transitioningPlayRequest: number | null = null;
   private queueWrites: Promise<void> = Promise.resolve();
   private queueWriteError: unknown = null;
+  private retryShuffleOnly = false;
   private queueRevision = 0;
   private queueReadId = 0;
   private nextAfterRemovalId: string | null = null;
@@ -525,9 +526,7 @@ class PlaybackStore {
     this.dismissedAutoplayIds.clear();
     this.historyLocations = [];
 
-    const byId = new Map(this.queue.map(song => [song.id, song]));
-    this.shuffledQueue = saved.shuffledSongIds.flatMap(id => byId.has(id) ? [byId.get(id)!] : []);
-    this.syncShuffledQueue();
+    this.restoreShuffledQueue();
     const restoredSong = saved.activeSongId
       ? [...this.queue, ...libraryStore.songs].find(song => song.id === saved.activeSongId && !song.isMissing)
       : null;
@@ -563,7 +562,6 @@ class PlaybackStore {
       activeSongId: this.activeSong?.id ?? null,
       positionSeconds,
       queuePlaylistId: this.queuePlaylistId,
-      shuffledSongIds: this.shuffledQueue.map(song => song.id),
       isShuffled: this.isShuffled,
       isAutoplay: this.isAutoplay,
       autoplaySourcePlaylistId: this.autoplaySourcePlaylistId,
@@ -587,7 +585,7 @@ class PlaybackStore {
     this.persistSession(this.currentTimeSeconds, true);
     await Promise.all([this.queueWrites, this.flushSongSettings(), flushUiPreferences()]);
     if (this.queueWriteError) {
-      await this.persistQueue();
+      await this.persistQueue(this.retryShuffleOnly);
       if (this.queueWriteError) throw this.queueWriteError;
     }
   }
@@ -632,7 +630,7 @@ class PlaybackStore {
     this.persistSession(this.currentTimeSeconds, true);
     await Promise.all([this.stop(), this.queueWrites, this.flushSongSettings(), flushUiPreferences()]);
     if (this.queueWriteError) {
-      await this.persistQueue();
+      await this.persistQueue(this.retryShuffleOnly);
       if (this.queueWriteError) throw this.queueWriteError;
     }
   }
@@ -1179,16 +1177,32 @@ class PlaybackStore {
     await this.applySoundFontConfiguration([...Object.keys(STOCK_SOUND_FONTS), ...this.availableSoundFonts], true, 'default');
   }
 
+  async resetAudioPreferences() {
+    const defaults = DEFAULT_UI_PREFERENCES.playback;
+    // Replace the values captured by playback checkpoints before awaiting device I/O.
+    this.pedals.enabled = DEFAULT_UI_PREFERENCES.pedalsEnabled;
+    this.synthMode = defaults.synthMode;
+    this.soundFontGapFilling = defaults.soundFontGapFilling;
+    this.soundFontId = defaults.soundFontId;
+    this.soundFontOrder = [...defaults.soundFontOrder];
+    await Promise.all([
+      this.setVolume(defaults.volume),
+      api.playback.setSynthMode(this.synthMode),
+      this.applySoundFontConfiguration(),
+    ]);
+  }
 
   async loadQueueFromDb() {
     const readId = ++this.queueReadId;
     const revision = this.queueRevision;
     try {
       await this.queueWrites;
+      // Do not replace an unsaved edit with an older snapshot before the close retry.
+      if (this.queueWriteError) return;
       const dbQueue = await api.queue.getQueue();
       if (readId === this.queueReadId && revision === this.queueRevision && Array.isArray(dbQueue)) {
         this.queue = dbQueue;
-        this.syncShuffledQueue();
+        this.restoreShuffledQueue();
         this.syncQueueIndex();
       }
     } catch (e) {
@@ -1260,11 +1274,15 @@ class PlaybackStore {
     this._songFinishTimer = null;
   }
 
-  private persistQueue() {
+  private persistQueue(shuffleOnly = false) {
     const ids = this.queue.map(s => s.id);
+    const shuffledIds = this.isShuffled ? this.shuffledQueue.map(s => s.id) : [];
     ++this.queueRevision;
     this.queueWrites = this.queueWrites.then(async () => {
-      if (!await api.queue.setQueue(ids)) throw new Error('Queue could not be saved.');
+      // A shuffle toggle cannot replace queue members hidden by a missing file.
+      // If a previous membership edit failed, retry it with the latest sequence.
+      this.retryShuffleOnly = shuffleOnly && (!this.queueWriteError || this.retryShuffleOnly);
+      if (!await api.queue.setQueue(ids, shuffledIds, this.retryShuffleOnly)) throw new Error('Queue could not be saved.');
       this.queueWriteError = null;
     }).catch(error => {
       this.queueWriteError = error;
@@ -1742,10 +1760,17 @@ class PlaybackStore {
 
   reorderQueue(newQueue: MidiFile[]) {
     this.queue = [...newQueue];
-    if (this.isShuffled) this.shuffledQueue = [...newQueue];
+    // The queue view edits the normal order. Retain the current shuffle sequence.
+    this.syncShuffledQueue();
     this.syncQueueIndex();
     if (this.isAutoplayActive) this.refreshAutoplayLookahead();
     return this.persistQueue();
+  }
+
+  private restoreShuffledQueue() {
+    this.shuffledQueue = this.isShuffled
+      ? [...this.queue].sort((a, b) => (a.shuffleOrder ?? Infinity) - (b.shuffleOrder ?? Infinity) || 0)
+      : [];
   }
 
   private syncShuffledQueue() {
@@ -1775,6 +1800,7 @@ class PlaybackStore {
     this.updateShuffledQueue();
     this.syncQueueIndex();
     if (this.isAutoplayActive) this.refreshAutoplayLookahead();
+    return this.persistQueue(true);
   }
 
   toggleAutoplay() {
@@ -1811,13 +1837,13 @@ class PlaybackStore {
     }
 
     const available = raw.filter(song => !song.isMissing);
-    const sortMode = (uiStore as { songsSortMode?: any }).songsSortMode;
+    const sortMode = uiStore.songsSortMode;
     const sorted = sortMode
       ? sortLibrarySongs(
           available,
           sortMode,
-          (uiStore as { songsSortDirection?: any }).songsSortDirection ?? 'asc',
-          isAllSongs ? ((uiStore as { librarySongOrder?: string[] }).librarySongOrder ?? []) : []
+          uiStore.songsSortDirection,
+          raw === libraryStore.songs
         )
       : available;
 
@@ -2043,7 +2069,7 @@ class PlaybackStore {
     this.updateSongCopies(song);
     const update = (entry: MidiFile) => {
       if (entry.id === song.id) {
-        const { tracks, notes, ...details } = song;
+        const { tracks, notes, sortOrder, shuffleOrder, ...details } = song;
         Object.assign(entry, details);
       }
     };
@@ -2071,7 +2097,8 @@ class PlaybackStore {
   }
 
   private updateSongCopies(song: MidiFile) {
-    const { tracks, notes, ...details } = song;
+    // A delayed editor or an active queue copy can have older ordering data.
+    const { tracks, notes, sortOrder, shuffleOrder, ...details } = song;
     const update = (entry: MidiFile) => { if (entry.id === song.id) Object.assign(entry, details); };
     libraryStore.songs.forEach(update);
     Object.values(libraryStore.songsByPlaylist).forEach(songs => songs.forEach(update));

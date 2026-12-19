@@ -6,16 +6,16 @@ fn clear_data_preserves_saved_midi_and_recycles_cache_and_configuration_review_d
     let root = std::env::temp_dir().join(format!("amp-clear-{}-{}", std::process::id(),
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
     for path in ["MIDIs/song.mid", "MIDIs/second.mid", "cache/discover/preview.mid", "cache/.discover-last-clean",
-        "configuration-state.json", ".bundled-defaults.json", "ConfigBackups/review/KeyboardLayouts/old.json",
+        "configuration.json", "configuration-state.json", ".bundled-defaults.json", "ConfigBackups/review/KeyboardLayouts/old.json",
         "cache/update/installer.exe", "SoundFonts/custom.sf2", "EBWebView/Default/data",
-        "logs/app.log", "Legacy/old.db", "AutoMidiPlayer.db", "settings.json"] {
+        "logs/app.log", "Legacy/old.db", "AutoMidiPlayer.db", "settings.json", "telemetry.json", "legacy-migration.json"] {
         let file = root.join(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, b"kept").unwrap();
     }
     clear_data_files_with(&root, |paths| {
         assert_eq!(paths, [root.join("cache/discover"), root.join("cache/.discover-last-clean"),
-            root.join("configuration-state.json"), root.join(".bundled-defaults.json"), root.join("ConfigBackups")]);
+            root.join("configuration.json"), root.join("configuration-state.json"), root.join(".bundled-defaults.json"), root.join("ConfigBackups")]);
         for path in paths {
             if path.is_dir() { fs::remove_dir_all(path).unwrap(); }
             else { fs::remove_file(path).unwrap(); }
@@ -25,11 +25,12 @@ fn clear_data_preserves_saved_midi_and_recycles_cache_and_configuration_review_d
     assert_eq!(fs::read(root.join("MIDIs/song.mid")).unwrap(), b"kept");
     assert_eq!(fs::read(root.join("MIDIs/second.mid")).unwrap(), b"kept");
     assert!(!root.join("cache/discover").exists());
+    assert!(!root.join("configuration.json").exists());
     assert!(!root.join("configuration-state.json").exists());
     assert!(!root.join(".bundled-defaults.json").exists());
     assert!(!root.join("ConfigBackups").exists());
     for path in ["cache/update/installer.exe", "SoundFonts/custom.sf2", "EBWebView/Default/data",
-        "logs/app.log", "Legacy/old.db", "AutoMidiPlayer.db", "settings.json"] {
+        "logs/app.log", "Legacy/old.db", "AutoMidiPlayer.db", "settings.json", "telemetry.json", "legacy-migration.json"] {
         assert_eq!(fs::read(root.join(path)).unwrap(), b"kept");
     }
     fs::remove_dir_all(root).unwrap();

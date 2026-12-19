@@ -6,6 +6,8 @@ import { formatSignedOffset, getMarkerNoteDisplay } from '../utils/musicConstant
 
 export interface RawSongRecord {
   id: string;
+  sortOrder?: number | null;
+  shuffleOrder?: number | null;
   baseKey?: number | null;
   key: number;
   path: string;
@@ -150,6 +152,8 @@ export function songRecordToMidiFile(
 
   return {
     id: record.id,
+    sortOrder: record.sortOrder,
+    shuffleOrder: record.shuffleOrder,
     title: record.title || fileName,
     artist: record.artist || 'Unknown Artist',
     album: record.album || 'Unknown Album',

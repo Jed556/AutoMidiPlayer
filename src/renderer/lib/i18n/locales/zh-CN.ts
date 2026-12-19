@@ -1179,6 +1179,7 @@ export const zhCN: TranslationSchema = {
     resetAllDefaults: '恢复所有默认设置',
     toastTitleReset: '设置已重置',
     toastResetSuccess: '所有设置已恢复为初始默认值。',
+    resetDefaultsFailed: '无法恢复默认设置。',
     toastTitleSongReset: '预设已重置',
     toastSongResetSuccess: '新歌曲预设已恢复为初始默认值。',
     toastTitleHotkeysReset: '快捷键已重置',

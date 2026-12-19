@@ -18,6 +18,8 @@ fn test_library_schema_and_crud() {
 
     // 2. Insert test song
     let test_song = SongRecord {
+        sort_order: None,
+        shuffle_order: None,
         id: "test-song-1".to_string(),
         base_key: Some(0),
         key: 2,
@@ -305,6 +307,8 @@ fn test_queue_persistence_and_reorder() {
     // Insert 3 test songs
     for i in 1..=3 {
         let s = SongRecord {
+            sort_order: None,
+            shuffle_order: None,
             id: format!("song-{}", i),
             base_key: None,
             key: 0,

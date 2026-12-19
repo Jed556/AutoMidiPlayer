@@ -91,7 +91,7 @@ fn legacy_profiles_review_existing_differences_and_ignore_json_formatting() {
         .conflicts
         .is_empty());
     // A pre-history installation cannot establish an old baseline from local content.
-    fs::remove_file(profile.0.join("configuration-state.json")).unwrap();
+    fs::remove_file(profile.0.join("configuration.json")).unwrap();
     profile.write(LAYOUT_PATH, LOCAL);
     let report = sync_defaults(&profile.0, &[bundled(LAYOUT_PATH, NEW)]).unwrap();
     assert_eq!(report.conflicts.len(), 1);
@@ -161,10 +161,10 @@ fn keep_is_bound_to_local_content_and_legacy_history_cannot_suppress_differences
         1
     );
     let mut history: serde_json::Value =
-        serde_json::from_slice(&profile.read("configuration-state.json")).unwrap();
+        serde_json::from_slice(&profile.read("configuration.json")).unwrap();
     history[LAYOUT_PATH] = history[LAYOUT_PATH]["bundled"].clone();
     profile.write(
-        "configuration-state.json",
+        "configuration.json",
         &serde_json::to_vec(&history).unwrap(),
     );
     assert_eq!(
@@ -212,19 +212,66 @@ fn review_state_filename_change_preserves_decisions_and_prefers_the_new_file() {
         &[],
     )
     .unwrap();
-    let saved = profile.read("configuration-state.json");
-    fs::rename(
-        profile.0.join("configuration-state.json"),
-        profile.0.join(".bundled-defaults.json"),
+    let saved = profile.read("configuration.json");
+    for old in ["configuration-state.json", ".bundled-defaults.json"] {
+        fs::rename(profile.0.join("configuration.json"), profile.0.join(old)).unwrap();
+        if old == "configuration-state.json" {
+            profile.write(".bundled-defaults.json", b"{}");
+        }
+        assert!(!sync_defaults(&profile.0, &defaults).unwrap().needs_review());
+        assert_eq!(profile.read("configuration.json"), saved);
+        assert_eq!(profile.read(old), saved);
+        // A second startup before profile verification must keep the newer review.
+        profile.write(old, b"{}");
+        assert!(!sync_defaults(&profile.0, &defaults).unwrap().needs_review());
+        retire_old_manifests(&profile.0).unwrap();
+        retire_old_manifests(&profile.0).unwrap();
+        assert_eq!(profile.read("configuration.json"), saved);
+        assert!(!profile.0.join("configuration-state.json").exists());
+        assert!(!profile.0.join(".bundled-defaults.json").exists());
+    }
+    assert_eq!(profile.read(LAYOUT_PATH), LOCAL);
+    profile.write(LAYOUT_PATH, OLD);
+    assert!(sync_defaults(&profile.0, &defaults).unwrap().needs_review());
+}
+
+#[test]
+fn invalid_review_history_is_never_replaced_by_an_older_copy() {
+    let profile = Profile::new();
+    profile.write(".bundled-defaults.json", b"{}");
+    profile.write("configuration-state.json", b"invalid");
+    assert!(sync_defaults(&profile.0, &[]).is_err());
+    assert!(!profile.0.join("configuration.json").exists());
+    assert!(retire_old_manifests(&profile.0).is_err());
+    profile.write("configuration.json", b"[]");
+    profile.write("configuration-state.json", b"{}");
+    assert!(sync_defaults(&profile.0, &[]).is_err());
+    assert!(retire_old_manifests(&profile.0).is_err());
+    assert_eq!(profile.read("configuration.json"), b"[]");
+    assert_eq!(profile.read("configuration-state.json"), b"{}");
+    assert_eq!(profile.read(".bundled-defaults.json"), b"{}");
+}
+
+#[test]
+fn new_review_after_an_interrupted_upgrade_wins_on_restart() {
+    let profile = Profile::new();
+    profile.write(LAYOUT_PATH, LOCAL);
+    profile.write("configuration-state.json", b"{}");
+    let defaults = [bundled(LAYOUT_PATH, NEW)];
+    let pending = sync_defaults(&profile.0, &defaults).unwrap();
+    resolve_default_updates(
+        &profile.0,
+        &defaults,
+        &[choice(&pending.conflicts[0], DefaultConfigAction::Keep)],
+        &[],
     )
     .unwrap();
+    let saved = profile.read("configuration.json");
     assert!(!sync_defaults(&profile.0, &defaults).unwrap().needs_review());
-    assert_eq!(profile.read("configuration-state.json"), saved);
-    assert!(!profile.0.join(".bundled-defaults.json").exists());
-    profile.write(".bundled-defaults.json", b"{}");
-    assert!(!sync_defaults(&profile.0, &defaults).unwrap().needs_review());
-    assert_eq!(profile.read("configuration-state.json"), saved);
-    assert!(!profile.0.join(".bundled-defaults.json").exists());
+    assert_eq!(profile.read("configuration-state.json"), b"{}");
+    retire_old_manifests(&profile.0).unwrap();
+    assert_eq!(profile.read("configuration.json"), saved);
+    assert!(!profile.0.join("configuration-state.json").exists());
 }
 
 #[test]

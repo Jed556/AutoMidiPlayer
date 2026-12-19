@@ -125,6 +125,25 @@ Live input works with Listen Mode or game output, including note velocity and su
 * **Migration** - Import an existing legacy library and settings during setup when detected. Old-data cleanup is optional.
 * **System and diagnostics** - View system information, open logs, and adjust diagnostic settings from Settings when you need help with an issue.
 
+### App data
+
+AMP separates preferences from the session you return to. The first launch after an upgrade moves existing data automatically. AMP checks the saved files and song positions before removing the old copies. If an upgrade stops, keep the recovery files in place and restart AMP to resume.
+
+| File | What AMP saves |
+| --- | --- |
+| `settings.json` | Preferences such as appearance, hotkeys, playback defaults, MIDI sources, audio and telemetry consent |
+| `state.json` | Last page, scroll positions, layout, selected game and instrument, playback progress, setup and import history |
+| `AutoMidiPlayer.db` | Songs and their custom order, song settings, playlists and both normal and shuffled queue positions |
+| `configuration.json` | Review history for bundled game, instrument and keyboard layout files |
+| `telemetry.json` | Local telemetry timestamps, first launch flag and optional identifiers |
+| `legacy-migration.json` | The outcome of the legacy setup step (`complete` or `failed`) and its UTC end time (`finishedAt`) |
+
+In `settings.json`, `audio` holds the synth mode, SoundFont selection, order, gap filling and volume. `input` holds `pedalsEnabled`. Only `animationTiming` and `locale` remain in `ui`.
+
+**Start Fresh** completes the legacy step even if AMP imports no files. When converting an older completion marker, AMP uses its last modification time as an estimate.
+
+**Reset All Defaults** resets preferences and keeps your session and library. **Clear Data** also clears the session, library and custom configurations and returns to setup. It keeps your original and downloaded MIDI files, installed SoundFonts and legacy archives.
+
 ### Discover online MIDI
 
 Discover combines songs from your connected MIDI catalogs. Identical files share a card when AMP can verify the same SHA-256 from a cached MIDI, completed download, or published hash. The card opens with the highest-priority source. Use the switch beside Download to flip through sources and update the open **Details** panel. Select an artist, arranger, or uploader to filter, or play a seekable SoundFont preview. Public previews are cached under **Recents**. Previews from sources that use accounts stay in memory.

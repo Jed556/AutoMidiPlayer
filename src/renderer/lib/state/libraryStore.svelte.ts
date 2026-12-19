@@ -286,6 +286,11 @@ class LibraryStore {
     return toRemove.length;
   }
 
+  async reorderLibrary(songIds: string[]) {
+    if (!await api.songs.reorderLibrary(songIds)) throw new Error('The library order could not be saved.');
+    await this.reload();
+  }
+
   async reorderPlaylist(playlistId: string, songIds: string[]) {
     const success = await api.playlists.reorderPlaylist(playlistId, songIds);
     if (!success) throw new Error('The playlist order could not be saved.');

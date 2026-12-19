@@ -53,7 +53,11 @@ async function harness(initial = {}) {
       updateSettings: async value => { saved = { ...saved, ...JSON.parse(JSON.stringify(value)) }; return true; },
       updateSongDefaults: async () => true,
       updateGlobalHotkeys: async () => true,
-      resetSettings: async () => { saved = {}; return true; },
+      resetSettings: async () => {
+        // The native reset keeps the existing setup flag in state.json.
+        saved = { onboardingCompleted: saved.onboardingCompleted };
+        return true;
+      },
     },
     games: { getKeyboardLayouts: async () => keyboardLayouts },
     songs: {
@@ -83,6 +87,33 @@ async function harness(initial = {}) {
   delete globalThis[key];
   return { store, api, folderCalls, errors, telemetryCalls, themeCalls, saved: () => saved, setLayouts: counts => { keyboardLayouts = layouts(...counts); } };
 }
+
+test('reset restores preferences while retaining the live session, game and onboarding state', async () => {
+  const session = { onboardingCompleted: true, activeGameId: 'game', selectedInstrumentIds: { game: 'instrument' },
+    selectedLayoutIds: { 'game/instrument': 'layout' }, ui: { lastViewedPage: 'studio', playback: { positionSeconds: 19 } } };
+  const h = await harness({ ...session, theme: 'Light', autoCorrectThreshold: 32 });
+  await h.store.init();
+  const writes = [];
+  h.api.settings.resetSettings = async () => true;
+  h.api.settings.getSettings = async () => structuredClone(session);
+  h.api.settings.updateSettings = async patch => { writes.push(patch); return true; };
+  assert.equal(await h.store.resetAllDefaults(), true);
+  assert.equal(h.store.settings.theme, DEFAULT_APP_SETTINGS.theme);
+  for (const [key, expected] of Object.entries(session)) {
+    assert.deepEqual(JSON.parse(JSON.stringify(h.store.settings[key])), expected);
+    assert.ok(writes.every(write => !(key in write)));
+  }
+});
+
+test('a failed reset never overwrites persisted preferences with defaults', async () => {
+  const h = await harness({ theme: 'Light', autoCorrectThreshold: 32 });
+  await h.store.init();
+  h.api.settings.resetSettings = async () => { throw new Error('write failed'); };
+  assert.equal(await h.store.resetAllDefaults(), false);
+  assert.equal(h.store.settings.theme, 'Light');
+  assert.equal(h.saved().theme, 'Light');
+  assert.ok(h.errors.length);
+});
 
 test('reduced piano roll effects are opt-in, persist independently of animation speed, and reset', async () => {
   const h = await harness({ ui: { animationTiming: 0.3 } });
@@ -601,8 +632,8 @@ test('Finish imports once with monitoring disabled, and supports setup without a
   assert.deepEqual(empty.folderCalls, [['watch', null]]);
   await empty.store.init();
   assert.equal(empty.store.settings.onboardingCompleted, true);
-  empty.store.resetAllDefaults();
-  await settle();
+  assert.equal(await empty.store.resetAllDefaults(), true);
+  assert.equal(empty.store.settings.onboardingCompleted, true);
   assert.equal(empty.saved().onboardingCompleted, true, 'Ordinary settings reset does not restart onboarding');
 });
 

@@ -22,6 +22,7 @@ const PORTABLE_BUILD: bool = cfg!(all(windows, feature = "portable"));
 mod discovery;
 mod deep_link;
 mod storage;
+mod profile;
 #[cfg(windows)]
 mod webview_data;
 mod webview_cache;
@@ -1093,39 +1094,50 @@ async fn migrate_legacy_data(state: State<'_, AppState>, import_data: bool, remo
     let legacy_db = import_data.then(amp_core::paths::find_legacy_db_path).flatten();
     let legacy_config = import_data.then(amp_core::paths::find_legacy_config_path).flatten();
 
+    let result = amp_core::legacy_migration::run_step(remove_legacy, || {
+        import_legacy_data(&state, legacy_db.as_deref(), legacy_config.as_deref())
+    })?;
+    if legacy_db.is_some() {
+        if let Err(error) = state.db.finish_legacy_database_import() {
+            log::warn!("Keeping the previous library recovery copy: {error}");
+        }
+    }
+    Ok(result)
+}
+
+fn import_legacy_data(
+    state: &AppState, legacy_db: Option<&Path>, legacy_config: Option<&Path>,
+) -> Result<LegacyMigrationResult, String> {
+    // Reject malformed input before replacing an existing library.
+    let raw = legacy_config.map(amp_core::settings::legacy::read).transpose()?;
     let mut migrated_songs = 0;
     let mut migrated_playlists = 0;
 
-    if let Some(ref db_path) = legacy_db {
-        if let Ok((sc, pc)) = amp_core::LibraryDatabase::inspect_db_counts(db_path) {
-            migrated_songs = sc;
-            migrated_playlists = pc;
-        }
+    if let Some(db_path) = legacy_db {
+        (migrated_songs, migrated_playlists) = amp_core::LibraryDatabase::inspect_db_counts(db_path)
+            .map_err(|e| format!("Cannot read the legacy library: {e}"))?;
 
         state.db.replace_with_legacy_database(db_path)
             .map_err(|e| format!("Database migration failed: {e}"))?;
 
-        let cm = state.config_manager.lock().unwrap();
+        let cm = state.config_manager.lock().map_err(|e| e.to_string())?;
         if cm.issues.is_empty() {
             let contexts = cm.games.iter().flat_map(|game| game.instruments.iter().map(|instrument| SongSettingsContext {
                 game_id: game.config.id.clone(),
                 instrument_id: instrument.id.clone(),
             })).collect::<Vec<_>>();
-            let _ = state.db.migrate_legacy_song_settings(&contexts, || {});
+            state.db.migrate_legacy_song_settings(&contexts, || {}).map_err(|e| e.to_string())?;
         }
     }
 
-    if let Some(ref config_path) = legacy_config {
-        let raw = amp_core::settings::legacy::read(config_path)?;
-        let cm = state.config_manager.lock().unwrap();
+    if let Some(raw) = raw {
+        let cm = state.config_manager.lock().map_err(|e| e.to_string())?;
         let legacy_settings = amp_core::settings::legacy::map(&raw, &cm.games, &cm.layouts, &state.db)?;
         state.settings.update(&legacy_settings)?;
         if let Some(queue_ids) = raw.get("QueueSongIds") {
             state.db.import_legacy_queue(queue_ids).map_err(|e| e.to_string())?;
         }
     }
-
-    amp_core::legacy_migration::finish(remove_legacy).map_err(|e| e.to_string())?;
 
     Ok(LegacyMigrationResult {
         success: true,
@@ -1296,7 +1308,6 @@ async fn clear_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<()
         *watcher.lock().map_err(|e| e.to_string())? = None;
         let _update = updates.lock().map_err(|e| e.to_string())?;
         artwork_watchers.lock().map_err(|e| e.to_string())?.clear();
-        amp_core::legacy_migration::prevent_reimport().map_err(|e| e.to_string())?;
         discovery::cloudflare::close_sessions(&app);
         storage::clear_data_files()?;
         configs.lock().map_err(|e| e.to_string())?.reset()?;
@@ -1641,6 +1652,22 @@ async fn get_playlist_songs(
 }
 
 #[tauri::command]
+async fn reorder_library(song_ids: Vec<String>, state: State<'_, AppState>) -> Result<bool, String> {
+    let db = Arc::clone(&state.db);
+    let updates = Arc::clone(&state.library_updates);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _update = updates.lock().map_err(|e| e.to_string())?;
+        let visible = db.available_songs(db.get_all_songs().map_err(|e| e.to_string())?)?;
+        let selected: std::collections::HashSet<_> = song_ids.iter().collect();
+        if visible.len() != song_ids.len() || visible.iter().any(|song| !selected.contains(&song.id)) {
+            return Err("The library changed. Refresh before reordering songs.".to_string());
+        }
+        db.reorder_library(&song_ids).map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())??;
+    Ok(true)
+}
+
+#[tauri::command]
 fn reorder_playlist(playlist_id: String, song_ids: Vec<String>, state: State<AppState>, app: AppHandle) -> Result<bool, String> {
     state.db.reorder_playlist(&playlist_id, &song_ids).map_err(|e| e.to_string())?;
     let _ = app.emit("library:updated", ());
@@ -1706,10 +1733,16 @@ fn get_queue_songs(context: Option<SongSettingsContext>, state: State<AppState>,
 #[tauri::command]
 fn set_queue(
     song_ids: Vec<String>,
+    shuffled_song_ids: Vec<String>,
+    shuffle_only: Option<bool>,
     state: State<AppState>,
     app: AppHandle,
 ) -> Result<bool, String> {
-    state.db.set_queue(&song_ids).map_err(|e| e.to_string())?;
+    if shuffle_only.unwrap_or(false) {
+        state.db.set_shuffle_order(&shuffled_song_ids)
+    } else {
+        state.db.set_queue_with_shuffle(&song_ids, &shuffled_song_ids)
+    }.map_err(|e| e.to_string())?;
     let _ = app.emit("queue:updated", ());
     Ok(true)
 }
@@ -2604,7 +2637,7 @@ pub fn run() {
             let app = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let launch_settings = read_launch_settings().expect("Failed to read launch settings");
+                    let launch_settings = read_launch_settings()?;
                     let completed = launch_settings.get("onboardingCompleted")
                         .and_then(serde_json::Value::as_bool).unwrap_or(false);
                     // Check configurations before creating audio, DB, player, or process monitors.
@@ -2752,8 +2785,7 @@ pub fn run() {
                     set_startup_stage(&app, "Migrating application preferences\u{2026}");
                     let preferences = {
                         let cm = config_manager.lock().unwrap();
-                        Arc::new(SettingsStore::open(SettingsStore::default_path(), &db, &cm.games, &cm.layouts)
-                            .expect("Failed to initialize settings.json"))
+                        Arc::new(profile::open(&amp_core::paths::app_data_dir(), &db, &cm.games, &cm.layouts)?)
                     };
                     discovery::seed_default_sources(&preferences)
                         .expect("Failed to seed default MIDI sources");
@@ -2908,12 +2940,16 @@ pub fn run() {
                         playback_telemetry,
                     });
                     tray::refresh(&app, &settings);
+                    Ok::<(), String>(())
                 }));
                 if let Ok(mut status) = startup.lock() {
                     match result {
-                        Ok(()) => {
+                        Ok(Ok(())) => {
                             status.ready = true;
                             status.stage = "Loading interface\u{2026}".into();
+                        }
+                        Ok(Err(error)) => {
+                            status.error = Some(format!("Could not load app data. {error}"));
                         }
                         Err(_) => {
                             status.error = Some("Unable to initialize the application. Please restart.".into());
@@ -3051,6 +3087,7 @@ pub fn run() {
             add_to_playlist,
             remove_from_playlist,
             get_playlist_songs,
+            reorder_library,
             reorder_playlist,
             get_albums,
             watch_library_folder,

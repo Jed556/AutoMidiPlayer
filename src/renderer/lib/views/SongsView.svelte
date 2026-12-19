@@ -12,7 +12,7 @@
   import { createSearch } from '../utils/search';
   import { t } from '../i18n';
   import type { MidiFile } from '$shared/types/midi';
-  import { replaceVisibleSongOrder, sortLibrarySongs } from '../utils/libraryOrdering';
+  import { sortLibrarySongs } from '../utils/libraryOrdering';
   import SortMenu from '../components/Common/SortMenu.svelte';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
   import ExpandableSearchBox from '../components/Common/ExpandableSearchBox.svelte';
@@ -70,8 +70,9 @@
   const activeBannerColor = $derived(currentPlaylist?.bannerColor || ALL_SONGS_THEME.bannerColor);
   const activeGradient = $derived(currentPlaylist?.gradient || ALL_SONGS_THEME.gradient);
 
+  const isAllSongs = $derived(!currentPlaylist || currentPlaylist.id === 'songs' || currentPlaylist.id === 'all-songs');
   let playlistSongs = $derived.by(() => {
-    if (!currentPlaylist || currentPlaylist.id === 'songs' || currentPlaylist.id === 'all-songs') {
+    if (isAllSongs || !currentPlaylist) {
       return libraryStore.songs;
     }
     return libraryStore.songsByPlaylist[currentPlaylist.id] ?? [];
@@ -84,8 +85,7 @@
     sortLibrarySongs(
       search.active ? playlistSongs.filter(search.matchesSong) : playlistSongs,
       uiStore.songsSortMode, uiStore.songsSortDirection,
-      currentPlaylist?.id === 'songs' || currentPlaylist?.id === 'all-songs'
-        ? uiStore.librarySongOrder : []
+      isAllSongs
     )
   );
 
@@ -94,10 +94,8 @@
   async function handleReorder(songs: MidiFile[]) {
     if (!canReorderSongs) return;
     try {
-      if (!currentPlaylist || currentPlaylist.id === 'songs' || currentPlaylist.id === 'all-songs') {
-        uiStore.librarySongOrder = replaceVisibleSongOrder(uiStore.librarySongOrder,
-          playlistSongs.map(song => song.id), songs.map(song => song.id));
-        uiStore.persistPreferences(libraryStore.selectedPlaylistId);
+      if (isAllSongs || !currentPlaylist) {
+        await libraryStore.reorderLibrary(songs.map(song => song.id));
       } else {
         await libraryStore.reorderPlaylist(currentPlaylist.id, songs.map(song => song.id));
       }

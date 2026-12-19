@@ -234,16 +234,19 @@ pub fn clear_data_files() -> Result<(), String> {
 }
 
 fn clear_data_files_with(root: &Path, recycle: impl FnOnce(&[PathBuf]) -> Result<(), String>) -> Result<(), String> {
-    for path in [root.to_path_buf(), root.join("cache"), root.join("cache/discover"),
-        root.join("configuration-state.json"), root.join(".bundled-defaults.json"), root.join("ConfigBackups")] {
-        match fs::symlink_metadata(&path) {
+    let paths = [
+        "cache/discover", "cache/.discover-last-clean", "configuration.json",
+        "configuration-state.json", ".bundled-defaults.json", "ConfigBackups",
+    ].map(|name| root.join(name));
+    let cache = root.join("cache");
+    for path in [root, cache.as_path()].into_iter().chain(paths.iter().map(PathBuf::as_path)) {
+        match fs::symlink_metadata(path) {
             Ok(meta) if is_link(&meta) => return Err(format!("Cannot clear linked app storage: {}", path.display())),
             Ok(_) => {},
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
             Err(error) => return Err(error.to_string()),
         }
     }
-    let paths = ["cache/discover", "cache/.discover-last-clean", "configuration-state.json", ".bundled-defaults.json", "ConfigBackups"].map(|name| root.join(name));
     let paths: Vec<_> = paths.into_iter().filter(|path| path.exists()).collect();
     // Recycle only fixed application-owned paths, never targets from settings.
     if !paths.is_empty() { recycle(&paths)?; }

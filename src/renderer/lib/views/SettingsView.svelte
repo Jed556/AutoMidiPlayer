@@ -24,7 +24,7 @@
   import OverlapBehaviorPicker from '../components/Settings/OverlapBehaviorPicker.svelte';
   import { getUpdateCheckFrequencyOptions } from '../components/Settings/settingsOptions';
   import { PLAYBACK_SPEED_OPTIONS } from '../utils/playbackSpeeds';
-  import { DEFAULT_APP_SETTINGS } from '$shared/defaults/settings';
+  import { DEFAULT_APP_SETTINGS, DEFAULT_UI_PREFERENCES } from '$shared/defaults/settings';
   import RefreshIcon from '../components/Icons/RefreshIcon.svelte';
   import { playbackStore } from '../state/playbackStore.svelte';
   import { api } from '../backend/index';
@@ -36,6 +36,20 @@
   import type { TransposeMode } from '$shared/types/midi';
 
   let rightContainerRef = $state<HTMLDivElement>();
+
+  async function resetAllDefaults() {
+    try {
+      // Drain pending UI changes before resetting their preference fields.
+      await playbackStore.flushPersistence();
+      if (!await settingsStore.resetAllDefaults()) return;
+      animationStore.setTiming(DEFAULT_UI_PREFERENCES.animationTiming, undefined, false);
+      i18n.setLocale(DEFAULT_UI_PREFERENCES.locale, false);
+      await playbackStore.resetAudioPreferences();
+      notificationCenter.info(t('settings.toastTitleReset'), t('settings.toastResetSuccess'));
+    } catch (error) {
+      notificationCenter.error(t('common.error'), String(error));
+    }
+  }
   let cardsColumnRef = $state<HTMLDivElement>();
   const restoreInitialScroll = !uiStore.requestedSettingsSection;
   let themeControlRef: HTMLDivElement;
@@ -1545,7 +1559,7 @@
                   </Button>
 
                   <Button variant="ghost" size="md" colorMode="danger"
-                    onclick={() => settingsStore.resetAllDefaults()}
+                    onclick={resetAllDefaults}
                   >
                     <FluentIcon name="ArrowClockwise" loading={settingsStore.isResettingAll} size={14} />
                     <span>{t('settings.resetAllDefaults')}</span>

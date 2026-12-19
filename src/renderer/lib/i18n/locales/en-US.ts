@@ -1177,6 +1177,7 @@ export const enUS = {
     resetAllDefaults: 'Reset All Defaults',
     toastTitleReset: 'Settings Reset',
     toastResetSuccess: 'All settings restored to defaults.',
+    resetDefaultsFailed: 'Unable to restore default settings.',
     toastTitleSongReset: 'Song Defaults Reset',
     toastSongResetSuccess: 'New song defaults restored to defaults.',
     toastTitleHotkeysReset: 'Hotkeys Reset',

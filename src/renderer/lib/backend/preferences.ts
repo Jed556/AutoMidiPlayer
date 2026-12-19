@@ -28,7 +28,7 @@ export function saveUiPreferences(preferences: UiPreferences): void {
   }, 150);
 }
 
-/** Await this before closing or reloading so the last interaction reaches settings.json. */
+/** Await this before closing or reloading so both settings and state are saved. */
 export async function flushUiPreferences(): Promise<void> {
   if (timer) clearTimeout(timer);
   timer = null;

@@ -40,6 +40,8 @@ fn create_new_song_record(
     };
 
     SongRecord {
+        sort_order: None,
+        shuffle_order: None,
         id: Uuid::new_v4().to_string(),
         base_key,
         key,
