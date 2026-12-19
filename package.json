@@ -35,18 +35,18 @@
     "test:release": "node --test tests/release.test.mjs tests/native-packages.test.mjs tests/release-paths.test.mjs"
   },
   "dependencies": {
-    "@fluentui/svg-icons": "^1.1.347",
+    "@fluentui/svg-icons": "^1.1.348",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-shell": "^2.6.0",
-    "svelte": "^5.60.2"
+    "svelte": "^5.61.1"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "@tauri-apps/cli": "^2.13.0",
-    "@types/node": "^26.6.11",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
-    "vite": "^8.4.2"
+    "vite": "^8.4.4"
   }
 }
