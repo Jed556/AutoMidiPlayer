@@ -38,7 +38,6 @@
     "mediaOrigins": [
       "https://bitmidi.com"
     ],
-    "sharedMidi": true,
-    "optInOnly": true
+    "sharedMidi": true
   }
 ]

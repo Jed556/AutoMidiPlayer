@@ -899,12 +899,10 @@ fn bitmidi_browser_session() {
 }
 
 #[test]
-fn bitmidi_is_an_official_opt_in_source_with_separate_media_and_api_origins() {
+fn bitmidi_is_an_official_source_with_separate_media_and_api_origins() {
     let directory = discovery_directory();
     let source = directory.iter().find(|s| s.id == "bitmidi").unwrap();
     assert!(source.verified && source.shared_midi);
-    assert!(!preset_ids().contains(&"bitmidi"));
-    assert!(preset_ids().contains(&"nanomidi"));
     let settings = json!({"midiSources": [{"id": "bitmidi", "enabled": true}]});
     assert_eq!(enabled_sources(directory, &settings)[0].id, "bitmidi");
     assert_eq!(
@@ -943,13 +941,30 @@ fn custom_cloudflare_access_is_bound_to_the_installed_public_origin() {
 }
 
 #[test]
-fn bundled_presets_seed_into_fresh_settings() {
-    let ids = preset_ids();
-    assert!(!ids.is_empty());
-    let mut settings = json!({ "midiSources": [] });
-    assert!(amp_core::settings::seed_midi_sources_in_value(&mut settings, &ids));
-    let seeded = settings["midiSources"].as_array().unwrap();
-    assert_eq!(seeded.len(), ids.len());
-    assert_eq!(seeded[0]["id"], ids[0]);
-    assert_eq!(seeded[0]["enabled"], true);
+fn bundled_presets_are_enabled_on_fresh_setup_and_after_clearing_data() {
+    use amp_core::settings::SettingsStore;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("settings.json");
+    let defaults = json!([
+        { "id": "nanomidi", "enabled": true },
+        { "id": "bitmidi", "enabled": true }
+    ]);
+    let launch = SettingsStore::read_for_launch_with_midi_sources(&path, &preset_ids()).unwrap();
+    assert_eq!(launch["midiSources"], defaults);
+
+    let db = amp_core::LibraryDatabase::new(Some(temp.path().join("library.db"))).unwrap();
+    let store = SettingsStore::open(path, &db, &[], &Default::default()).unwrap();
+    seed_default_sources(&store).unwrap();
+    assert_eq!(store.get().unwrap()["midiSources"], defaults);
+
+    let mut customized = defaults.clone();
+    customized[1]["enabled"] = json!(false);
+    store.update(&json!({ "midiSources": customized })).unwrap();
+    seed_default_sources(&store).unwrap();
+    assert_eq!(store.get().unwrap()["midiSources"], customized);
+
+    store.clear_data().unwrap();
+    seed_default_sources(&store).unwrap();
+    assert_eq!(store.get().unwrap()["midiSources"], defaults);
 }
