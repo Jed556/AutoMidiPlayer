@@ -327,7 +327,7 @@
   }
 
   function scrollToTop() {
-    const behavior = animationStore.isOff ? 'instant' : 'smooth';
+    const behavior = settingsStore.settings.smoothScrolling && !animationStore.isOff ? 'smooth' : 'instant';
     scrollContainerEl?.scrollTo({ top: 0, behavior });
   }
 </script>

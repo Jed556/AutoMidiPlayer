@@ -226,35 +226,58 @@
     return Math.max(0, Math.min(130, Math.floor(availableForLabel)));
   });
 
-  let isProgrammaticScroll = false;
   let programmaticTargetSectionId: string | null = null;
   let scrollReleaseTimer: ReturnType<typeof setTimeout> | null = null;
-
   let resizeAnchor: { card: HTMLElement; offset: number } | 'end' | undefined;
   let resizing = false;
+  const sectionScrollBehavior = $derived(
+    settingsStore.settings.smoothScrolling && !animationStore.isOff && !prefersReducedMotion.current ? 'smooth' : 'instant'
+  );
 
-  // Smooth scroll click handler respecting animation setting and locking scroll tracking to prevent flicker
+  function releaseSectionScroll() {
+    if (resizing) resizeAnchor = undefined;
+    programmaticTargetSectionId = null;
+    if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
+    scrollReleaseTimer = null;
+  }
+
+  // Tracking manual input should never block native wheel scrolling.
+  $effect(() => {
+    const container = rightContainerRef;
+    if (!container) return;
+    function finishScroll() {
+      if (!programmaticTargetSectionId) return;
+      releaseSectionScroll();
+      if (container) rememberPosition(container);
+    }
+    container.addEventListener('wheel', releaseSectionScroll, { passive: true });
+    container.addEventListener('keydown', releaseSectionScroll);
+    container.addEventListener('scrollend', finishScroll);
+    return () => {
+      container.removeEventListener('wheel', releaseSectionScroll);
+      container.removeEventListener('keydown', releaseSectionScroll);
+      container.removeEventListener('scrollend', finishScroll);
+      releaseSectionScroll();
+    };
+  });
+
+  // Keep the selected section highlighted while scrolling past intermediate cards.
   function scrollToSection(id: string) {
     activeSectionId = id;
     const el = document.getElementById(id);
     if (!el || !rightContainerRef) return;
 
     resizeAnchor = undefined;
-    isProgrammaticScroll = true;
     programmaticTargetSectionId = id;
     if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
 
     const targetTop = Math.max(0, el.offsetTop - 16);
 
-    const behavior = animationStore.isOff ? 'auto' : 'smooth';
-    rightContainerRef.scrollTo({ top: targetTop, behavior });
+    rightContainerRef.scrollTo({ top: targetTop, behavior: sectionScrollBehavior });
 
-    // Release programmatic scroll lock after smooth scrolling has settled
-    const releaseDelay = animationStore.isOff ? 40 : Math.max(500, animationStore.durationMs + 250);
-    scrollReleaseTimer = setTimeout(() => {
-      isProgrammaticScroll = false;
-      programmaticTargetSectionId = null;
-    }, releaseDelay);
+    // A jump to the current position won't fire scrollend.
+    const releaseDelay = sectionScrollBehavior === 'smooth' ? Math.max(500, animationStore.durationMs + 250) : 40;
+    scrollReleaseTimer = setTimeout(releaseSectionScroll, releaseDelay);
   }
 
   $effect(() => {
@@ -289,7 +312,7 @@
   }
 
   function handleContainerScroll() {
-    if (isProgrammaticScroll || !rightContainerRef) return;
+    if (programmaticTargetSectionId || !rightContainerRef) return;
 
     const scrollHeight = rightContainerRef.scrollHeight;
     const clientHeight = rightContainerRef.clientHeight;
@@ -317,16 +340,6 @@
     }
     activeSectionId = current;
     rememberPosition(rightContainerRef, scrollTop, maxScroll);
-  }
-
-  // Release lock immediately if user manually interacts (wheel or pointer)
-  function handleUserScrollInteraction() {
-    if (resizing) resizeAnchor = undefined;
-    if (isProgrammaticScroll) {
-      isProgrammaticScroll = false;
-      programmaticTargetSectionId = null;
-      if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
-    }
   }
 
   // When controls themselves wrap (e.g. two columns become one), ease
@@ -449,8 +462,7 @@
       if (!targetEl) return;
       const targetTop = Math.max(0, targetEl.offsetTop - 16);
       if (Math.abs(targetTop - container.scrollTop) > 2) {
-        const behavior = animationStore.isOff ? 'auto' : 'smooth';
-        container.scrollTo({ top: targetTop, behavior });
+        container.scrollTo({ top: targetTop, behavior: sectionScrollBehavior });
       }
     });
     layoutObserver.observe(column);
@@ -465,16 +477,6 @@
 
   onMount(() => {
     logger.pageVisit('Settings', 'view-mount');
-    const container = rightContainerRef;
-    const handleScrollEnd = () => {
-      if (isProgrammaticScroll && container) rememberPosition(container);
-      isProgrammaticScroll = false;
-      programmaticTargetSectionId = null;
-      if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
-    };
-    container?.addEventListener('scrollend', handleScrollEnd);
-
-    container?.addEventListener('keydown', handleUserScrollInteraction);
 
     // Sync initial active game locations if games are present
     if (gameStore.games.length > 0) {
@@ -486,70 +488,54 @@
     }
 
     void playbackStore.refreshSoundFonts();
-
-    return () => {
-      container?.removeEventListener('scrollend', handleScrollEnd);
-      container?.removeEventListener('keydown', handleUserScrollInteraction);
-      if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
-    };
   });
 </script>
 
 <div
   class="settings-page-layout"
   class:toc-clipped={isTocClipped}
+  style:--device-pixel={1 / (devicePixelRatio.current ?? 1) + 'px'}
   bind:clientWidth={pageWidth}
-  onwheel={(e) => {
-    if (rightContainerRef && !rightContainerRef.contains(e.target as Node)) {
-      const toc = (e.target as HTMLElement)?.closest?.('.settings-toc-sidebar');
-      if (!toc || isTocClipped) {
-        rightContainerRef.scrollTop += e.deltaY;
-      }
-    }
-  }}
 >
-  <div class="settings-center-container">
-    <!-- Left Column: Table of Contents (~1/3) -->
-    <aside class="settings-toc-sidebar" aria-label={t('settings.tableOfContents')}>
-      <div class="toc-header">
-        <div class="toc-title-row">
-          <FluentIcon name="Settings" size={20} class="toc-title-icon" />
-          <h2 class="toc-title">{t('nav.settings')}</h2>
-        </div>
-        <span class="toc-subtext">{t('settings.quickNav')}</span>
+  <aside class="settings-toc-sidebar" aria-label={t('settings.tableOfContents')}>
+    <div class="toc-header">
+      <div class="toc-title-row">
+        <FluentIcon name="Settings" size={20} class="toc-title-icon" />
+        <h2 class="toc-title">{t('nav.settings')}</h2>
       </div>
+      <span class="toc-subtext">{t('settings.quickNav')}</span>
+    </div>
 
-      <CustomScrollViewer
-        persistenceKey="settings:navigation"
-        class="toc-scroll-viewer"
-        contentClass="toc-scroll-content"
-        showScrollbar={false}
-        fadeHeight={24}
-        fadeRampDistance={20}
-      >
-        <nav class="toc-nav-list">
-          {#each TOC_ITEMS as item}
-            {@const isActive = activeSectionId === item.id}
-            <button
-              type="button"
-              class="toc-nav-item"
-              class:active={isActive}
-              onclick={() => scrollToSection(item.id)}
-            >
-              <span class="item-icon-wrap">
-                <FluentIcon
-                  name={item.id === 'section-debug' && settingsStore.settings.debugModeEnabled ? 'LockOpen' : item.icon}
-                  size={16}
-                />
-              </span>
-              <span class="item-label"><OverflowText text={t(item.labelKey as any)} hoverTarget=".toc-nav-item" /></span>
-            </button>
-          {/each}
-        </nav>
-      </CustomScrollViewer>
-    </aside>
+    <CustomScrollViewer
+      persistenceKey="settings:navigation"
+      class="toc-scroll-viewer"
+      contentClass="toc-scroll-content"
+      showScrollbar={false}
+      fadeHeight={24}
+      fadeRampDistance={20}
+    >
+      <nav class="toc-nav-list">
+        {#each TOC_ITEMS as item}
+          {@const isActive = activeSectionId === item.id}
+          <button
+            type="button"
+            class="toc-nav-item"
+            class:active={isActive}
+            onclick={() => scrollToSection(item.id)}
+          >
+            <span class="item-icon-wrap">
+              <FluentIcon
+                name={item.id === 'section-debug' && settingsStore.settings.debugModeEnabled ? 'LockOpen' : item.icon}
+                size={16}
+              />
+            </span>
+            <span class="item-label"><OverflowText text={t(item.labelKey as any)} hoverTarget=".toc-nav-item" /></span>
+          </button>
+        {/each}
+      </nav>
+    </CustomScrollViewer>
+  </aside>
 
-  <!-- Right Column: Cards Container (~2/3) -->
   <CustomScrollViewer
     persistenceKey="settings:content"
     restoreScroll={restoreInitialScroll}
@@ -557,8 +543,7 @@
     contentClass="settings-cards-viewport"
     bind:scrollContainer={rightContainerRef}
     onscroll={handleContainerScroll}
-    onwheel={handleUserScrollInteraction}
-    onpointerdown={handleUserScrollInteraction}
+    onpointerdown={releaseSectionScroll}
     padding="16px 28px 24px 24px"
     fadeHeight={36}
   >
@@ -1094,7 +1079,16 @@
               </div>
             </div>
 
-            <div class="switch-row grid-col-full">
+            <div class="switch-row">
+              <ToggleSwitch
+                label={t('settings.smoothScrolling')}
+                description={t('settings.smoothScrollingTooltip')}
+                checked={settingsStore.settings.smoothScrolling}
+                onchange={(value) => settingsStore.update('smoothScrolling', value)}
+              />
+            </div>
+
+            <div class="switch-row">
               <ToggleSwitch
                 label={t('settings.reducePianoRollEffects')}
                 description={t('settings.reducePianoRollEffectsDesc')}
@@ -1656,13 +1650,16 @@
       <div class="scroll-bottom-spacer" aria-hidden="true"></div>
     </div>
   </CustomScrollViewer>
-  </div>
 </div>
 
 <style>
   .settings-page-layout {
+    --outer-space: max(0px, 100cqw - 1420px);
+    --page-gutter: round(nearest, var(--outer-space) / 2, var(--device-pixel));
+    --toc-width: 260px;
     container-type: inline-size;
     container-name: settings-page;
+    position: relative;
     height: 100%;
     width: 100%;
     overflow: hidden;
@@ -1672,21 +1669,12 @@
     background: transparent;
   }
 
-  .settings-center-container {
-    display: flex;
-    width: 100%;
-    max-width: 1420px;
-    height: 100%;
-    position: relative;
-    overflow: hidden;
-  }
-
-  /* --- Left Sidebar: Table of Contents (~1/3) --- */
+  /* Keep navigation above the full-width viewport so both margins scroll like the cards. */
   .settings-toc-sidebar {
-    width: 260px;
-    min-width: 260px;
-    max-width: 260px;
-    flex-shrink: 0;
+    position: absolute;
+    left: var(--page-gutter);
+    z-index: 1;
+    width: var(--toc-width);
     height: 100%;
     overflow: hidden;
     border-right: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
@@ -1709,8 +1697,7 @@
 
   /* Slide TOC out of bounds to the left when container space is tight because drawer is extended */
   .settings-page-layout.toc-clipped .settings-toc-sidebar {
-    margin-left: -261px;
-    min-width: 0;
+    margin-left: calc(-1 * var(--toc-width));
     opacity: 0;
     pointer-events: none;
     border-right-color: transparent;
@@ -1828,17 +1815,26 @@
     height: 100%;
   }
 
+  /* Collapse the navigation track without interrupting the browser's scroll anchoring. */
   .settings-page-layout :global(.settings-cards-viewport) {
     position: relative;
+    display: grid;
+    grid-template-columns: var(--toc-width) minmax(0, 1fr);
+    transition: grid-template-columns var(--transition-normal);
+  }
+
+  .toc-clipped :global(.settings-cards-viewport) {
+    grid-template-columns: 0px minmax(0, 1fr);
   }
 
   .cards-column {
+    grid-column: 2;
     container-type: inline-size;
     container-name: cards;
     display: flex;
     flex-direction: column;
     gap: 16px;
-    width: 100%;
+    margin-inline: var(--page-gutter) calc(var(--outer-space) - var(--page-gutter));
   }
 
   /* Initial slider measurements must not shift the restored scroll offset.
@@ -1849,15 +1845,16 @@
 
   /* Responsive grid: default 1 single column when approaching small widths */
   .settings-grid-2col {
+    --column-gap: 24px;
     display: grid;
     grid-template-columns: 1fr;
-    gap: 24px;
+    gap: 24px var(--column-gap);
   }
 
   /* Expand to 2 columns only when cards container is wide enough (>= 680px) */
   @container cards (min-width: 680px) {
     .settings-grid-2col {
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: round(nearest, (100% - var(--column-gap)) / 2, var(--device-pixel)) 1fr;
       align-items: start;
     }
 
@@ -1887,7 +1884,12 @@
     pointer-events: none;
   }
 
-  /* Fluent Settings Card */
+  /* Match the scroll offset's physical pixel steps as previews and text reflow above it. */
+  .settings-card,
+  #section-player :global(.overlap-setting .roll) {
+    height: calc-size(auto, round(up, size, var(--device-pixel)));
+  }
+
   .settings-card {
     --slider-mask-color: var(--card-bg);
     contain-intrinsic-block-size: auto none;
@@ -1899,13 +1901,8 @@
     display: flex;
     flex-direction: column;
     gap: 20px;
-    transition: background var(--transition-fast, 0.16s),
-                box-shadow var(--transition-fast, 0.16s);
+    transition: background var(--transition-fast, 0.16s);
     scroll-margin-top: 16px;
-  }
-
-  .settings-card:hover {
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
   }
 
   /* Open menus can extend past the card's paint boundary. */
@@ -1965,8 +1962,9 @@
   }
 
   .subsection-controls {
+    --column-gap: 28px;
     align-items: center;
-    gap: 18px 28px;
+    row-gap: 18px;
   }
 
   .note-settings-grid {

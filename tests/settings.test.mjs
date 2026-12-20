@@ -140,6 +140,20 @@ test('a failed reset never overwrites persisted preferences with defaults', asyn
   assert.ok(h.errors.length);
 });
 
+test('smooth scrolling defaults on, survives a restart when disabled, and resets independently of animation speed', async () => {
+  const h = await harness({ ui: { animationTiming: 0.3 } });
+  await h.store.init();
+  assert.equal(h.store.settings.smoothScrolling, true);
+  h.store.update('smoothScrolling', false);
+  await settle();
+  const reloaded = await harness(h.saved());
+  await reloaded.store.init();
+  assert.equal(reloaded.store.settings.smoothScrolling, false);
+  assert.equal(reloaded.store.settings.ui.animationTiming, 0.3);
+  await reloaded.store.resetAllDefaults();
+  assert.equal(reloaded.saved().smoothScrolling, true);
+});
+
 test('reduced piano roll effects are opt-in, persist independently of animation speed, and reset', async () => {
   const h = await harness({ ui: { animationTiming: 0.3 } });
   await h.store.init();

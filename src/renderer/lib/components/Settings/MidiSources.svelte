@@ -247,7 +247,7 @@
         if (el.dataset.sourceId === id) {
           const scrollContainer = el.closest<HTMLElement>('.scroll-content');
           const section = el.closest<HTMLElement>('#section-midi-sources');
-          const behavior: ScrollBehavior = isMotionReduced() ? 'auto' : 'smooth';
+          const behavior: ScrollBehavior = settingsStore.settings.smoothScrolling && !isMotionReduced() ? 'smooth' : 'instant';
           if (scrollContainer && section) {
             const containerRect = scrollContainer.getBoundingClientRect();
             const sectionRect = section.getBoundingClientRect();

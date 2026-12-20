@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import { on } from 'svelte/events';
   import { telemetry } from './lib/infrastructure/telemetry';
   import { logger } from './lib/infrastructure/logger';
   import { startRuntime } from './lib/backend/startupGate';
@@ -31,6 +32,7 @@
   import TooltipHost from './lib/components/Common/TooltipHost.svelte';
   import DialogHost from './lib/components/Dialogs/DialogHost.svelte';
   import { handleAppContextMenu } from './lib/utils/contextMenu';
+  import { handleInstantWheel } from './lib/utils/instantWheel';
   import { viewEntrance } from './lib/utils/transitions';
   import { filterMidiFilePaths, resolveDropTargetPlaylistId } from './lib/utils/midiImport';
   import { importMidiFilesWithFeedback } from './lib/utils/playlistActions';
@@ -48,6 +50,13 @@
   let startingNativeRuntime = $state(false);
   let clearingAppData = $state(false);
   let splashEntered: (() => void) | undefined;
+
+  // Leave native wheel scrolling on the compositor unless the user opts out.
+  $effect(() => {
+    if (!settingsStore.settings.smoothScrolling) {
+      return on(document, 'wheel', handleInstantWheel, { passive: false });
+    }
+  });
 
   async function initializeRuntime() {
     telemetry.init();

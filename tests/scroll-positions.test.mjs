@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
+import { handleInstantWheel } from '../src/renderer/lib/utils/instantWheel.ts';
 import { MAX_SCROLL_POSITIONS, manualViewportPosition, normalizeScrollPosition, ScrollPositionStore } from '../src/renderer/lib/utils/scrollPositions.ts';
 
 const actionSource = stripTypeScriptTypes(readFileSync(new URL('../src/renderer/lib/actions/persistScroll.ts', import.meta.url), 'utf8'), { mode: 'transform' })
@@ -44,6 +45,42 @@ class ScrollElement extends EventTarget {
   clientHeight = 100;
   children = [];
 }
+
+test('instant scrolling handles wheel units once and leaves other gestures and controls alone', t => {
+  const previous = globalThis.Element;
+  globalThis.Element = ScrollElement;
+  t.after(() => { if (previous) globalThis.Element = previous; else delete globalThis.Element; });
+  const pane = new ScrollElement();
+  pane.scrollHeight = 1000;
+  pane.scrollTop = 100;
+  pane.closest = selector => selector === '.scroll-content' ? pane : null;
+  pane.scrollBy = ({ top, behavior }) => {
+    assert.equal(behavior, 'instant');
+    pane.scrollTop += top;
+  };
+  pane.addEventListener('wheel', handleInstantWheel);
+  const wheel = (props = {}) => {
+    const event = new Event('wheel', { cancelable: true });
+    Object.assign(event, { deltaMode: 0, deltaY: 10 }, props);
+    pane.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  assert.ok(wheel());
+  assert.equal(pane.scrollTop, 110);
+  assert.ok(wheel({ deltaMode: 1, deltaY: -2 }));
+  assert.equal(pane.scrollTop, 78);
+  assert.ok(wheel({ deltaMode: 2, deltaY: 1 }));
+  assert.equal(pane.scrollTop, 178);
+  for (const props of [{ ctrlKey: true }, { shiftKey: true }, { metaKey: true }, { deltaX: 20 }]) {
+    assert.equal(wheel(props), false);
+  }
+  pane.closest = () => pane; // Input with its own wheel behavior.
+  assert.equal(wheel(), false);
+  pane.closest = () => null;
+  assert.equal(wheel(), false);
+  assert.equal(pane.scrollTop, 178);
+});
 
 test('only finite nonnegative viewport coordinates are restored', async () => {
   for (const invalid of [null, {}, { x: NaN, y: 0 }, { x: 1, y: -3 }, { x: '4', y: 0 }, { x: 0, y: Infinity }]) {

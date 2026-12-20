@@ -78,11 +78,12 @@ export interface DiscoveryPage {
   endpoints?: DiscoverySource['endpoints'];
 }
 
-export const discoverySorts = ['default', 'newest', 'oldest', 'likes', 'views', 'downloads', 'title'] as const;
+export const discoverySorts = ['newest', 'oldest', 'likes', 'views', 'downloads', 'title'] as const;
+export const defaultDiscoverySort = discoverySorts[0];
 export type DiscoverySort = typeof discoverySorts[number];
 type SortableSong = Pick<OnlineMidiItem, 'title' | 'details'>;
 
-function sortMetric(item: SortableSong, sort: Exclude<DiscoverySort, 'default' | 'title'>) {
+function sortMetric(item: SortableSong, sort: Exclude<DiscoverySort, 'title'>) {
   const byDate = sort === 'oldest' || sort === 'newest';
   const field = byDate ? 'uploaded' : sort;
   const raw = item.details.find(d => d.label.toLowerCase() === field)?.value.trim();
@@ -92,12 +93,11 @@ function sortMetric(item: SortableSong, sort: Exclude<DiscoverySort, 'default' |
 }
 
 export function availableDiscoverySorts(items: SortableSong[]) {
-  return discoverySorts.filter(sort => sort === 'default' || sort === 'title' ||
+  return discoverySorts.filter(sort => sort === defaultDiscoverySort || sort === 'title' ||
     items.some(item => sortMetric(item, sort) !== undefined));
 }
 
 export function sortDiscoveryItems<T extends SortableSong>(items: T[], sort: DiscoverySort, locale: string): T[] {
-  if (sort === 'default') return items;
   if (sort === 'title') {
     const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
     return [...items].sort((a, b) => collator.compare(a.title, b.title));

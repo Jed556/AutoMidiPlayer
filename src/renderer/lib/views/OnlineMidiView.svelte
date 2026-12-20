@@ -22,7 +22,7 @@
     type DiscoveryFeed, type DiscoveryGroup, type DiscoverySong,
   } from '../utils/discoveryPool';
   import {
-    availableDiscoverySorts, discoveryItem, sortDiscoveryItems,
+    availableDiscoverySorts, defaultDiscoverySort, discoveryItem, sortDiscoveryItems,
     type DiscoveryFilterField, type DiscoverySort, type DiscoverySource, type OnlineMidiItem,
   } from '$shared/types/onlineMidi';
   import SortMenu from '../components/Common/SortMenu.svelte';
@@ -121,7 +121,7 @@
   let revision = 0,
     disposed = false;
 
-  let sort = $state<DiscoverySort>('default');
+  let sort = $state<DiscoverySort>(defaultDiscoverySort);
   const recentItems = $derived(interleaveSources(sources.map(source =>
     (history[source.id] ?? []).map(item => discoverySong(source, item))
   )).sort((a, b) => b.previewedAt - a.previewedAt));
@@ -129,11 +129,11 @@
     recent ? recentItems : interleaveSources(feeds.map(feed => feed.items)), sources,
   ));
   const sortLabels = {
-    default: 'discover.sortDefault', newest: 'discover.newest', oldest: 'discover.oldest',
+    newest: 'discover.newest', oldest: 'discover.oldest',
     likes: 'discover.mostLiked', views: 'discover.mostViewed', downloads: 'discover.sortDownloads', title: 'discover.sortTitle',
   } as const;
   const sortOptions = $derived(availableDiscoverySorts(resultItems).map(value => ({ value, label: t(sortLabels[value]) })));
-  const effectiveSort = $derived(sortOptions.some(option => option.value === sort) ? sort : 'default');
+  const effectiveSort = $derived(sortOptions.some(option => option.value === sort) ? sort : defaultDiscoverySort);
   const visible = $derived(sortDiscoveryItems(resultItems, effectiveSort, i18n.currentLocale));
   let savedPaths = $derived(new Set(libraryStore.songs.map((song) => song.filePath)));
   const savedHashes = $derived(new Set(libraryStore.songs.map(song => song.fileHash).filter(Boolean)));
@@ -264,7 +264,7 @@
     let lastViewport = 0;
     $effect(() => {
       const height = gridHeight;
-      const canAnimate = paging && !recent && effectiveSort === 'default' &&
+      const canAnimate = paging && !recent && effectiveSort === defaultDiscoverySort &&
         !reflowing && columns === lastColumns && viewportHeight === lastViewport;
       node.classList.toggle('paging', canAnimate);
       node.style.height = height + 'px';

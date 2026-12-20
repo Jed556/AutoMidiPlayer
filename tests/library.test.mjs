@@ -107,13 +107,25 @@ test('Discovery sorts loaded pages together and keeps missing metadata last', ()
     { label: 'Uploaded', value: uploaded }, { label: 'Likes', value: likes },
   ] });
   const songs = [song('3', null, null), song('10', '2025-03-01', '0'), song('2', '2026-02-01', '1,200')];
-  assert.deepEqual(discovery.availableDiscoverySorts(songs), ['default', 'newest', 'oldest', 'likes', 'title']);
+  assert.deepEqual(discovery.availableDiscoverySorts(songs), ['newest', 'oldest', 'likes', 'title']);
   const ids = mode => discovery.sortDiscoveryItems(songs, mode, 'en-US').map(song => song.id);
-  assert.deepEqual(ids('newest'), ['2', '10', '3']);
+  assert.equal(discovery.defaultDiscoverySort, 'newest');
+  assert.deepEqual(ids(discovery.defaultDiscoverySort), ['2', '10', '3']);
   assert.deepEqual(ids('oldest'), ['10', '2', '3']);
   assert.deepEqual(ids('likes'), ['2', '10', '3']);
   assert.deepEqual(ids('title'), ['2', '3', '10']);
-  assert.deepEqual(ids('default'), ['3', '10', '2']);
+  assert.deepEqual(songs.map(song => song.id), ['3', '10', '2']);
+});
+
+test('Newest first stays selected for undated catalogs and keeps their source order', () => {
+  const songs = [
+    discovery.discoveryItem({ id: 'b', title: 'B', details: [{ label: 'Uploaded', value: 'unknown' }] }),
+    discovery.discoveryItem({ id: 'a', title: 'A' }),
+  ];
+  for (const items of [[], songs]) {
+    assert.deepEqual(discovery.availableDiscoverySorts(items), ['newest', 'title']);
+    assert.deepEqual(discovery.sortDiscoveryItems(items, discovery.defaultDiscoverySort, 'en-US'), items);
+  }
 });
 
 test('Discover counts enabled sources with failed, stale or unavailable catalogs once each', () => {
@@ -204,10 +216,10 @@ test('Discover grouping skips metadata until needed and sorting sees updated sid
   });
   const groups = groupDiscoverySongs([observed, feed.items[1]], [source]);
   assert.equal(reads, 0);
-  assert.deepEqual(discovery.availableDiscoverySorts(groups), ['default', 'title']);
+  assert.deepEqual(discovery.availableDiscoverySorts(groups), ['newest', 'title']);
   song.title = 'Updated title';
   song.details = [{ label: 'Likes', value: '42' }];
-  assert.deepEqual(discovery.availableDiscoverySorts(groups), ['default', 'likes', 'title']);
+  assert.deepEqual(discovery.availableDiscoverySorts(groups), ['newest', 'likes', 'title']);
   assert.equal(discovery.sortDiscoveryItems(groups, 'title', 'en-US')[1].title, song.title);
   assert.equal(discovery.sortDiscoveryItems(groups, 'likes', 'en-US')[0].variants[0].id, 'A');
 });
