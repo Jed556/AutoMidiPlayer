@@ -228,9 +228,9 @@
       </button>
     {/each}
   </div>
-  <!-- Keep the sweep's mask outside the input's focus/change glow without moving the field. -->
+  <!-- The 320px flex basis includes 16px on each side for the input glow. -->
   <GradientSweep visible={value === 'retrigger'} direction="vertical" gradientLength="24px" {reducedMotion}
-    style="width: calc(100% + 32px); margin-inline: -16px;">
+    style="flex: 1 1 320px; min-width: 0; margin-inline: -16px;">
     <div class="repress-gap" inert={value !== 'retrigger'} aria-hidden={value !== 'retrigger'}>
       <span class="label">{t('settings.repressGap')}</span>
       <div class="repress-gap-controls">
@@ -252,14 +252,15 @@
 </div>
 
 <style>
-  .overlap-setting { display: flex; flex-direction: column; gap: 6px; min-width: 0; container-type: inline-size; }
+  .overlap-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 40px; min-width: 0; container-type: inline-size; }
+  .heading, .overlap-setting > .description { flex-basis: 100%; }
   .repress-gap { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 16px 0; box-sizing: border-box; }
   .repress-gap-controls { display: flex; align-items: center; gap: 6px; }
   .repress-gap .description { margin-bottom: 0; }
   .heading, .option-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .label { font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
   .description { margin: 0 0 6px; font-size: 11.5px; line-height: 1.5; color: var(--text-secondary); }
-  .options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .options { display: grid; grid-template-columns: repeat(var(--option-columns, 2), minmax(0, 320px)); gap: 12px; }
   .option { display: flex; flex-direction: column; min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 8px; background: var(--control-fill); color: var(--text-primary); text-align: left; font: inherit; cursor: pointer; transition: background var(--transition-fast), transform var(--transition-fast); }
   .option:hover { background: var(--control-fill-hover); }
   .option:active { transform: scale(0.985); }
@@ -302,6 +303,10 @@
     .ripple { animation: none; opacity: 0; }
     .option { transition: none; }
   }
-  @media (max-width: 600px) { .options { grid-template-columns: minmax(0, 1fr); } }
-  @container (max-width: 440px) { .options { grid-template-columns: minmax(0, 1fr); } }
+  /* 652px of cards + 40px gap + 288px of controls. */
+  @container (min-width: 980px) {
+    .repress-gap { padding-block: 0 72px; }
+  }
+  @media (max-width: 600px) { .options { --option-columns: 1; } }
+  @container (max-width: 440px) { .options { --option-columns: 1; } }
 </style>

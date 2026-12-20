@@ -374,6 +374,13 @@ test('rapid gap edits and mode switches serialize only their latest pending valu
   assert.equal(defaultsUpdates, 0);
 });
 
+test('overlap cards stay capped and the re-press field can wrap below them', () => {
+  const picker = readFileSync(new URL('../src/renderer/lib/components/Settings/OverlapBehaviorPicker.svelte', import.meta.url), 'utf8');
+  assert.match(picker, /\.options\s*\{[^}]*minmax\(0, 320px\)/);
+  assert.match(picker, /\.overlap-setting\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(picker, /<GradientSweep\b[^>]*flex:\s*1 1 320px/);
+});
+
 test('overlap behavior defaults to retrigger, preserves saved choices, and resets with player settings', async () => {
   const h = await harness();
   await h.store.init();

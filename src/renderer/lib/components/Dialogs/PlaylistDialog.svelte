@@ -7,6 +7,7 @@
   import { PLAYLIST_ICONS, PLAYLIST_THEMES, findMatchingTheme } from '../../utils/playlistPresets';
   import { t } from '../../i18n';
   import Button from '../Common/Button.svelte';
+  import ColorSwatch from '../Common/ColorSwatch.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import ContentDialog from './ContentDialog.svelte';
 
@@ -111,7 +112,10 @@
   <div class="playlist-form" class:no-motion={animationStore.isOff}>
     <div class="preview-card">
       <div class="preview-art" style="background: {selectedTheme.gradient};">
-        <FluentIcon name={selectedIcon} filled={true} size={32} />
+        <!-- Mount artwork in its final state so playback and theme icons don't animate on selection. -->
+        {#key selectedIcon}
+          <FluentIcon name={selectedIcon} filled={true} size={32} />
+        {/key}
       </div>
       <div class="preview-meta">
         <span class="preview-badge">{t('playlists.defaultDescription')}</span>
@@ -153,22 +157,8 @@
       <div class="section-label">{t('playlists.themeLabel')}</div>
       <div class="theme-grid" role="radiogroup" aria-label={t('playlists.themeLabel')}>
         {#each PLAYLIST_THEMES as theme (theme.id)}
-          {@const active = selectedTheme.id === theme.id}
-          <button
-            type="button"
-            class="theme-swatch"
-            class:active
-            style="background: {theme.gradient};"
-            title={theme.name}
-            aria-label={theme.name}
-            aria-checked={active}
-            role="radio"
-            onclick={() => { selectedTheme = theme; }}
-          >
-            {#if active}
-              <FluentIcon name="Checkmark" size={14} />
-            {/if}
-          </button>
+          <ColorSwatch role="radio" color={theme.gradient} label={theme.name}
+            selected={selectedTheme.id === theme.id} onclick={() => { selectedTheme = theme; }} />
         {/each}
       </div>
     </div>
@@ -188,7 +178,9 @@
             role="radio"
             onclick={() => { selectedIcon = iconName; }}
           >
-            <FluentIcon name={iconName} size={18} filled={active} />
+            {#key active}
+              <FluentIcon name={iconName} size={18} filled={active} />
+            {/key}
           </button>
         {/each}
       </div>
@@ -240,7 +232,6 @@
     justify-content: center;
     color: #ffffff;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-    transition: background var(--transition-fast);
   }
 
   .preview-meta {
@@ -331,30 +322,6 @@
     gap: 8px;
   }
 
-  .theme-swatch {
-    width: 100%;
-    aspect-ratio: 1 / 1;
-    border-radius: 50%;
-    border: 2px solid transparent;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #ffffff;
-    cursor: pointer;
-    padding: 0;
-    transition: transform 0.12s ease, border-color 0.12s ease;
-  }
-
-  .theme-swatch:hover {
-    transform: scale(1.08);
-  }
-
-  .theme-swatch.active {
-    border-color: var(--text-primary);
-    transform: scale(1.08);
-  }
-
-  .theme-swatch:focus-visible,
   .icon-choice:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -377,7 +344,6 @@
     justify-content: center;
     cursor: pointer;
     padding: 0;
-    transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
   }
 
   .icon-choice:hover {
@@ -406,10 +372,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .preview-art,
-    input,
-    .theme-swatch,
-    .icon-choice {
+    input {
       transition: none;
     }
   }

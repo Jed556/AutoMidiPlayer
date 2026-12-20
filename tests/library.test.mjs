@@ -790,6 +790,24 @@ test('formatBpm safely handles valid, null, undefined, and non-finite BPM values
   assert.equal(formatBpm(Number.NEGATIVE_INFINITY), '');
 });
 
+test('playlist gradients use the Settings swatch with an independent cutout check for each color', () => {
+  const dialog = readFileSync(new URL('../src/renderer/lib/components/Dialogs/PlaylistDialog.svelte', import.meta.url), 'utf8');
+  const palette = readFileSync(new URL('../src/renderer/lib/components/Settings/AccentPalette.svelte', import.meta.url), 'utf8');
+  const swatch = readFileSync(new URL('../src/renderer/lib/components/Common/ColorSwatch.svelte', import.meta.url), 'utf8');
+  assert.match(dialog, /<ColorSwatch\b[^>]*role="radio"[^>]*color=\{theme\.gradient\}[^>]*selected=\{selectedTheme\.id === theme\.id\}/);
+  assert.match(palette, /<ColorSwatch\b[^>]*color=\{color\.value\}/);
+  assert.match(swatch, /\$props\.id\(\)/);
+  assert.match(swatch, /style:mask="url\(#\{id\}-check\)"/);
+  assert.match(swatch, /background:\s*var\(--swatch\) border-box no-repeat/);
+});
+
+test('playlist artwork mounts in its selected state without triggering icon morphs', () => {
+  const dialog = readFileSync(new URL('../src/renderer/lib/components/Dialogs/PlaylistDialog.svelte', import.meta.url), 'utf8');
+  assert.match(dialog, /\{#key selectedIcon\}\s*<FluentIcon name=\{selectedIcon\}/);
+  assert.match(dialog, /\{#key active\}\s*<FluentIcon [^>]*filled=\{active\}/);
+  assert.doesNotMatch(dialog, /\.icon-choice\s*\{[^}]*transition:/);
+});
+
 test('sidebar and both playlist transition layers scale cover icons without clipping their edges', () => {
   const drawer = readFileSync(new URL('../src/renderer/lib/components/Layout/NavigationDrawer.svelte', import.meta.url), 'utf8');
   const view = readFileSync(new URL('../src/renderer/lib/views/SongsView.svelte', import.meta.url), 'utf8');
