@@ -1,6 +1,7 @@
 name: "Feature Request"
 description: "Suggest a new feature for Auto MIDI Player."
 title: "short description"
+type: Feature
 labels: [feat]
 body:
   - type: markdown

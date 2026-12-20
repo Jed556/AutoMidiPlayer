@@ -1,6 +1,7 @@
 name: "Bug Report"
 description: "Report a bug to help us improve."
 title: "short description"
+type: Bug
 labels: [bug]
 body:
   - type: markdown
