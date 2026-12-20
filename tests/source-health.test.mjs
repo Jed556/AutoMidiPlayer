@@ -1,6 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { MIDI_SOURCE_PRESETS, midiSourceDetails } from '../src/shared/defaults/midiSources.ts';
 import { createHealthReader, summarizeHealth } from '../src/renderer/lib/utils/sourceHealth.ts';
+
+test('Settings can display official MIDI sources immediately, including disconnected presets', () => {
+  assert.ok(MIDI_SOURCE_PRESETS.length);
+  for (const preset of MIDI_SOURCE_PRESETS) {
+    const details = midiSourceDetails({ id: preset.id, enabled: false });
+    assert.equal(details.name, preset.name);
+    assert.equal(details.icon, preset.icon);
+    assert.equal(details.manifestUrl, new URL('/manifest.json', preset.origin).href);
+    assert.ok(details.official && details.available);
+    assert.deepEqual(midiSourceDetails({ id: preset.id, enabled: true }), details);
+  }
+});
+
+test('custom source details come from the saved manifest and missing presets stay unavailable', () => {
+  const custom = {
+    manifestUrl: 'https://example.org/catalog/manifest.json',
+    manifest: { id: 'custom', name: 'Local catalog', icon: '/logo.png', endpoints: { browse: '/browse' } },
+  };
+  const details = midiSourceDetails({ id: MIDI_SOURCE_PRESETS[0].id, enabled: true, custom });
+  assert.equal(details.official, false);
+  assert.equal(details.available, true);
+  assert.equal(details.name, custom.manifest.name);
+  assert.equal(details.icon, custom.manifest.icon);
+  assert.equal(details.manifestUrl, custom.manifestUrl);
+  const missing = midiSourceDetails({ id: 'removed', enabled: true });
+  assert.equal(missing.available, false);
+  assert.equal(missing.name, 'removed');
+  assert.equal(missing.manifestUrl, '');
+});
 
 const snapshot = (httpStatus, upstream, status = 'operational') => ({
   httpStatus, elapsedMs: 12,

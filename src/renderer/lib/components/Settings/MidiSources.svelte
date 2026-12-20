@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import type { TransitionConfig } from 'svelte/transition';
   import type { DiscoverySource, MidiSourceInstallation, SourceConnectionCheck } from '$shared/types/onlineMidi';
+  import { MIDI_SOURCE_PRESETS, midiSourceDetails } from '$shared/defaults/midiSources';
   import { api } from '../../backend';
   import { t } from '../../i18n';
   import { animationStore } from '../../state/animationStore.svelte';
@@ -19,15 +20,13 @@
   import { portal } from '../../actions/portal';
   import { sourceDisplayIndex, sourceDropIndex, sourceDropSlots } from '../../utils/midiSourceReorder';
   import { notificationCenter } from '../../ui/notificationCenter.svelte';
-  import { healthErrors, localFallbacks, readHealth } from '../../state/sourceHealthStore';
+  import { connectionChecks, healthErrors, localFallbacks, readHealth } from '../../state/sourceHealthStore';
 
-  let directory = $state<DiscoverySource[]>([]);
-  let connections = $state<Record<string, SourceConnectionCheck>>({});
   const nameWidths = $state<Record<string, number>>({});
   const tagWidths = $state<Record<string, number>>({});
 
   function checked(id: string, result: SourceConnectionCheck, online: boolean) {
-    connections[id] = result;
+    connectionChecks.set(id, result);
     // Disconnected sources only make a health request when the user asks.
     if (online && result.hasHealth) void readHealth(id).catch(() => {});
   }
@@ -35,8 +34,6 @@
   let manifest = $state('');
   let selectedPreset = $state('');
   let busy = $state(false);
-  let directoryLoaded = $state(false);
-  let directoryFailed = $state(false);
   let copiedSourceId = $state<string | null>(null);
   let highlightedSourceId = $state<string | null>(null);
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
@@ -153,9 +150,8 @@
     return { update, destroy() { document.body.classList.remove('source-dragging'); } };
   }
   const availablePresets = $derived(
-    directory.filter((s) => !installed.some((entry) => entry.id === s.id))
+    MIDI_SOURCE_PRESETS.filter((s) => !installed.some((entry) => entry.id === s.id))
   );
-  const manifestUrl = (source: DiscoverySource) => new URL('/manifest.json', source.origin).href;
   function displayUrl(url?: string) {
     if (!url) return;
     try {
@@ -168,28 +164,13 @@
     return e instanceof Error ? e.message : String(e);
   }
 
-  async function loadDirectory() {
-    busy = true;
-    directoryFailed = false;
-    try {
-      directory = await api.onlineMidi.directory();
-    } catch (e) {
-      directoryFailed = true;
-      notificationCenter.show({
-        type: 'error',
-        title: t('settings.midiSources'),
-        message: formatError(e),
-        action: {
-          label: t('discover.retry'),
-          onClick: () => { void loadDirectory(); },
-        },
-      });
-    } finally {
-      busy = false;
-      directoryLoaded = true;
+  $effect(() => {
+    const sources = settingsStore.settings.midiSources;
+    for (const id of connectionChecks.keys()) {
+      if (!sources.some(source => source.id === id)) connectionChecks.delete(id);
     }
-  }
-  onMount(() => { void loadDirectory(); });
+  });
+
   onDestroy(() => {
     cancelAnimationFrame(scrollFrame);
     if (copyResetTimer) {
@@ -288,9 +269,8 @@
   async function installFromDeepLink(url: string) {
     manifest = url;
     const source = await api.onlineMidi.resolveSource(url);
-    const preset = source.custom ? undefined : directory.find(s => s.id === source.id);
     const existing = installed.find(entry => entry.id === source.id);
-    const name = source.custom?.manifest.name ?? preset?.name ?? existing?.custom?.manifest.name ?? source.id;
+    const { name } = midiSourceDetails(source.custom ? source : existing ?? source);
 
     if (!existing) {
       await settingsStore.saveMidiSources([...installed, source]);
@@ -316,7 +296,7 @@
   }
 
   $effect(() => {
-    if (!directoryLoaded || busy || drag || uiStore.pendingMidiSourceUrls.length === 0) return;
+    if (busy || drag || uiStore.pendingMidiSourceUrls.length === 0) return;
     const nextUrl = uiStore.shiftPendingMidiSource();
     if (!nextUrl) return;
     void change(() => installFromDeepLink(nextUrl));
@@ -436,20 +416,18 @@
   </span>
 </form>
 <div class="sources-body">
-  {#if !installed.length && !directoryFailed}
+  {#if !installed.length}
     <p transition:sourceRowReveal>{t('settings.noInstalledMidiSources')}</p>
   {/if}
   <ul bind:this={list} aria-label={t('settings.midiSources')} class:is-dragging={!!drag}
     style:--source-motion={drag ? `${drag.motion}ms` : undefined}>
   {#each installed as entry, index (entry.id)}
     {@const position = drag ? sourceDisplayIndex(index, drag.from, drag.to) : index}
-    {@const preset = entry.custom ? undefined : directory.find(s => s.id === entry.id)}
-    {@const name = entry.custom?.manifest.name ?? preset?.name ?? entry.id}
-    {@const auth = entry.custom?.manifest.auth ?? preset?.auth}
-    {@const available = !!(entry.custom || preset)}
-    {@const warning = connections[entry.id]?.warning}
-    {@const serverError = healthErrors.get(entry.id) ?? connections[entry.id]?.serverError}
-    {@const sourceUrl = displayUrl(entry.custom?.manifestUrl ?? preset?.origin)}
+    {@const { name, icon, auth, available, official, manifestUrl } = midiSourceDetails(entry)}
+    {@const connection = connectionChecks.get(entry.id)}
+    {@const warning = connection?.warning}
+    {@const serverError = healthErrors.get(entry.id) ?? connection?.serverError}
+    {@const sourceUrl = displayUrl(manifestUrl)}
     {@const isCopied = copiedSourceId === entry.id}
     <li
       class="source-item"
@@ -484,7 +462,7 @@
         {/if}
         <DiscoverySourceIcon
           sourceId={entry.id}
-          icon={entry.custom?.manifest.icon ?? preset?.icon}
+          {icon}
           size={56}
           radius={10}
           fallback="GlobeSearch"
@@ -510,13 +488,13 @@
           {:else}
             <small>{t('settings.unavailableMidiSource')}</small>
           {/if}
-          {#if preset || entry.custom}
+          {#if available}
             <div class="source-tags" bind:clientWidth={tagWidths[entry.id]}>
-              <small class="trust" use:tooltip={t(preset ? 'settings.officialSource' : 'discover.customSource')}>
-                <FluentIcon name={preset ? 'ShieldTask16' : 'AddSquare24'} size={13} />
-                <span class="tag-label">{t(preset ? 'settings.sourceOfficial' : 'settings.sourceCustom')}</span>
+              <small class="trust" use:tooltip={t(official ? 'settings.officialSource' : 'discover.customSource')}>
+                <FluentIcon name={official ? 'ShieldTask16' : 'AddSquare24'} size={13} />
+                <span class="tag-label">{t(official ? 'settings.sourceOfficial' : 'settings.sourceCustom')}</span>
               </small>
-              {#if preset && entry.enabled && localFallbacks.has(entry.id)}
+              {#if official && entry.enabled && localFallbacks.has(entry.id)}
                 <small class="trust local" transition:revealFromLeft use:tooltip={t('sourceHealth.localFallback')}>
                   <FluentIcon name="DesktopSignal20" size={13} />
                   <span class="tag-label">{t('settings.sourceLocal')}</span>
@@ -544,8 +522,8 @@
                 id: entry.id, name, origin: sourceUrl && new URL(sourceUrl).origin,
                 load: (interactive = false) => readHealth(entry.id, interactive)
               })} />
-            <SourceConnection {name} sourceId={entry.id} url={entry.custom?.manifestUrl ?? (preset ? manifestUrl(preset) : '')}
-              enabled={entry.enabled && available} disabled={busy || !available}
+            <SourceConnection {name} sourceId={entry.id} url={manifestUrl}
+              enabled={entry.enabled && available} disabled={busy || !available} hasCheck={!!connection}
               oncheck={(result, online) => checked(entry.id, result, online)}
               ontoggle={() => change(() => settingsStore.saveMidiSources(installed.map(s =>
                 s.id === entry.id ? { ...s, enabled: !entry.enabled } : s)))} />

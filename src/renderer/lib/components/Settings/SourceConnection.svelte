@@ -5,9 +5,9 @@
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import type { SourceConnectionCheck } from '$shared/types/onlineMidi';
 
-  let { sourceId, url, name, enabled, disabled, ontoggle, oncheck }: {
+  let { sourceId, url, name, enabled, disabled, hasCheck, ontoggle, oncheck }: {
     url: string; name: string; enabled: boolean; disabled: boolean; ontoggle: () => Promise<void>;
-    sourceId: string; oncheck: (check: SourceConnectionCheck, online: boolean) => void;
+    sourceId: string; hasCheck: boolean; oncheck: (check: SourceConnectionCheck, online: boolean) => void;
   } = $props();
   let checking = $state(false);
   let changing = $state(false);
@@ -46,7 +46,7 @@
   }
 </script>
 
-<span class="connection" class:enabled class:working={checking || changing} aria-busy={checking || changing}>
+<span class="connection" class:enabled class:working={changing || (checking && !hasCheck)} aria-busy={checking || changing}>
   <Button variant="ghost" size="icon" pressed={enabled} disabled={disabled || changing}
     ariaLabel={label} title={feedback}
     onclick={toggle}>
