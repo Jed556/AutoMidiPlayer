@@ -59,7 +59,9 @@
         priority={visibleArtwork ? 'visible' : 'normal'} />
       <div class="heading">
         <h3 data-shape="title"><OverflowText text={item.title} hoverTarget="article" /></h3>
-        {#if credit}<p data-shape="credit"><OverflowText text={credit.value} hoverTarget="article" /></p>{/if}
+        <p data-shape="credit" hidden={!credit}>
+          {#if credit}<OverflowText text={credit.value} hoverTarget="article" />{/if}
+        </p>
       </div>
     </div>
     <div class="meta">
@@ -159,7 +161,8 @@
     grid-area: 1 / 1 / 2 / -1; align-self: start; margin: 14px 16px 0;
     display: flex; align-items: center; gap: 11px; min-width: 0;
   }
-  .heading { flex: 1; min-width: 0; }
+  /* Reserve the credit row so the title stays aligned with the loading bar. */
+  .heading { flex: 1; min-width: 0; min-height: 41px; }
   h3, p { margin: 0; max-width: 100%; width: fit-content; }
   h3 { font-size: 16px; line-height: 21px; }
   p { margin-top: 3px; font-size: 13px; line-height: 17px; color: var(--text-secondary); }

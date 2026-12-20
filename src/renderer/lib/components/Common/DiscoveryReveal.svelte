@@ -22,6 +22,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { animationStore } from '../../state/animationStore.svelte';
+  import { playDiscoveryReveal, type DetailLayout, type RevealShape } from '../../utils/discoveryReveal';
   import DiscoveryCardSkeleton from './DiscoveryCardSkeleton.svelte';
 
   let { pending, index = 0, details = false, children }: {
@@ -31,8 +32,15 @@
   let skeleton = $state<HTMLDivElement>();
   let content = $state<HTMLDivElement>();
   let showing = $state(false);
+  let skeletonIndex = $state(0);
 
-  $effect.pre(() => { if (pending) showing = true; });
+  $effect.pre(() => {
+    if (!pending) return;
+    // The next source may move this song to a different row mid-fade.
+    // Keep the bar widths from the placeholder the user actually saw.
+    skeletonIndex = index;
+    showing = true;
+  });
   $effect(() => {
     if (pending || !skeleton || !content) return;
     const beat = animationStore.durationMs;
@@ -42,66 +50,43 @@
     }
     const skelEl = skeleton;
     const contentEl = content;
-    const easing = 'cubic-bezier(.22, 1, .36, 1)';
-    const animations: Animation[] = [];
-    let startHeight = 0;
-    let endHeight = 0;
-    const shapePairs: Array<{ bar: Element; from: DOMRect; to: DOMRect }> = [];
-    let reveal: Animation | undefined;
+    const isDetails = details;
+    let layout: DetailLayout | undefined;
+    const shapePairs: RevealShape[] = [];
+    let stop: (() => void) | undefined;
     let cancelled = false;
 
     const cancelPending = scheduleReveal({
       measure: () => {
         if (cancelled) return;
-        startHeight = skelEl.offsetHeight;
-        endHeight = contentEl.offsetHeight;
+        if (isDetails) {
+          layout = { host, content: contentEl, startHeight: skelEl.offsetHeight, endHeight: contentEl.offsetHeight };
+        }
         const targets = Array.from(contentEl.querySelectorAll<HTMLElement>('[data-shape]'));
         for (const bar of skelEl.querySelectorAll<HTMLElement | SVGElement>('[data-shape]')) {
           const i = targets.findIndex((target) => target.dataset.shape === bar.dataset.shape);
           if (i < 0) continue;
-          shapePairs.push({
-            bar,
-            from: bar.getBoundingClientRect(),
-            to: targets.splice(i, 1)[0].getBoundingClientRect(),
-          });
+          const target = targets.splice(i, 1)[0];
+          shapePairs.push({ bar, target, from: bar.getBoundingClientRect(), to: target.getBoundingClientRect() });
         }
       },
       play: () => {
         if (cancelled) return;
-        for (const { bar, from, to } of shapePairs) {
-          if (from.width <= 0 || from.height <= 0) continue;
-          const dy = (to.y + to.height / 2) - (from.y + from.height / 2);
-          animations.push(bar.animate([
-            { transform: 'none' },
-            { transform: `translate(${to.x - from.x}px, ${dy}px) scaleX(${to.width / from.width})` },
-          ], { duration: beat, easing, fill: 'forwards' }));
-        }
-        if (Math.abs(endHeight - startHeight) > 0.5) {
-          const heights = [{ height: startHeight + 'px' }, { height: endHeight + 'px' }];
-          for (const surface of [host, skelEl]) {
-            animations.push(surface.animate(heights, { duration: beat, easing, fill: 'forwards' }));
-          }
-        }
-        const fade = { duration: beat, delay: beat, fill: 'both' as const };
-        animations.push(skelEl.animate([{ opacity: 1 }, { opacity: 0 }], fade));
-        reveal = contentEl.animate([{ opacity: 0 }, { opacity: 1 }], fade);
-        animations.push(reveal);
-        reveal.onfinish = () => { showing = false; };
+        stop = playDiscoveryReveal(skelEl, shapePairs, beat, () => { showing = false; }, layout);
       },
     });
 
     return () => {
       cancelled = true;
       cancelPending();
-      if (reveal) reveal.onfinish = null;
-      for (const animation of animations) animation.cancel();
+      stop?.();
     };
   });
 </script>
 
 <div class="slot" class:revealing={showing && !pending} bind:this={host}>
   {#if !pending}
-    <div bind:this={content} inert={showing}>{@render children()}</div>
+    <div class="content" bind:this={content} inert={showing}>{@render children()}</div>
   {/if}
   {#if pending || showing}
     <div class="skeleton" class:card={!details} bind:this={skeleton} aria-hidden="true">
@@ -110,7 +95,7 @@
           <div class="pair"><i data-shape="label"></i><i data-shape="value"></i></div>
         {/each}
       {:else}
-        <DiscoveryCardSkeleton {index} />
+        <DiscoveryCardSkeleton index={skeletonIndex} />
       {/if}
     </div>
   {/if}
@@ -119,6 +104,8 @@
 <style>
   .slot { position: relative; min-width: 0; }
   .revealing { overflow: clip; border-radius: var(--radius-lg); }
+  /* Keep the song controls behind the fading skeleton, even with their own z-index. */
+  .revealing > .content { isolation: isolate; }
   .revealing > .skeleton { position: absolute; inset: 0 0 auto; pointer-events: none; }
   .skeleton { display: flex; flex-direction: column; gap: 0; box-sizing: border-box; }
   .card {
