@@ -40,7 +40,7 @@ test('simultaneous checks share only the current request and refresh clears the 
   const read = createHealthReader(async id => {
     calls.push(id);
     return snapshot(calls.length === 1 ? 503 : 200, {});
-  }, (id, code) => changes.push([id, code]));
+  }, (id, code) => changes.push([id, code]), new Set());
   const first = read('a');
   assert.equal(first, read('a'));
   await Promise.all([first, read('b')]);
@@ -55,7 +55,7 @@ test('transport failures do not invent HTTP errors or prevent retries', async ()
   const read = createHealthReader(async () => {
     if (!calls++) throw Error('Offline');
     return snapshot(200, { httpStatus: 200 });
-  }, (_, code) => changes.push(code));
+  }, (_, code) => changes.push(code), new Set());
   await assert.rejects(read('custom'), /Offline/);
   await read('custom');
   assert.deepEqual(changes, [null]);
@@ -75,12 +75,62 @@ test('verification uses a native flag and preserves both device and add-on healt
   assert.equal(summarizeHealth({ ...snapshot(200, { httpStatus: 503 }), device }).serverError, 503);
 });
 
+test('the health indicator shows local fallback only for a working device connection', () => {
+  const hosted = snapshot(200, { httpStatus: 200, reachable: true });
+  const device = { mode: 'device', httpStatus: 200, reachable: true };
+  assert.equal(summarizeHealth(hosted).statusLabel, 'operational');
+  assert.equal(summarizeHealth({ ...hosted, device }).statusLabel, 'localFallback');
+  const blocked = snapshot(200, { httpStatus: 403, reachable: false }, 'unavailable');
+  assert.equal(summarizeHealth({ ...blocked, device }).statusLabel, 'localFallback');
+  const offline = { reachable: false, httpStatus: 403 };
+  assert.equal(summarizeHealth({ ...blocked, device: offline }).statusLabel, 'upstreamDown');
+  assert.equal(summarizeHealth({ ...blocked, device: { ...offline, verificationRequired: true } }).statusLabel, 'verificationRequired');
+});
+
+test('pending verification survives cancellation and clears when local or hosted access succeeds', async () => {
+  const pending = new Set();
+  const blocked = snapshot(200, { reachable: false, httpStatus: 403 }, 'unavailable');
+  let response = { ...blocked, verificationRequired: true };
+  const fallback = [];
+  const read = createHealthReader(async () => response, (_, __, local) => fallback.push(local), pending);
+  await read('bitmidi');
+  assert.ok(pending.has('bitmidi'));
+  response = { ...blocked, device: { reachable: false, error: 'Verification cancelled' } };
+  await read('bitmidi', true);
+  assert.ok(pending.has('bitmidi'));
+  response = { ...blocked, device: { reachable: true, httpStatus: 200 } };
+  await read('bitmidi', true);
+  assert.equal(pending.size, 0);
+  response = { ...blocked, device: { reachable: false, verificationRequired: true } };
+  await read('bitmidi');
+  assert.ok(pending.has('bitmidi'));
+  response = snapshot(200, { reachable: true });
+  await read('bitmidi');
+  assert.equal(pending.size, 0);
+  assert.deepEqual(fallback, [false, false, true, false, false]);
+});
+
+test('a delayed background challenge cannot overwrite a successful verification', async () => {
+  for (const verifyFirst of [true, false]) {
+    const pending = new Set(['bitmidi']);
+    const background = Promise.withResolvers();
+    const read = createHealthReader(async (_, interactive) => interactive
+      ? snapshot(200, { reachable: true }) : background.promise, () => {}, pending);
+    const first = read('bitmidi', verifyFirst);
+    const second = read('bitmidi', !verifyFirst);
+    await (verifyFirst ? first : second);
+    background.resolve({ ...snapshot(403, {}), verificationRequired: true });
+    await Promise.all([first, second]);
+    assert.equal(pending.size, 0);
+  }
+});
+
 test('background health cannot start or consume an interactive request', async () => {
   const calls = [];
   const read = createHealthReader(async (id, interactive) => {
     calls.push([id, interactive]);
     return snapshot(200, {});
-  }, () => {});
+  }, () => {}, new Set());
   const background = read('bitmidi');
   const verify = read('bitmidi', true);
   assert.equal(verify, read('bitmidi', true));

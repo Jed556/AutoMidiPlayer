@@ -83,7 +83,7 @@
   <div class="report" aria-busy={loading}>
     <div class="status" data-state={status} role="status">
       <span class="dot" aria-hidden="true"></span>
-      <strong>{t('sourceHealth.' + (summary?.verificationRequired ? 'verificationRequired' : summary?.upstreamDown ? 'upstreamDown' : status))}</strong>
+      <strong>{t('sourceHealth.' + (summary?.statusLabel ?? status))}</strong>
       {#if response}<span class="code">{t('sourceHealth.endpointStatus', { code: response.httpStatus })}</span>{/if}
     </div>
 

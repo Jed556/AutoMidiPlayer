@@ -1,4 +1,4 @@
-import type { DiscoveryPage, DiscoverySource, OnlineMidiItem } from '$shared/types/onlineMidi';
+import type { DiscoveryPage, DiscoverySource, MidiSourceInstallation, OnlineMidiItem } from '$shared/types/onlineMidi';
 
 export type DiscoverySong = OnlineMidiItem & { source: DiscoverySource; key: string };
 export type DiscoveryGroup = Pick<DiscoverySong, 'key' | 'fileHash' | 'title' | 'details'> & { variants: DiscoverySong[] };
@@ -41,6 +41,16 @@ export interface DiscoveryFeed {
   seenCursors: Set<string>;
   stale: boolean;
   error: string;
+}
+
+export function countSourcesNeedingAttention(
+  installed: MidiSourceInstallation[], sources: DiscoverySource[], feeds: DiscoveryFeed[], pendingVerification: ReadonlySet<string>,
+) {
+  // A source without a search endpoint is still available when searching.
+  const available = new Set(sources.map(source => source.id));
+  const issues = new Set(feeds.filter(feed => feed.error || feed.stale).map(feed => feed.source.id));
+  return installed.filter(entry => entry.enabled &&
+    (!available.has(entry.id) || issues.has(entry.id) || pendingVerification.has(entry.id))).length;
 }
 
 export function createDiscoveryFeeds(sources: DiscoverySource[], query: string): DiscoveryFeed[] {

@@ -33,6 +33,7 @@ export interface DiscoverySource extends SourceVersions {
   icon?: string;
   verified: boolean;
   auth?: SourceAuthentication;
+  cloudflare?: { origin: string };
   endpoints: Partial<Record<'browse' | 'search' | 'details' | 'preview' | 'download' | 'health', string>>;
 }
 

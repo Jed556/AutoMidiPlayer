@@ -26,9 +26,13 @@ export function summarizeHealth(response: SourceHealthResponse) {
   const unavailable = !endpointOk || upstreamDown || (!deviceOnline && body.status === 'unavailable') || failure !== null;
   const status = unavailable ? 'unavailable' : body.status === 'degraded' ? 'degraded' :
     deviceOnline || body.status === 'operational' ? 'operational' : 'unknown';
+  const verificationRequired = response.verificationRequired === true || record(response.device).verificationRequired === true;
+  const statusLabel = verificationRequired ? 'verificationRequired' : endpointOk && upstreamDown ? 'upstreamDown' :
+    endpointOk && deviceOnline ? 'localFallback' : status;
   return {
     status,
-    verificationRequired: response.verificationRequired === true || record(response.device).verificationRequired === true,
+    statusLabel,
+    verificationRequired,
     upstreamDown: endpointOk && upstreamDown,
     serverError: failure,
     upstreamStatus,
@@ -43,17 +47,29 @@ export function summarizeHealth(response: SourceHealthResponse) {
 /** Join simultaneous card and dialog requests, but never serve an old snapshot on refresh. */
 export function createHealthReader(
   fetchHealth: (id: string, interactive: boolean) => Promise<SourceHealthResponse>,
-  onStatus: (id: string, serverError: number | null) => void,
+  onStatus: (id: string, serverError: number | null, localFallback: boolean) => void,
+  pendingVerification: Set<string>,
 ) {
   const pending = new Map<string, Promise<SourceHealthResponse>>();
+  const latest = new Map<string, Promise<SourceHealthResponse>>();
   return (id: string, interactive = false) => {
     const key = JSON.stringify([id, interactive]);
     const existing = pending.get(key);
     if (existing) return existing;
     const request = fetchHealth(id, interactive).then(response => {
-      onStatus(id, summarizeHealth(response).serverError);
+      // A background check overlapping verification can still see the old challenge.
+      if (latest.get(id) !== request) return response;
+      const summary = summarizeHealth(response);
+      const localFallback = summary.statusLabel === 'localFallback';
+      if (summary.verificationRequired) pendingVerification.add(id);
+      else if (summary.status !== 'unavailable' || localFallback) pendingVerification.delete(id);
+      onStatus(id, summary.serverError, localFallback);
       return response;
-    }).finally(() => pending.delete(key));
+    }).finally(() => {
+      pending.delete(key);
+      if (latest.get(id) === request) latest.delete(id);
+    });
+    if (interactive || !pending.has(JSON.stringify([id, true]))) latest.set(id, request);
     pending.set(key, request);
     return request;
   };

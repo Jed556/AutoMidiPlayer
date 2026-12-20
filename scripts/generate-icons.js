@@ -60,6 +60,7 @@ const FLUENT_ICONS = [
   { symbol: 'Color', base: 'color' },
   { symbol: 'Copy', base: 'copy' },
   { symbol: 'Delete', base: 'delete' },
+  { symbol: 'DesktopSignal20', base: 'desktop_signal', size: 20 },
   { symbol: 'Dismiss', base: 'dismiss' },
   { symbol: 'DismissCircle', base: 'dismiss_circle' },
   { symbol: 'Document', base: 'document' },

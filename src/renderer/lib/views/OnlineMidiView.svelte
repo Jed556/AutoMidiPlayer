@@ -6,6 +6,7 @@
   import { animationStore } from '../state/animationStore.svelte';
   import { libraryStore } from '../state/libraryStore.svelte';
   import { settingsStore } from '../state/settingsStore.svelte';
+  import { pendingVerification, readHealth } from '../state/sourceHealthStore';
   import { playbackStore } from '../state/playbackStore.svelte';
   import { discoveryPreviewStore } from '../state/discoveryPreviewStore.svelte';
   import { notificationCenter } from '../ui/notificationCenter.svelte';
@@ -16,7 +17,8 @@
   } from '../utils/discoveryReflow';
   import { importMidiFilesWithFeedback } from '../utils/playlistActions';
   import {
-    appendDiscoveryPage, createDiscoveryFeeds, discoveryKey, discoverySong, groupDiscoverySongs, interleaveSources,
+    appendDiscoveryPage, countSourcesNeedingAttention, createDiscoveryFeeds, discoveryKey, discoverySong,
+    groupDiscoverySongs, interleaveSources,
     type DiscoveryFeed, type DiscoveryGroup, type DiscoverySong,
   } from '../utils/discoveryPool';
   import {
@@ -50,6 +52,7 @@
   const nextFeeds = $derived(feeds.filter(feed => feed.cursor && !feed.error));
   const failedFeeds = $derived(feeds.filter(feed => feed.error));
   const staleSources = $derived(feeds.filter(feed => feed.stale).map(feed => feed.source.name));
+  const attentionCount = $derived(countSourcesNeedingAttention(settingsStore.settings.midiSources, sources, feeds, pendingVerification));
   const error = $derived(directoryError || failedFeeds.map(feed => `${feed.source.name} · ${feed.error}`).join('\n'));
   let recent = $state(false);
   let history = $state<Record<string, RecentItem[]>>({});
@@ -552,6 +555,10 @@
       } catch (e) {
         if (!disposed && request === revision) feed.error = String(e);
       }
+      if (!disposed && request === revision &&
+          (!checkedVerification.has(feed.source.id) || pendingVerification.has(feed.source.id) || feed.error || feed.stale)) {
+        checkVerification(feed.source);
+      }
     }));
     if (!disposed && request === revision) loading = false;
   }
@@ -568,6 +575,13 @@
       return [];
     }
   }
+  const checkedVerification = new Set<string>();
+  function checkVerification(source: DiscoverySource) {
+    if (!source.cloudflare || !source.endpoints.health) return;
+    checkedVerification.add(source.id);
+    void readHealth(source.id).catch(() => checkedVerification.delete(source.id));
+  }
+
   async function initialize() {
     loading = true;
     directoryError = '';
@@ -576,6 +590,8 @@
       if (disposed) return;
       imported = Object.fromEntries(downloads.map(([source, item, path]) => [discoveryKey(source, item), path]));
       sources = directory;
+      // Browse sources get checked after their first page, even if it came from cache.
+      for (const source of sources) if (!source.endpoints.browse) checkVerification(source);
       history = Object.fromEntries(sources.map(source => [source.id, source.auth ? [] : readRecent(source.id)]));
       if (sources.length) await list();
       else loading = false;
@@ -692,7 +708,17 @@
     <div>
       <h1>{t('nav.discover')}</h1>
       {#if sources.length || (!loading && !directoryError)}
-        <p class="source-count">{t(sources.length === 1 ? 'discover.activeSource' : 'discover.activeSources', { count: sources.length })}</p>
+        <p class="source-count">
+          {t(sources.length === 1 ? 'discover.activeSource' : 'discover.activeSources', { count: sources.length })}
+          {#if attentionCount > 0}
+            <span class="source-attention">
+              <span aria-hidden="true">•</span>
+              <button type="button" title={t('settings.midiSources')} onclick={() => uiStore.openMidiSourceSettings()}>
+                {t(attentionCount === 1 ? 'discover.sourceNeedsAttention' : 'discover.sourcesNeedAttention', { count: attentionCount })}
+              </button>
+            </span>
+          {/if}
+        </p>
       {/if}
     </div>
   </header>
@@ -925,6 +951,22 @@
   button:focus-visible {
     outline: 2px solid var(--accent-color);
     outline-offset: 2px;
+  }
+  .source-attention {
+    white-space: nowrap;
+  }
+  .source-attention button {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .source-attention button:hover, .source-attention button:focus-visible {
+    color: var(--accent-color);
   }
   .tabs button {
     border-radius: 99px;

@@ -1,5 +1,5 @@
 import * as discovery from '../src/shared/types/onlineMidi.ts';
-import { appendDiscoveryPage, createDiscoveryFeeds, groupDiscoverySongs, interleaveSources } from '../src/renderer/lib/utils/discoveryPool.ts';
+import { appendDiscoveryPage, countSourcesNeedingAttention, createDiscoveryFeeds, groupDiscoverySongs, interleaveSources } from '../src/renderer/lib/utils/discoveryPool.ts';
 import * as sharedDefaults from '../src/shared/defaults/settings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -114,6 +114,33 @@ test('Discovery sorts loaded pages together and keeps missing metadata last', ()
   assert.deepEqual(ids('likes'), ['2', '10', '3']);
   assert.deepEqual(ids('title'), ['2', '3', '10']);
   assert.deepEqual(ids('default'), ['3', '10', '2']);
+});
+
+test('Discover counts enabled sources with failed, stale or unavailable catalogs once each', () => {
+  const sources = [
+    { id: 'a', endpoints: { search: '/search' } },
+    { id: 'b', endpoints: { search: '/search' } },
+    { id: 'browse-only', endpoints: { browse: '/browse' } },
+  ];
+  const installed = sources.map(({ id }) => ({ id, enabled: true }));
+  installed.push({ id: 'disabled', enabled: false });
+  const feeds = createDiscoveryFeeds(sources, 'query');
+  const pending = new Set(['disabled']);
+  const count = () => countSourcesNeedingAttention(installed, sources, feeds, pending);
+  assert.equal(count(), 0);
+  pending.add('a');
+  assert.equal(count(), 1);
+  pending.delete('a');
+  assert.equal(count(), 0);
+  feeds[0].error = 'Offline';
+  pending.add('a');
+  assert.equal(count(), 1);
+  feeds[0].stale = feeds[1].stale = true;
+  assert.equal(count(), 2);
+  installed.push({ id: 'missing', enabled: true });
+  assert.equal(count(), 3);
+  pending.delete('a');
+  assert.equal(countSourcesNeedingAttention(installed, sources, createDiscoveryFeeds(sources, 'query'), pending), 1);
 });
 
 test('Discover interleaves sources with colliding song IDs and independent cursors', () => {

@@ -2,7 +2,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import type { TransitionConfig } from 'svelte/transition';
-  import type { DiscoverySource, SourceConnectionCheck } from '$shared/types/onlineMidi';
+  import type { DiscoverySource, MidiSourceInstallation, SourceConnectionCheck } from '$shared/types/onlineMidi';
   import { api } from '../../backend';
   import { t } from '../../i18n';
   import { animationStore } from '../../state/animationStore.svelte';
@@ -16,15 +16,15 @@
   import DiscoverySourceIcon from '../Common/DiscoverySourceIcon.svelte';
   import SourceConnection from './SourceConnection.svelte';
   import { tooltip } from '../../actions/tooltip';
+  import { portal } from '../../actions/portal';
+  import { sourceDisplayIndex, sourceDropIndex, sourceDropSlots } from '../../utils/midiSourceReorder';
   import { notificationCenter } from '../../ui/notificationCenter.svelte';
-  import { createHealthReader } from '../../utils/sourceHealth';
+  import { healthErrors, localFallbacks, readHealth } from '../../state/sourceHealthStore';
 
   let directory = $state<DiscoverySource[]>([]);
   let connections = $state<Record<string, SourceConnectionCheck>>({});
-  let healthErrors = $state<Record<string, number | null>>({});
-  const readHealth = createHealthReader((id, interactive) => api.onlineMidi.health(id, interactive), (id, code) => {
-    healthErrors[id] = code;
-  });
+  const nameWidths = $state<Record<string, number>>({});
+  const tagWidths = $state<Record<string, number>>({});
 
   function checked(id: string, result: SourceConnectionCheck, online: boolean) {
     connections[id] = result;
@@ -41,54 +41,116 @@
   let highlightedSourceId = $state<string | null>(null);
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
   let highlightResetTimer: ReturnType<typeof setTimeout> | null = null;
-  const installed = $derived(settingsStore.settings.midiSources);
+  let pending: { pointer: number; from: number; x: number; y: number } | null = null;
+  let drag = $state<{
+    order: MidiSourceInstallation[]; from: number; to: number; slots: number[]; height: number;
+    row: HTMLElement; width: number; compactWidth?: number; x: number; y: number; grabX: number; grabY: number;
+    scroller: HTMLElement | null; dropping: boolean; motion: number;
+  } | null>(null);
+  let list: HTMLUListElement;
+  let scrollFrame = 0;
+  // Keep the layout used to calculate the gap until both the drop and save finish.
+  const installed = $derived(drag?.order ?? settingsStore.settings.midiSources);
   const canReorder = $derived(installed.length >= 2);
-  let drag = $state<{ from: number; to: number; start: number; offset: number; heights: number[]; pointer: number } | null>(null);
 
   function reorder(from: number, to: number) {
-    if (to < 0 || to >= installed.length || from === to || busy) return;
+    if (to < 0 || to >= installed.length || from === to) return;
     const next = [...installed];
     next.splice(to, 0, ...next.splice(from, 1));
-    void change(() => settingsStore.saveMidiSources(next));
+    return change(() => settingsStore.saveMidiSources(next));
   }
 
   function startDrag(event: PointerEvent & { currentTarget: HTMLButtonElement }, index: number) {
-    if (event.button !== 0 || !canReorder || busy || drag) return;
-    const list = event.currentTarget.closest('ul')!;
+    if (event.button !== 0 || !canReorder || busy || pending || drag) return;
+    event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag = { from: index, to: index, start: event.clientY, offset: 0, pointer: event.pointerId,
-      heights: Array.from(list.children, row => row.getBoundingClientRect().height) };
+    pending = { pointer: event.pointerId, from: index, x: event.clientX, y: event.clientY };
   }
 
   function moveDrag(event: PointerEvent) {
-    if (!drag || drag.pointer !== event.pointerId) return;
-    const { heights, from, start } = drag;
-    const top = heights.slice(0, from).reduce((sum, height) => sum + height, 0);
-    const bottom = heights.slice(from + 1).reduce((sum, height) => sum + height, 0);
-    drag.offset = Math.min(bottom, Math.max(-top, event.clientY - start));
-    const direction = Math.sign(drag.offset);
-    let remaining = Math.abs(drag.offset), to = from;
-    while (direction && remaining > heights[to + direction] / 2) {
-      to += direction;
-      remaining -= heights[to];
+    if (!pending || pending.pointer !== event.pointerId) return;
+    if (!drag) {
+      const { from, x, y } = pending;
+      if (Math.hypot(event.clientX - x, event.clientY - y) < 5) return;
+      if (busy || list.children.length !== installed.length) return;
+      const row = list.children[from].querySelector<HTMLElement>('.source-row')!;
+      const rect = row.getBoundingClientRect();
+      const heights = Array.from(list.children, item => item.getBoundingClientRect().height);
+      drag = {
+        order: installed, from, to: from, slots: sourceDropSlots(heights, from), height: heights[from],
+        row, width: rect.width, x: rect.left, y: rect.top, grabX: x - rect.left, grabY: y - rect.top,
+        scroller: list.closest<HTMLElement>('.scroll-content'), dropping: false,
+        motion: isMotionReduced() ? 0 : animationStore.durationMs,
+      };
     }
-    drag.to = to;
+    drag.x = event.clientX - drag.grabX;
+    drag.y = event.clientY - drag.grabY;
+    updateGap();
   }
 
-  function rank(index: number) {
-    if (!drag) return index;
-    const { from, to } = drag;
-    if (index === from) return to;
-    if (index > from && index <= to) return index - 1;
-    if (index < from && index >= to) return index + 1;
-    return index;
+  function updateGap() {
+    cancelAnimationFrame(scrollFrame);
+    if (!drag || drag.dropping) return;
+    const bounds = list.getBoundingClientRect();
+    drag.to = sourceDropIndex(drag.slots, drag.to, drag.y - bounds.top - drag.row.offsetTop);
+    const { scroller } = drag;
+    if (!scroller) return;
+    const view = scroller.getBoundingClientRect();
+    const y = drag.y + drag.grabY;
+    const speed = y < view.top + 40 && bounds.top < view.top ? -Math.min(16, view.top + 40 - y)
+      : y > view.bottom - 40 && bounds.bottom > view.bottom ? Math.min(16, y - view.bottom + 40) : 0;
+    if (speed) {
+      const before = scroller.scrollTop;
+      scroller.scrollTop += speed;
+      if (scroller.scrollTop !== before) scrollFrame = requestAnimationFrame(updateGap);
+    }
   }
 
-  function endDrag(event: PointerEvent) {
-    if (!drag || event.pointerId !== drag.pointer) return;
-    const { from, to } = drag;
+  async function finishDrag(cancel = false, event?: PointerEvent) {
+    if (event && pending?.pointer !== event.pointerId) return;
+    pending = null;
+    cancelAnimationFrame(scrollFrame);
+    if (!drag || drag.dropping) return;
+    const current = drag;
+    if (cancel) current.to = current.from;
+    current.dropping = true;
+    const bounds = list.getBoundingClientRect();
+    current.x = bounds.left;
+    current.y = bounds.top + current.slots[current.to] + current.row.offsetTop;
+    await Promise.all([
+      reorder(current.from, current.to),
+      new Promise<void>(resolve => setTimeout(resolve, current.motion)),
+    ]);
     drag = null;
-    reorder(from, to);
+  }
+
+  // Measure the visible content, including the longest line of wrapped badges.
+  // The name and unavailable message stretch across the grid, so measure their text.
+  function previewWidth(row: HTMLElement) {
+    const rect = row.getBoundingClientRect();
+    const range = document.createRange();
+    let right = rect.left;
+    for (const label of row.querySelectorAll('.identity > strong, .identity > small')) {
+      range.selectNodeContents(label);
+      right = Math.max(right, range.getBoundingClientRect().right);
+    }
+    for (const item of row.querySelectorAll('.source-link, .source-tags > small')) {
+      right = Math.max(right, item.getBoundingClientRect().right);
+    }
+    return Math.min(rect.width, Math.ceil(right - rect.left + parseFloat(getComputedStyle(row).paddingRight)));
+  }
+
+  // Keep the snapshot at its original width so shrinking the frame never reflows the content.
+  function sourcePreview(node: HTMLElement, index: number) {
+    const current = drag!;
+    const copy = current.row.cloneNode(true) as HTMLElement;
+    const rank = copy.querySelector<HTMLElement>('.rank')!;
+    const update = (position: number) => { rank.textContent = String(position + 1).padStart(2, '0'); };
+    update(index);
+    node.appendChild(copy);
+    current.compactWidth = previewWidth(copy);
+    document.body.classList.add('source-dragging');
+    return { update, destroy() { document.body.classList.remove('source-dragging'); } };
   }
   const availablePresets = $derived(
     directory.filter((s) => !installed.some((entry) => entry.id === s.id))
@@ -129,6 +191,7 @@
   }
   onMount(() => { void loadDirectory(); });
   onDestroy(() => {
+    cancelAnimationFrame(scrollFrame);
     if (copyResetTimer) {
       clearTimeout(copyResetTimer);
       copyResetTimer = null;
@@ -162,7 +225,7 @@
   }
 
   async function change(action: () => Promise<void>) {
-    if (busy) return;
+    if (busy || (drag && !drag.dropping)) return;
     busy = true;
     try {
       await action();
@@ -253,7 +316,7 @@
   }
 
   $effect(() => {
-    if (!directoryLoaded || busy || uiStore.pendingMidiSourceUrls.length === 0) return;
+    if (!directoryLoaded || busy || drag || uiStore.pendingMidiSourceUrls.length === 0) return;
     const nextUrl = uiStore.shiftPendingMidiSource();
     if (!nextUrl) return;
     void change(() => installFromDeepLink(nextUrl));
@@ -309,7 +372,7 @@
   }
 </script>
 
-<svelte:window onblur={() => drag = null} onkeydown={e => { if (e.key === 'Escape') drag = null; }} />
+<svelte:window onblur={() => finishDrag(true)} onkeydown={e => { if (e.key === 'Escape') void finishDrag(true); }} />
 
 <form novalidate onsubmit={event => { event.preventDefault(); if (manifest.trim()) void change(install); }}>
   <input type="url" bind:value={manifest} aria-label={t('settings.sourceManifest')}
@@ -376,21 +439,22 @@
   {#if !installed.length && !directoryFailed}
     <p transition:sourceRowReveal>{t('settings.noInstalledMidiSources')}</p>
   {/if}
-  <ul aria-label={t('settings.midiSources')}>
+  <ul bind:this={list} aria-label={t('settings.midiSources')} class:is-dragging={!!drag}
+    style:--source-motion={drag ? `${drag.motion}ms` : undefined}>
   {#each installed as entry, index (entry.id)}
-    {@const position = rank(index)}
+    {@const position = drag ? sourceDisplayIndex(index, drag.from, drag.to) : index}
     {@const preset = entry.custom ? undefined : directory.find(s => s.id === entry.id)}
     {@const name = entry.custom?.manifest.name ?? preset?.name ?? entry.id}
     {@const auth = entry.custom?.manifest.auth ?? preset?.auth}
     {@const available = !!(entry.custom || preset)}
     {@const warning = connections[entry.id]?.warning}
-    {@const serverError = healthErrors[entry.id] ?? connections[entry.id]?.serverError}
+    {@const serverError = healthErrors.get(entry.id) ?? connections[entry.id]?.serverError}
     {@const sourceUrl = displayUrl(entry.custom?.manifestUrl ?? preset?.origin)}
     {@const isCopied = copiedSourceId === entry.id}
     <li
       class="source-item"
       class:dragging={drag?.from === index}
-      style:transform={drag ? `translateY(${drag.from === index ? drag.offset : (position - index) * drag.heights[drag.from]}px)` : undefined}
+      style:transform={drag && drag.from !== index ? `translateY(${(position - index) * drag.height}px)` : undefined}
       class:highlighted={highlightedSourceId === entry.id}
       data-source-id={entry.id}
       transition:sourceRowReveal
@@ -400,20 +464,22 @@
           <div class="handle-slot" transition:revealFromLeft>
             <button type="button" class="drag-handle" disabled={busy}
               aria-label={t('settings.reorderMidiSource', { name })}
-              onpointerdown={e => startDrag(e, index)} onpointermove={moveDrag} onpointerup={endDrag}
-              onlostpointercapture={() => drag = null}
+              onpointerdown={e => startDrag(e, index)} onpointermove={moveDrag}
+              onpointerup={e => finishDrag(false, e)}
+              onpointercancel={e => finishDrag(true, e)}
+              onlostpointercapture={e => finishDrag(true, e)}
               onkeydown={e => {
-                if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                if (!pending && !drag && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
                   e.preventDefault();
-                  reorder(index, index + (e.key === 'ArrowUp' ? -1 : 1));
+                  void reorder(index, index + (e.key === 'ArrowUp' ? -1 : 1));
                 }
               }}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <circle cx="5" cy="9" r="1.4" /><circle cx="12" cy="9" r="1.4" /><circle cx="19" cy="9" r="1.4" />
                 <circle cx="5" cy="15" r="1.4" /><circle cx="12" cy="15" r="1.4" /><circle cx="19" cy="15" r="1.4" />
               </svg>
-              <span>{String(position + 1).padStart(2, '0')}</span>
             </button>
+            <span class="rank">{String(position + 1).padStart(2, '0')}</span>
           </div>
         {/if}
         <DiscoverySourceIcon
@@ -425,7 +491,7 @@
           framed
         />
         <div class="identity">
-          <strong>{name}</strong>
+          <strong bind:clientWidth={nameWidths[entry.id]}>{name}</strong>
           {#if sourceUrl}
             <div class="source-link-row">
               <button
@@ -445,11 +511,17 @@
             <small>{t('settings.unavailableMidiSource')}</small>
           {/if}
           {#if preset || entry.custom}
-            <div class="source-tags">
+            <div class="source-tags" bind:clientWidth={tagWidths[entry.id]}>
               <small class="trust" use:tooltip={t(preset ? 'settings.officialSource' : 'discover.customSource')}>
                 <FluentIcon name={preset ? 'ShieldTask16' : 'AddSquare24'} size={13} />
                 <span class="tag-label">{t(preset ? 'settings.sourceOfficial' : 'settings.sourceCustom')}</span>
               </small>
+              {#if preset && entry.enabled && localFallbacks.has(entry.id)}
+                <small class="trust local" transition:revealFromLeft use:tooltip={t('sourceHealth.localFallback')}>
+                  <FluentIcon name="DesktopSignal20" size={13} />
+                  <span class="tag-label">{t('settings.sourceLocal')}</span>
+                </small>
+              {/if}
               {#if warning}
                 <small class="trust compatibility" use:tooltip={t('settings.' + warning + 'Hint')}>
                   <FluentIcon name="Warning" size={13} />
@@ -465,31 +537,38 @@
               {/if}
             </div>
           {/if}
-        </div>
-        <div class="source-actions">
-          <Button variant="ghost" size="icon" icon="HeartPulse" iconSize={16} disabled={!available}
-            title={t('sourceHealth.check', { name })}
-            onclick={() => uiStore.openDialog('sourceHealth', {
-              id: entry.id, name, origin: sourceUrl && new URL(sourceUrl).origin,
-              load: (interactive = false) => readHealth(entry.id, interactive)
-            })} />
-          <SourceConnection {name} sourceId={entry.id} url={entry.custom?.manifestUrl ?? (preset ? manifestUrl(preset) : '')}
-            enabled={entry.enabled && available} disabled={busy || !available}
-            oncheck={(result, online) => checked(entry.id, result, online)}
-            ontoggle={() => change(() => settingsStore.saveMidiSources(installed.map(s =>
-              s.id === entry.id ? { ...s, enabled: !entry.enabled } : s)))} />
-          {#if auth && sourceUrl}
-            <Button variant="ghost" size="icon" icon="PersonCircle12" disabled={busy || !entry.enabled}
-              title={t('sourceAccount.manage', { name })}
-              onclick={() => uiStore.openDialog('sourceAccount', { id: entry.id, name, origin: new URL(sourceUrl).origin, auth, needsUpdate: warning === 'outdatedApp' })} />
-          {/if}
-          <Button variant="ghost" size="icon" colorMode="danger" icon="Delete" disabled={busy} title={t('settings.removeMidiSource', { name })}
-            onclick={() => change(() => settingsStore.saveMidiSources(installed.filter(s => s.id !== entry.id)))} />
+          <div class="source-actions" class:raised={available && tagWidths[entry.id] >= nameWidths[entry.id]}>
+            <Button variant="ghost" size="icon" icon="HeartPulse" iconSize={16} disabled={!available}
+              title={t('sourceHealth.check', { name })}
+              onclick={() => uiStore.openDialog('sourceHealth', {
+                id: entry.id, name, origin: sourceUrl && new URL(sourceUrl).origin,
+                load: (interactive = false) => readHealth(entry.id, interactive)
+              })} />
+            <SourceConnection {name} sourceId={entry.id} url={entry.custom?.manifestUrl ?? (preset ? manifestUrl(preset) : '')}
+              enabled={entry.enabled && available} disabled={busy || !available}
+              oncheck={(result, online) => checked(entry.id, result, online)}
+              ontoggle={() => change(() => settingsStore.saveMidiSources(installed.map(s =>
+                s.id === entry.id ? { ...s, enabled: !entry.enabled } : s)))} />
+            {#if auth && sourceUrl}
+              <Button variant="ghost" size="icon" icon="PersonCircle12" disabled={busy || !entry.enabled}
+                title={t('sourceAccount.manage', { name })}
+                onclick={() => uiStore.openDialog('sourceAccount', { id: entry.id, name, origin: new URL(sourceUrl).origin, auth, needsUpdate: warning === 'outdatedApp' })} />
+            {/if}
+            <Button variant="ghost" size="icon" colorMode="danger" icon="Delete" disabled={busy} title={t('settings.removeMidiSource', { name })}
+              onclick={() => change(() => settingsStore.saveMidiSources(installed.filter(s => s.id !== entry.id)))} />
+          </div>
         </div>
       </div>
     </li>
   {/each}
   </ul>
+  {#if drag}
+    <div use:portal use:sourcePreview={drag.to} class="source-preview" class:dropping={drag.dropping}
+      class:compact={drag.compactWidth !== undefined && !drag.dropping}
+      inert aria-hidden="true" style:--source-motion={`${drag.motion}ms`}
+      style:--row-width={`${drag.width}px`} style:--compact-width={`${drag.compactWidth ?? drag.width}px`}
+      style:transform={`translate3d(${drag.x}px, ${drag.y}px, 0)`}></div>
+  {/if}
 </div>
 
 <style>
@@ -497,22 +576,74 @@
   .add-source-slot { display: inline-flex; flex-shrink: 0; margin-left: 8px; }
   .sources-body { display: flex; flex-direction: column; }
   ul { display: flex; flex-direction: column; gap: 0; padding: 0; margin: 0 -10px; list-style: none; }
-  .source-item { list-style: none; position: relative; transition: transform var(--transition-normal); }
-  .source-item.dragging { z-index: 3; transition: none; }
-  .dragging .source-row { background: var(--bg-tertiary); box-shadow: inset 0 0 0 1px var(--accent-color), var(--card-shadow); }
-  .handle-slot { flex: none; }
+  .source-item { list-style: none; position: relative; }
+  .is-dragging .source-item {
+    pointer-events: none;
+    transition: transform var(--source-motion) cubic-bezier(.16, 1, .3, 1);
+  }
+  .source-item.dragging { visibility: hidden; }
+  :global(body.source-dragging), :global(body.source-dragging *) {
+    cursor: grabbing !important;
+    user-select: none !important;
+  }
+  .source-preview {
+    --preview-motion: var(--source-motion) cubic-bezier(.22, 1, .36, 1);
+    position: fixed;
+    inset: 0 auto auto 0;
+    width: var(--row-width);
+    overflow: hidden;
+    z-index: 9999;
+    pointer-events: none;
+    border-radius: var(--radius-md);
+    background: var(--surface-color);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .6);
+    transition: width var(--preview-motion);
+  }
+  .source-preview::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--accent-color);
+  }
+  .source-preview.compact { width: var(--compact-width); }
+  .source-preview.dropping { transition-property: width, transform; }
+  .source-preview :global(.source-row) { width: var(--row-width); }
+  .source-preview :global(strong) { color: var(--accent-color); }
+  .source-preview :global(.source-actions),
+  .source-preview :global(.copy-link-btn > svg) {
+    /* Keep the fade inside the moving edge of the card, including on wide action groups. */
+    mask-image: linear-gradient(90deg, #000 calc(50% - 10px), transparent 50%);
+    mask-size: calc(200% + 20px) 100%;
+    mask-position: 0 0;
+    transition: mask-position var(--preview-motion), transform var(--preview-motion), opacity var(--preview-motion);
+  }
+  .source-preview.compact :global(.source-actions),
+  .source-preview.compact :global(.copy-link-btn > svg) {
+    mask-position: 100% 0;
+    transform: translateX(-6px);
+    opacity: 0;
+  }
+  .source-preview.compact :global(.source-actions) {
+    /* Slide through the empty space without crossing the source text. */
+    transform: translateX(min(-6px, calc(var(--compact-width) - var(--row-width) + 100%)));
+  }
+  .handle-slot { flex: none; display: flex; align-items: center; gap: 8px; margin-inline-end: 12px; }
   .drag-handle {
-    width: max-content; margin-inline-end: 12px;
-    display: flex; align-items: center; gap: 8px; color: var(--text-secondary); background: transparent;
-    border: 0; padding: 8px 0; touch-action: none; font: inherit; border-radius: 4px;
+    flex: none; display: grid; place-items: center; color: var(--text-secondary); background: transparent;
+    border: 0; padding: 6px 0; touch-action: none; border-radius: 4px;
+    transition: color var(--anim-duration) cubic-bezier(.22, 1, .36, 1);
   }
   .drag-handle:enabled { cursor: grab; }
-  .drag-handle > * { pointer-events: none; }
-  .drag-handle span { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; opacity: .55; }
-  .drag-handle:disabled { cursor: default; }
+  .drag-handle svg { display: block; pointer-events: none; }
+  .rank {
+    flex: none; min-width: 24px; line-height: 20px; font-size: 16px; font-weight: 700;
+    font-variant-numeric: tabular-nums; color: var(--text-primary); opacity: .3;
+  }
+  .drag-handle:disabled { cursor: default; opacity: 1; }
   .drag-handle:enabled:hover { color: var(--text-primary); }
-  .drag-handle:focus-visible { outline: 2px solid var(--accent-color); }
-  .dragging .drag-handle:enabled { cursor: grabbing; }
+  .drag-handle:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+  .drag-handle:active { cursor: grabbing; }
   .source-item::before {
     content: '';
     display: block;
@@ -525,14 +656,28 @@
   .source-item.highlighted + .source-item::before {
     opacity: 0;
   }
-  .source-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; color: var(--text-secondary); }
+  .source-tags {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    width: fit-content;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin-top: 4px;
+    color: var(--text-secondary);
+  }
   small.compatibility { color: var(--warning-color, #e6a23b); }
   small.server-error {
     color: color-mix(in srgb, var(--danger-color) 78%, var(--text-primary));
+  }
+  /* The width reveal should clip the badge without reflowing its label. */
+  small.local, small.server-error {
     white-space: nowrap;
     flex: none;
   }
-  .server-error > * { flex-shrink: 0; }
+  .local > *, .server-error > * { flex-shrink: 0; }
   .trust { display: inline-flex; width: fit-content; align-items: center; gap: 4px; line-height: 1; }
   .tag-label { line-height: 1; }
   input {
@@ -599,13 +744,25 @@
   .source-item.highlighted .source-row {
     background: color-mix(in srgb, var(--accent, var(--accent-color)) 14%, transparent);
   }
+  .identity {
+    flex: 1;
+    min-width: 0;
+    margin-inline-start: 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    overflow-wrap: anywhere;
+  }
   .source-actions {
+    grid-column: 2;
+    grid-row: 1 / 4;
+    align-self: center;
     display: flex;
     align-items: center;
     gap: 8px;
-    flex-shrink: 0;
   }
-  .identity { flex: 1; min-width: 0; margin-inline: 12px; overflow-wrap: anywhere; }
+  /* When tags extend under the buttons, center the actions on just the name and URL. */
+  .source-actions.raised { grid-row: 1 / 3; }
   .source-link-row {
     display: flex;
     align-items: center;
@@ -648,12 +805,14 @@
   strong { font-size: 13px; font-weight: 600; line-height: 20px; }
   small, p { font-size: 12px; color: var(--text-secondary); margin: 0; overflow-wrap: anywhere; }
   @media (prefers-reduced-motion: reduce) {
+    .drag-handle,
     .source-item,
     input,
     .source-item::before,
     .source-row,
     .source-link { transition: none; }
   }
+  :global(.no-animations) .drag-handle,
   :global(.no-animations) input,
   :global(.no-animations) .source-item,
   :global(.no-animations) .source-item::before,
