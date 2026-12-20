@@ -19,29 +19,35 @@ body:
     id: os
     attributes:
       label: "Operating System"
-      description: "Select all operating systems where you observed the bug (you may choose multiple)."
+      description: "Select all that apply. In AMP Settings, check System architecture on macOS or Desktop session on Linux."
       multiple: true
       options:
         - Windows 10
         - Windows 11
+        - macOS (Apple silicon, ARM64)
+        - macOS (Intel, x64)
+        - Linux (X11)
+        - Linux (Wayland)
     validations:
       required: true
   - type: dropdown
     id: game
     attributes:
       label: "Game"
-      description: "Select the game/s in which you're seeing this issue."
+      description: "Select all affected games. Leave blank if the bug is unrelated to a game."
       multiple: true
       options:
-        - Genshin Impact
-        - Wuthering Waves
-        - Heartopia
-        - Roblox
-        - Sky
-        - Neverness to Everness
         - "Blue Protocol: Star Resonance"
-        - "Harry Potter: Magic Awakened"
         - Core Keeper
+        - Genshin Impact
+        - "Harry Potter: Magic Awakened"
+        - Heartopia
+        - Neverness to Everness
+        - Petit Planet
+        - Roblox
+        - "Sky: Children of the Light"
+        - Where Winds Meet
+        - Wuthering Waves
     validations:
       required: false
   - type: input
