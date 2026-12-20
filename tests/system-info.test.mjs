@@ -90,7 +90,7 @@ test('both languages localize every displayed label and state', () => {
 });
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function pollingHarness(hidden = false) {
+function pollingHarness(hidden = false, inView = true) {
   const document = new EventTarget(); document.hidden = hidden;
   const window = new EventTarget();
   const timers = new Map(); let id = 0, reads = 0;
@@ -104,6 +104,7 @@ function pollingHarness(hidden = false) {
     setInterval(callback, ms) { assert.equal(ms, 1000); timers.set(++id, callback); return id; },
     clearInterval(timer) { timers.delete(timer); },
   });
+  poller.setInView(inView);
   return { document, window, timers, received, errors, poller, get reads() { return reads; },
     resolve: value => resolve(value), reject: () => reject(new Error('offline')),
     visibility(hidden) { document.hidden = hidden; document.dispatchEvent(new Event('visibilitychange')); },
@@ -111,6 +112,23 @@ function pollingHarness(hidden = false) {
     interval() { for (const callback of timers.values()) callback(); },
   };
 }
+
+test('offscreen system information stops polling and discards in-flight snapshots until it returns', async () => {
+  const h = pollingHarness(false, false);
+  h.focus(); h.interval(); await tick();
+  assert.equal(h.reads, 0); assert.equal(h.timers.size, 0);
+  h.poller.setInView(true); h.poller.setInView(true); await tick();
+  assert.equal(h.reads, 1); assert.equal(h.timers.size, 1);
+  h.poller.setInView(false); h.focus(); h.interval(); await tick();
+  assert.equal(h.reads, 1); assert.equal(h.timers.size, 0);
+  h.poller.setInView(true); await tick();
+  assert.equal(h.reads, 1, 'the previous request is still running');
+  h.resolve(snapshot()); await tick();
+  assert.equal(h.received.length, 0); assert.equal(h.reads, 2);
+  h.resolve(snapshot('wayland')); await tick();
+  assert.equal(h.received.length, 1);
+  h.poller.stop();
+});
 
 test('only reads snapshots, polls once per second and refreshes immediately on return', async () => {
   const h = pollingHarness(); await tick();

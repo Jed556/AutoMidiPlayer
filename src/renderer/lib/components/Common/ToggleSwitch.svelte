@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WrappingText from './WrappingText.svelte';
   import { tooltip } from '../../actions/tooltip';
 
   interface Props {
@@ -48,10 +49,10 @@
   {#if label || description}
     <div class="toggle-text" onclick={toggle} role="presentation">
       {#if label}
-        <span class="toggle-label">{label}</span>
+        <span class="toggle-label"><WrappingText text={label} /></span>
       {/if}
       {#if description}
-        <span class="toggle-desc">{description}</span>
+        <span class="toggle-desc"><WrappingText text={description} /></span>
       {/if}
     </div>
   {/if}

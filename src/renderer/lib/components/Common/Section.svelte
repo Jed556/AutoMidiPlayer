@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WrappingText from './WrappingText.svelte';
   import type { Snippet } from 'svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
 
@@ -37,10 +38,10 @@
         {/if}
         <div class="header-text">
           {#if title}
-            <h3 class="section-title">{title}</h3>
+            <h3 class="section-title"><WrappingText text={title} /></h3>
           {/if}
           {#if description}
-            <p class="section-desc">{description}</p>
+            <p class="section-desc"><WrappingText text={description} /></p>
           {/if}
         </div>
       </div>

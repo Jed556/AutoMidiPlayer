@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WrappingText from '../Common/WrappingText.svelte';
   import { onMount, onDestroy, tick } from 'svelte';
   import { portal } from '../../actions/portal';
   import { animationStore } from '../../state/animationStore.svelte';
@@ -148,7 +149,9 @@
 <div class="font-section" style:--font-motion={`${motionMs}ms`}>
   <div class="setting-header">
     <span class="setting-label">{t('settings.soundFont')}</span>
-    <p class="setting-description">{t(playbackStore.soundFontGapFilling ? 'settings.soundFontStackDesc' : 'settings.soundFontSingleDesc')}</p>
+    <p class="setting-description">
+      <WrappingText text={t(playbackStore.soundFontGapFilling ? 'settings.soundFontStackDesc' : 'settings.soundFontSingleDesc')} />
+    </p>
   </div>
   <ToggleSwitch label={t('settings.soundFontGapFilling')} bind:checked={gapFilling}
     disabled={busy || playbackStore.soundFontBusy || !!dragging || dropping}

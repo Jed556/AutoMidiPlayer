@@ -6,8 +6,10 @@
   import { midiInputStore } from '../../state/midiInputStore.svelte';
   import { t } from '../../i18n';
   import Button from '../Common/Button.svelte';
+  import WrappingText from '../Common/WrappingText.svelte';
   import { pollSystemSnapshot, systemInfoRows } from './systemInfo';
 
+  let panel: HTMLDivElement;
   let snapshot = $state<SystemSnapshot | null>(null);
   let failed = $state(false);
   let retry: (() => void) | undefined;
@@ -23,16 +25,18 @@
       clearInterval: timer => window.clearInterval(timer as number),
     });
     retry = () => poller.refresh();
-    return () => { retry = undefined; poller.stop(); };
+    const observer = new IntersectionObserver(entries => poller.setInView(entries.at(-1)!.isIntersecting));
+    observer.observe(panel);
+    return () => { observer.disconnect(); retry = undefined; poller.stop(); };
   });
 </script>
 
-<div class="system-info" role="group" aria-label={t('systemInfo.title')}>
+<div bind:this={panel} class="system-info" role="group" aria-label={t('systemInfo.title')}>
   <dl class="info-grid environment">
     {#each rows.environment as row (row.id)}
       <div class="info-row" data-system-row={row.id}>
         <dt>{row.label}</dt>
-        <dd>{row.value}</dd>
+        <dd><WrappingText text={row.value} /></dd>
       </div>
     {/each}
   </dl>
@@ -42,9 +46,10 @@
         <dt>{row.label}</dt>
         <dd>
           <span class="indicator {row.tone}" aria-hidden="true"></span>
-          <span class="value">{row.value}
-            {#if row.status}<span class="status">{row.status}</span>{/if}
-            {#if row.detail}<span class="error-detail">{row.detail}</span>{/if}
+          <span class="value">
+            <WrappingText text={row.value} />
+            {#if row.status}<span class="status"><WrappingText text={row.status} /></span>{/if}
+            {#if row.detail}<span class="error-detail"><WrappingText text={row.detail} /></span>{/if}
           </span>
         </dd>
       </div>
@@ -52,7 +57,7 @@
   </dl>
   {#if failed}
     <div class="refresh-error" role="status">
-      <span>{t('systemInfo.refreshFailed')}</span>
+      <WrappingText text={t('systemInfo.refreshFailed')} />
       <Button variant="ghost" size="sm" onclick={() => retry?.()}>{t('systemInfo.retry')}</Button>
     </div>
   {/if}

@@ -1,5 +1,8 @@
 <script lang="ts">
+  import WrappingText from '../components/Common/WrappingText.svelte';
   import { onMount, tick } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
+  import { devicePixelRatio } from 'svelte/reactivity/window';
   import { themeStore } from '../state/themeStore.svelte';
   import AccentPalette from '../components/Settings/AccentPalette.svelte';
   import { animationStore, ANIMATION_PRESETS } from '../state/animationStore.svelte';
@@ -227,19 +230,21 @@
   let programmaticTargetSectionId: string | null = null;
   let scrollReleaseTimer: ReturnType<typeof setTimeout> | null = null;
 
+  let resizeAnchor: { card: HTMLElement; offset: number } | 'end' | undefined;
+  let resizing = false;
+
   // Smooth scroll click handler respecting animation setting and locking scroll tracking to prevent flicker
   function scrollToSection(id: string) {
     activeSectionId = id;
     const el = document.getElementById(id);
     if (!el || !rightContainerRef) return;
 
+    resizeAnchor = undefined;
     isProgrammaticScroll = true;
     programmaticTargetSectionId = id;
     if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
 
-    const containerRect = rightContainerRef.getBoundingClientRect();
-    const elRect = el.getBoundingClientRect();
-    const targetTop = Math.max(0, rightContainerRef.scrollTop + (elRect.top - containerRect.top) - 16);
+    const targetTop = Math.max(0, el.offsetTop - 16);
 
     const behavior = animationStore.isOff ? 'auto' : 'smooth';
     rightContainerRef.scrollTo({ top: targetTop, behavior });
@@ -266,7 +271,23 @@
     return () => cancelAnimationFrame(frame);
   });
 
-  // Scroll listener to update active section in TOC only during manual user scrolling
+  // Section tops are relative to the scroll viewport. Only a layout change
+  // invalidates them, so scrolling doesn't have to measure the whole page.
+  const sectionTops: number[] = [];
+
+  function rememberPosition(container: HTMLElement, scrollTop = container.scrollTop, maxScroll = container.scrollHeight - container.clientHeight) {
+    if (resizing) return;
+    if (maxScroll > 0 && maxScroll - scrollTop <= 1) {
+      resizeAnchor = 'end';
+      return;
+    }
+    const index = TOC_ITEMS.findIndex(item => item.id === activeSectionId);
+    const card = document.getElementById(activeSectionId);
+    if (!card) return;
+    const top = sectionTops[index] ??= card.offsetTop;
+    resizeAnchor = { card, offset: top - scrollTop };
+  }
+
   function handleContainerScroll() {
     if (isProgrammaticScroll || !rightContainerRef) return;
 
@@ -278,35 +299,73 @@
     // If at or very close to the bottom of the container, the last item is active
     if (maxScroll > 0 && maxScroll - scrollTop < 24) {
       activeSectionId = TOC_ITEMS[TOC_ITEMS.length - 1].id;
+      rememberPosition(rightContainerRef, scrollTop, maxScroll);
       return;
     }
 
-    const containerRect = rightContainerRef.getBoundingClientRect();
     const scrollRatio = maxScroll > 0 ? Math.min(1, Math.max(0, scrollTop / maxScroll)) : 0;
     // Dynamic threshold: starts at 90px near the top, smoothly transitions up to 260px near the bottom
     // so small cards at the bottom properly register as active without needing an excessive empty spacer
-    const threshold = containerRect.top + 90 + scrollRatio * Math.min(170, clientHeight * 0.35);
+    const threshold = scrollTop + 90 + scrollRatio * Math.min(170, clientHeight * 0.35);
 
     let current = TOC_ITEMS[0].id;
-    for (const item of TOC_ITEMS) {
-      const el = document.getElementById(item.id);
-      if (el) {
-        const rect = el.getBoundingClientRect();
-        if (rect.top <= threshold) {
-          current = item.id;
-        }
-      }
+    for (let i = 1; i < TOC_ITEMS.length; i++) {
+      const item = TOC_ITEMS[i];
+      const top = sectionTops[i] ??= document.getElementById(item.id)!.offsetTop;
+      if (top > threshold) break;
+      current = item.id;
     }
     activeSectionId = current;
+    rememberPosition(rightContainerRef, scrollTop, maxScroll);
   }
 
   // Release lock immediately if user manually interacts (wheel or pointer)
   function handleUserScrollInteraction() {
+    if (resizing) resizeAnchor = undefined;
     if (isProgrammaticScroll) {
       isProgrammaticScroll = false;
       programmaticTargetSectionId = null;
       if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
     }
+  }
+
+  // When controls themselves wrap (e.g. two columns become one), ease
+  // the resulting jump in the card and scroll range. Keep measuring the
+  // intrinsic body, independent of its animated bottom margin.
+  function easeCardRows(column: HTMLElement) {
+    $effect(() => {
+      const duration = animationStore.durationMs * 1.25;
+      if (!duration || prefersReducedMotion.current) return;
+      const sizes = new Map<Element, DOMRectReadOnly>();
+      const active = new Map<Element, { animation: Animation; offset: number }>();
+      const observer = new ResizeObserver(entries => {
+        for (const { target, contentRect: size } of entries) {
+          const last = sizes.get(target);
+          sizes.set(target, size);
+          if (!last?.width || !size.width || last.width === size.width) continue;
+          const delta = last.height - size.height;
+          // Text and aspect-ratio previews already move in small steps.
+          if (Math.abs(delta) < 8) continue;
+          const current = active.get(target);
+          const progress = current?.animation.effect?.getComputedTiming().progress ?? 0;
+          const offset = delta + (current?.offset ?? 0) * (1 - progress);
+          current?.animation.cancel();
+          const animation = target.animate([
+            { marginBottom: offset + 'px', clipPath: `inset(-20px -22px ${Math.max(-offset, 0) - 20}px)` },
+            { marginBottom: '0px', clipPath: 'inset(-20px -22px)' },
+          ], { duration, easing: 'cubic-bezier(0.215, 0.61, 0.355, 1)', fill: 'backwards' });
+          active.set(target, { animation, offset });
+          animation.onfinish = () => {
+            if (active.get(target)?.animation === animation) active.delete(target);
+          };
+        }
+      });
+      for (const body of column.querySelectorAll('.settings-card > .card-body')) observer.observe(body);
+      return () => {
+        observer.disconnect();
+        for (const { animation } of active.values()) animation.cancel();
+      };
+    });
   }
 
   // Debug samples
@@ -342,32 +401,80 @@
     }
   }
 
+  $effect(() => {
+    const column = cardsColumnRef;
+    const container = rightContainerRef;
+    if (!column || !container) return;
+
+    // Let the browser remember the actual card heights before skipping
+    // distant content. A locale or display scale change needs fresh sizes.
+    void i18n.currentLocale;
+    void devicePixelRatio.current;
+    let width = 0;
+    let settled: ReturnType<typeof setTimeout> | undefined;
+    const rememberSizes = () => {
+      clearTimeout(settled);
+      settled = setTimeout(() => {
+        resizing = false;
+        if (!programmaticTargetSectionId) rememberPosition(container);
+        column.classList.add('initialized', 'measured');
+      }, 100);
+    };
+    const layoutObserver = new ResizeObserver(entries => {
+      sectionTops.length = 0;
+      const size = entries.find(entry => entry.target === column)?.contentRect;
+      if (size && width && size.width !== width) resizing = true;
+      if (!column.classList.contains('measured')) {
+        if (size?.width || width) rememberSizes();
+      } else if (size && size.width !== width) {
+        // Keep nearby cards live during a drag. Catch up offscreen line
+        // breaks once the width settles, then wait for height transitions.
+        clearTimeout(settled);
+        settled = setTimeout(() => {
+          column.classList.remove('measured');
+          rememberSizes();
+        }, 50);
+      }
+      if (size) width = size.width;
+
+      // Leave live dragging to native scroll anchoring. Correct the offset
+      // when skipped cards above the viewport catch up in the second pass.
+      if (resizing && resizeAnchor && (resizeAnchor === 'end' || !column.classList.contains('measured'))) {
+        const top = resizeAnchor === 'end' ? container.scrollHeight - container.clientHeight
+          : resizeAnchor.card.offsetTop - resizeAnchor.offset;
+        if (Math.abs(top - container.scrollTop) > 1) container.scrollTop = top;
+      }
+      if (!programmaticTargetSectionId) return;
+      const targetEl = document.getElementById(programmaticTargetSectionId);
+      if (!targetEl) return;
+      const targetTop = Math.max(0, targetEl.offsetTop - 16);
+      if (Math.abs(targetTop - container.scrollTop) > 2) {
+        const behavior = animationStore.isOff ? 'auto' : 'smooth';
+        container.scrollTo({ top: targetTop, behavior });
+      }
+    });
+    layoutObserver.observe(column);
+    for (const card of column.querySelectorAll('.settings-card')) layoutObserver.observe(card, { box: 'border-box' });
+    return () => {
+      layoutObserver.disconnect();
+      resizing = false;
+      clearTimeout(settled);
+      column.classList.remove('measured');
+    };
+  });
+
   onMount(() => {
     logger.pageVisit('Settings', 'view-mount');
     const container = rightContainerRef;
     const handleScrollEnd = () => {
+      if (isProgrammaticScroll && container) rememberPosition(container);
       isProgrammaticScroll = false;
       programmaticTargetSectionId = null;
       if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
     };
     container?.addEventListener('scrollend', handleScrollEnd);
 
-    let layoutObserver: ResizeObserver | undefined;
-    if (cardsColumnRef && typeof ResizeObserver !== 'undefined') {
-      layoutObserver = new ResizeObserver(() => {
-        if (!isProgrammaticScroll || !programmaticTargetSectionId || !rightContainerRef) return;
-        const targetEl = document.getElementById(programmaticTargetSectionId);
-        if (!targetEl) return;
-        const containerRect = rightContainerRef.getBoundingClientRect();
-        const elRect = targetEl.getBoundingClientRect();
-        const delta = (elRect.top - containerRect.top) - 16;
-        if (Math.abs(delta) > 2) {
-          const behavior = animationStore.isOff ? 'auto' : 'smooth';
-          rightContainerRef.scrollTo({ top: Math.max(0, rightContainerRef.scrollTop + delta), behavior });
-        }
-      });
-      layoutObserver.observe(cardsColumnRef);
-    }
+    container?.addEventListener('keydown', handleUserScrollInteraction);
 
     // Sync initial active game locations if games are present
     if (gameStore.games.length > 0) {
@@ -382,7 +489,7 @@
 
     return () => {
       container?.removeEventListener('scrollend', handleScrollEnd);
-      layoutObserver?.disconnect();
+      container?.removeEventListener('keydown', handleUserScrollInteraction);
       if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
     };
   });
@@ -455,13 +562,13 @@
     padding="16px 28px 24px 24px"
     fadeHeight={36}
   >
-    <div class="cards-column" bind:this={cardsColumnRef}>
+    <div class="cards-column" bind:this={cardsColumnRef} use:easeCardRows>
       <!-- 1. Player Section -->
       <section id="section-player" class="settings-card">
         <div class="card-header">
           <div class="header-text">
             <h3 class="card-title">{t('settings.player')}</h3>
-            <span class="card-subtext">{t('settings.playerSubtext')}</span>
+            <span class="card-subtext"><WrappingText text={t('settings.playerSubtext')} /></span>
           </div>
         </div>
 
@@ -532,7 +639,7 @@
                 checked={settingsStore.settings.doNotRepeatPlayedSongs}
                 onchange={(v) => settingsStore.update('doNotRepeatPlayedSongs', v)}
               />
-              <p class="setting-description">{t('settings.doNotRepeatPlayedSongsDesc')}</p>
+              <p class="setting-description"><WrappingText text={t('settings.doNotRepeatPlayedSongsDesc')} /></p>
             </div>
 
             <div class="setting-group grid-col-full">
@@ -546,7 +653,7 @@
             <div class="setting-group grid-col-full">
               <div class="group-header-row">
                 <span class="setting-label">{t('settings.autoCorrectThreshold')}</span>
-                <span class="group-subtext">{t('settings.autoCorrectThresholdSubtext')}</span>
+                <span class="group-subtext"><WrappingText text={t('settings.autoCorrectThresholdSubtext')} /></span>
               </div>
 
               <!-- Auto Correct Threshold Slider with Custom Ticks -->
@@ -564,11 +671,9 @@
               </div>
 
               <p class="setting-description">
-                {#if settingsStore.settings.autoCorrectThreshold === 0}
-                  {t('settings.autoCorrectDisabledDesc')}
-                {:else}
-                  {t('settings.autoCorrectEnabledDesc', { count: settingsStore.settings.autoCorrectThreshold })}
-                {/if}
+                <WrappingText text={settingsStore.settings.autoCorrectThreshold === 0
+                  ? t('settings.autoCorrectDisabledDesc')
+                  : t('settings.autoCorrectEnabledDesc', { count: settingsStore.settings.autoCorrectThreshold })} />
               </p>
             </div>
           </div>
@@ -581,7 +686,7 @@
         <div class="card-header">
           <div class="header-text">
             <h3 class="card-title">{t('settings.audio')}</h3>
-            <span class="card-subtext">{t('settings.audioSubtext')}</span>
+            <span class="card-subtext"><WrappingText text={t('settings.audioSubtext')} /></span>
           </div>
 
           {#if playbackStore.soundFontId !== 'default'}
@@ -602,11 +707,8 @@
               <div class="setting-header">
                 <span class="setting-label">{t('settings.synthMode')}</span>
                 <p class="setting-description">
-                  {#if playbackStore.synthMode === 'adapted'}
-                    {t('settings.synthModeGamePreviewDesc')}
-                  {:else}
-                    {t('settings.synthModeFullChromaticDesc')}
-                  {/if}
+                  <WrappingText text={t(playbackStore.synthMode === 'adapted'
+                    ? 'settings.synthModeGamePreviewDesc' : 'settings.synthModeFullChromaticDesc')} />
                 </p>
               </div>
               <Dropdown
@@ -623,7 +725,7 @@
                     checked={settingsStore.settings.gamePreviewFollowNoteTiming}
                     onchange={(value) => settingsStore.update('gamePreviewFollowNoteTiming', value)}
                   />
-                  <p class="setting-description">{t('settings.gamePreviewFollowNoteTimingDesc')}</p>
+                  <p class="setting-description"><WrappingText text={t('settings.gamePreviewFollowNoteTimingDesc')} /></p>
                 </div>
               {/if}
             </div>
@@ -672,7 +774,7 @@
                 checked={settingsStore.settings.volumeNormalization}
                 onchange={(value) => settingsStore.update('volumeNormalization', value)}
               />
-              <p class="setting-description">{t('settings.volumeNormalizationDesc')}</p>
+              <p class="setting-description"><WrappingText text={t('settings.volumeNormalizationDesc')} /></p>
             </div>
             </div>
             <SoundFontStack />
@@ -685,7 +787,7 @@
         <div class="card-header">
           <div class="header-text">
             <h3 class="card-title">{t('settings.hotkeys')}</h3>
-            <span class="card-subtext">{t('settings.hotkeysSubtext')}</span>
+            <span class="card-subtext"><WrappingText text={t('settings.hotkeysSubtext')} /></span>
           </div>
 
           <Button variant="ghost" size="icon" colorMode="danger"
@@ -755,7 +857,7 @@
         <div class="card-header">
           <div class="header-text">
             <h3 class="card-title">{t('settings.newSongDefaults')}</h3>
-            <span class="card-subtext">{t('settings.newSongDefaultsSubtext')}</span>
+            <span class="card-subtext"><WrappingText text={t('settings.newSongDefaultsSubtext')} /></span>
           </div>
 
           <Button variant="ghost" size="icon" colorMode="danger"
@@ -907,7 +1009,7 @@
         <div class="card-header">
           <div class="header-text">
             <h3 class="card-title">{t('settings.midiSources')}</h3>
-            <span class="card-subtext">{t('settings.midiSourcesSubtext')}</span>
+            <span class="card-subtext"><WrappingText text={t('settings.midiSourcesSubtext')} /></span>
           </div>
         </div>
         <div class="card-body"><MidiSources /></div>
@@ -918,7 +1020,7 @@
         <div class="card-header">
           <div class="header-text">
             <h3 class="card-title">{t('settings.style')}</h3>
-            <span class="card-subtext">{t('settings.styleSubtext')}</span>
+            <span class="card-subtext"><WrappingText text={t('settings.styleSubtext')} /></span>
           </div>
         </div>
 
@@ -962,7 +1064,7 @@
             <!-- Animation Timing -->
             <div class="setting-group">
               <span class="setting-label">{t('settings.animationTiming')}</span>
-              <span class="input-hint">{t('settings.animationTimingDesc')}</span>
+              <span class="input-hint"><WrappingText text={t('settings.animationTimingDesc')} /></span>
               <div class="anim-control-wrap">
                 <Dropdown
                   variant="ghost"
@@ -1009,7 +1111,7 @@
         <div class="card-header">
           <div class="header-text">
             <h3 class="card-title">{t('settings.system')}</h3>
-            <span class="card-subtext">{t('settings.systemSubtext')}</span>
+            <span class="card-subtext"><WrappingText text={t('settings.systemSubtext')} /></span>
           </div>
         </div>
 
@@ -1038,7 +1140,7 @@
         <div class="card-header">
           <div class="header-text">
             <h3 class="card-title">{t('settings.updates')}</h3>
-            <span class="card-subtext">{t('settings.updatesSubtext')}</span>
+            <span class="card-subtext"><WrappingText text={t('settings.updatesSubtext')} /></span>
           </div>
 
           {#if settingsStore.updateAvailable}
@@ -1132,7 +1234,7 @@
         <div class="card-header">
           <div class="header-text">
             <h3 class="card-title">{t('settings.locations')}</h3>
-            <span class="card-subtext">{t('settings.locationsSubtext')}</span>
+            <span class="card-subtext"><WrappingText text={t('settings.locationsSubtext')} /></span>
           </div>
         </div>
 
@@ -1147,7 +1249,7 @@
             >
               <div class="sub-group-title-row">
                 <span class="sub-group-title">{t('settings.gameLocations')}</span>
-                <span class="sub-group-desc">{t('settings.gameLocationSubtext')}</span>
+              <span class="sub-group-desc"><WrappingText text={t('settings.gameLocationSubtext')} /></span>
               </div>
               <span class="expand-chevron" class:rotated={settingsStore.isGameLocationsExpanded}>
                 <FluentIcon name="ChevronDown" size={14} />
@@ -1199,7 +1301,7 @@
           <!-- MIDI Folder Group -->
           <div class="setting-group">
             <span class="setting-label">{t('settings.midiFolder')}</span>
-            <span class="input-hint">{t('settings.midiFolderSubtext')}</span>
+            <span class="input-hint"><WrappingText text={t('settings.midiFolderSubtext')} /></span>
 
             <div class="path-browse-row">
               <div class="fluent-path-input">
@@ -1247,7 +1349,7 @@
           <!-- Data Location Group -->
           <div class="setting-group">
             <span class="setting-label">{t('settings.dataLocation')}</span>
-            <span class="input-hint">{t('settings.dataLocationSubtext')}</span>
+            <span class="input-hint"><WrappingText text={t('settings.dataLocationSubtext')} /></span>
 
             <div class="path-browse-row">
               <div class="fluent-path-input">
@@ -1263,7 +1365,7 @@
           <!-- Game & Layout Configurations Group -->
           <div class="setting-group">
             <span class="setting-label">{t('settings.gameConfigsTitle')}</span>
-            <span class="input-hint">{t('settings.gameConfigsSubtext')}</span>
+            <span class="input-hint"><WrappingText text={t('settings.gameConfigsSubtext')} /></span>
 
             <div class="path-browse-row config-actions">
               <Button variant="ghost" size="md" icon="Folder" iconSize={16} onclick={() => gameStore.openGamesFolder()}>
@@ -1286,7 +1388,7 @@
         <div class="card-header">
           <div class="header-text">
             <h3 class="card-title">{t('settings.storage')}</h3>
-            <span class="card-subtext">{t('settings.storageSubtext')}</span>
+            <span class="card-subtext"><WrappingText text={t('settings.storageSubtext')} /></span>
           </div>
           <Button variant="ghost" size="icon" title={t('settings.storageRefresh')}
             disabled={settingsStore.storageLoading || settingsStore.isClearingCache}
@@ -1360,7 +1462,7 @@
         <div class="card-header">
           <div class="header-text">
             <h3 class="card-title">{t('settings.crashReporting')}</h3>
-            <span class="card-subtext">{t('settings.crashReportingSubtext')}</span>
+            <span class="card-subtext"><WrappingText text={t('settings.crashReportingSubtext')} /></span>
           </div>
         </div>
 
@@ -1380,7 +1482,7 @@
         <div class="card-header">
           <div class="header-text">
             <h3 class="card-title">{t('settings.alerts')}</h3>
-            <span class="card-subtext">{t('settings.alertsSubtext')}</span>
+            <span class="card-subtext"><WrappingText text={t('settings.alertsSubtext')} /></span>
           </div>
         </div>
 
@@ -1401,7 +1503,7 @@
         <div class="card-header">
           <div class="header-text">
             <h3 class="card-title">{t('settings.debug')}</h3>
-            <span class="card-subtext">{t('settings.debugSubtext')}</span>
+            <span class="card-subtext"><WrappingText text={t('settings.debugSubtext')} /></span>
           </div>
 
           <Button variant="ghost" size="icon" colorMode="default"
@@ -1428,7 +1530,7 @@
                   title={t('settings.debugModeToggleTooltip')}
                 >
                   <FluentIcon name="LockClosed" size={16} class="lock-hint-icon" />
-                  <span>{t('settings.debugModeToggleTooltip')}</span>
+                  <span><WrappingText text={t('settings.debugModeToggleTooltip')} /></span>
                 </button>
               </div>
             </div>
@@ -1490,13 +1592,10 @@
                   </div>
 
                   <p class="setting-description">
-                    {#if settingsStore.settings.crashLogVerbosity === 0}
-                      {t('settings.verbosityErrorsDesc')}
-                    {:else if settingsStore.settings.crashLogVerbosity === 1}
-                      {t('settings.verbosityWarningsDesc')}
-                    {:else}
-                      {t('settings.verbosityAllDesc')}
-                    {/if}
+                    <WrappingText text={t(settingsStore.settings.crashLogVerbosity === 0
+                      ? 'settings.verbosityErrorsDesc'
+                      : settingsStore.settings.crashLogVerbosity === 1
+                        ? 'settings.verbosityWarningsDesc' : 'settings.verbosityAllDesc')} />
                   </p>
                 </div>
 
@@ -1729,6 +1828,10 @@
     height: 100%;
   }
 
+  .settings-page-layout :global(.settings-cards-viewport) {
+    position: relative;
+  }
+
   .cards-column {
     container-type: inline-size;
     container-name: cards;
@@ -1736,6 +1839,12 @@
     flex-direction: column;
     gap: 16px;
     width: 100%;
+  }
+
+  /* Initial slider measurements must not shift the restored scroll offset.
+     Once initialized, keep scroll anchoring through subsequent reflows. */
+  .cards-column:not(:global(.initialized)) {
+    overflow-anchor: none;
   }
 
   /* Responsive grid: default 1 single column when approaching small widths */
@@ -1781,6 +1890,7 @@
   /* Fluent Settings Card */
   .settings-card {
     --slider-mask-color: var(--card-bg);
+    contain-intrinsic-block-size: auto none;
     border: none;
     border-radius: 8px;
     background: var(--card-bg, rgba(255, 255, 255, 0.04));
@@ -1796,6 +1906,18 @@
 
   .settings-card:hover {
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+  }
+
+  /* Open menus can extend past the card's paint boundary. */
+  .cards-column:global(.measured) .settings-card:not(:has(:global(.dropdown-menu), :global(.dropdown-popup))) {
+    content-visibility: auto;
+  }
+
+  /* Avoid reserving a compositor layer for every idle control. */
+  .settings-card :global(.switch-thumb),
+  .settings-card :global(.switch-thumb)::before,
+  .settings-card :global(.chevron-icon) {
+    will-change: auto;
   }
 
   .card-header {

@@ -126,6 +126,7 @@ Live input works with Listen Mode or game output, including note velocity and su
 * **System tray** - Choose whether minimizing or closing hides AMP to the tray. Use the tray menu to play/pause, skip ahead, reopen the window, or exit.
 * **Playback shortcuts** - Use configurable hotkeys and native media controls, including while the window is minimized. Availability depends on your desktop and its permissions.
 * **Make it yours** - Choose light, dark, or system theme, change the accent color, and switch between English and Simplified Chinese.
+* **Text wrapping** - As you resize the window, words slide between lines and Settings cards grow or shrink with them. Adjust **Settings → Style & Appearance → Animation Speed** to change the timing. **Off (Instant)** or your system’s reduced motion setting turns this effect off.
 * **Migration** - Import an existing legacy library and settings during setup when detected. Old-data cleanup is optional.
 * **System and diagnostics** - View system information, open logs, and adjust diagnostic settings from Settings when you need help with an issue.
 

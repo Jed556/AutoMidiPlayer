@@ -55,12 +55,12 @@ export interface PollHost {
   clearInterval: (timer: unknown) => void;
 }
 
-/** Scoped to the mounted Settings view. Hidden/in-flight results cannot replace fresh observations. */
+/** Only poll while the system panel and document are both visible. */
 export function pollSystemSnapshot(read: () => Promise<SystemSnapshot>, accept: (value: SystemSnapshot) => void,
   fail: () => void, host: PollHost) {
-  let disposed = false, busy = false, pending = false, revision = 0;
+  let disposed = false, inView = false, busy = false, pending = false, revision = 0;
   let timer: unknown;
-  const visible = () => !disposed && !host.document.hidden;
+  const visible = () => !disposed && inView && !host.document.hidden;
   const refresh = (immediate = true) => {
     if (!visible()) return;
     if (busy) { if (immediate) pending = true; return; }
@@ -83,8 +83,12 @@ export function pollSystemSnapshot(read: () => Promise<SystemSnapshot>, accept: 
   const focus = () => refresh();
   host.document.addEventListener('visibilitychange', visibility);
   host.window.addEventListener('focus', focus);
-  visibility();
-  return { refresh, stop() {
+  function setInView(value: boolean) {
+    if (disposed || inView === value) return;
+    inView = value;
+    visibility();
+  }
+  return { refresh, setInView, stop() {
     disposed = true; revision++; pending = false;
     if (timer !== undefined) host.clearInterval(timer);
     host.document.removeEventListener('visibilitychange', visibility);

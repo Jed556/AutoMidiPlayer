@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WrappingText from '../Common/WrappingText.svelte';
   import RightSidebar from '../Common/RightSidebar.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
@@ -217,9 +218,9 @@
         {:else if uiStore.studio.sidebarTab === 'settings'}
           <!-- Song Settings Tab (Faithful to original WPF AutoMidiPlayer) -->
           <div class="settings-tab">
-            <p class="settings-scope">{t('studio.settingsScope', {
+            <p class="settings-scope"><WrappingText text={t('studio.settingsScope', {
               game: gameStore.activeGame?.displayName ?? '', instrument: gameStore.activeInstrument?.name ?? '',
-            })}</p>
+            })} /></p>
             {#if playbackStore.activeSong}
               <section class="settings-section">
                 <h3>Key &amp; Transpositions</h3>
@@ -254,8 +255,8 @@
                 </div>
                 <div class="setting-group switch-row-card">
                   <div class="switch-card-text">
-                    <div class="switch-card-title">{t('studio.keyMarkers') || 'Key Change Markers'}</div>
-                    <div class="switch-card-desc">{t('studio.keyMarkersDesc') || 'Apply timeline key offset changes'}</div>
+                    <div class="switch-card-title"><WrappingText text={t('studio.keyMarkers') || 'Key Change Markers'} /></div>
+                    <div class="switch-card-desc"><WrappingText text={t('studio.keyMarkersDesc') || 'Apply timeline key offset changes'} /></div>
                   </div>
                   <ToggleSwitch
                     bind:checked={playbackStore.enableKeyChangeMarkers}
@@ -314,7 +315,7 @@
                   <div class="note-control">
                     <div class="switch-card-text">
                       <div class="switch-card-title">Merge Notes</div>
-                      <div class="switch-card-desc">Combine nearby notes during playback</div>
+                      <div class="switch-card-desc"><WrappingText text="Combine nearby notes during playback" /></div>
                     </div>
                     <div class="merge-setting-control">
                       <ToggleSwitch

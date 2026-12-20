@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WrappingText from '../components/Common/WrappingText.svelte';
   import { onMount } from 'svelte';
   import { createFrameResizeObserver } from '../utils/frameResizeObserver';
   import { uiStore } from '../state/uiStore.svelte';
@@ -72,28 +73,22 @@
         <span>{t('about.versionPrefix')}{settingsStore.programVersion}</span>
       </div>
       <p class="about-tagline">
-        {t('about.tagline')}
+        <WrappingText text={t('about.tagline')} />
       </p>
       <div class="about-support">
-        <span>{t('about.supportPrefix')}</span>
-        <a
-          href="https://github.com/Jed556/AutoMidiPlayer/blob/main/CONTRIBUTING.md"
-          target="_blank"
-          rel="noreferrer"
-          class="accent-link"
-        >
-          {t('about.contributing')}
-        </a>
-        <span>{t('about.supportMid')}</span>
-        <a
-          href="https://github.com/Jed556/AutoMidiPlayer"
-          target="_blank"
-          rel="noreferrer"
-          class="accent-link"
-        >
-          {t('about.github')}
-        </a>
-        <span>{t('about.supportSuffix')}</span>
+        <WrappingText>
+          {t('about.supportPrefix')}<a
+            href="https://github.com/Jed556/AutoMidiPlayer/blob/main/CONTRIBUTING.md"
+            target="_blank"
+            rel="noreferrer"
+            class="accent-link"
+          >{t('about.contributing')}</a>{t('about.supportMid')}<a
+            href="https://github.com/Jed556/AutoMidiPlayer"
+            target="_blank"
+            rel="noreferrer"
+            class="accent-link"
+          >{t('about.github')}</a>{t('about.supportSuffix')}
+        </WrappingText>
       </div>
     </header>
 
@@ -130,16 +125,14 @@
     <section class="about-section">
       <h2 class="section-title">{t('about.specialThanks')}</h2>
       <p class="fork-text">
-        <span>{t('about.forkPrefix')}</span>
-        <a
-          href="https://github.com/sabihoshi/GenshinLyreMidiPlayer"
-          target="_blank"
-          rel="noreferrer"
-          class="accent-link"
-        >
-          {t('about.forkRepo')}
-        </a>
-        <span>{t('about.forkSuffix')}</span>
+        <WrappingText>
+          {t('about.forkPrefix')}<a
+            href="https://github.com/sabihoshi/GenshinLyreMidiPlayer"
+            target="_blank"
+            rel="noreferrer"
+            class="accent-link"
+          >{t('about.forkRepo')}</a>{t('about.forkSuffix')}
+        </WrappingText>
       </p>
 
       <h3 class="contributors-title">{t('about.contributors')}</h3>
@@ -196,7 +189,7 @@
       </button>
 
       <p class="disclaimer-text">
-        {t('about.disclaimer')}
+        <WrappingText text={t('about.disclaimer')} />
       </p>
     </section>
   </div>

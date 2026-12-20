@@ -3,6 +3,7 @@
   import type { StorageUsage } from "$shared/types/ipc";
   import { t } from "../../i18n";
   import { animationStore } from "../../state/animationStore.svelte";
+  import WrappingText from "../Common/WrappingText.svelte";
 
   let {
     usage,
@@ -52,23 +53,32 @@
   );
 
   onMount(() => {
+    const interval = 30_000;
+    let nextScan = 0;
+    let pending: number | undefined;
+    const refresh = () => {
+      clearTimeout(pending);
+      if (!visible) return;
+      nextScan = performance.now() + interval;
+      pending = window.setTimeout(refresh, interval);
+      if (!document.hidden && !loading) onrefresh();
+    };
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        const entering = entry.isIntersecting && !visible;
-        visible = entry.isIntersecting;
-        if (entering) onrefresh();
+      entries => {
+        // Scanning the cache walks the filesystem. Skip brief passes on
+        // the way to another section and reuse a recently requested scan.
+        const entry = entries.at(-1)!;
+        visible = entry.isIntersecting && entry.intersectionRatio >= 0.2;
+        clearTimeout(pending);
+        if (visible) pending = window.setTimeout(refresh, Math.max(200, nextScan - performance.now()));
       },
       { threshold: 0.2 },
     );
     observer.observe(element);
-    const refresh = () => {
-      if (visible && !document.hidden) onrefresh();
-    };
-    const timer = setInterval(refresh, 30_000);
     window.addEventListener("focus", refresh);
     return () => {
       observer.disconnect();
-      clearInterval(timer);
+      clearTimeout(pending);
       window.removeEventListener("focus", refresh);
     };
   });
@@ -117,9 +127,9 @@
     {/each}
   </div>
   {#if error}
-    <p class="storage-error" role="alert">{t("settings.storageReadError")}</p>
+    <p class="storage-error" role="alert"><WrappingText text={t("settings.storageReadError")} /></p>
   {:else if usage?.totalBytes === 0}
-    <p class="empty-state">{t("settings.storageEmpty")}</p>
+    <p class="empty-state"><WrappingText text={t("settings.storageEmpty")} /></p>
   {/if}
 </div>
 

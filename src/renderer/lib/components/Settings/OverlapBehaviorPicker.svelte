@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WrappingText from '../Common/WrappingText.svelte';
   import { onMount, tick } from 'svelte';
   import type { OverlapBehavior } from '$shared/types/settings';
   import { DEFAULT_APP_SETTINGS } from '$shared/defaults/settings';
@@ -157,7 +158,7 @@
   <div class="heading">
     <span id={`${id}-label`} class="label">{t('settings.overlapBehavior')}</span>
   </div>
-  <p class="description">{t('settings.overlapBehaviorDesc')}</p>
+  <p class="description"><WrappingText text={t('settings.overlapBehaviorDesc')} /></p>
   <div bind:this={container} class="options" class:paused={!visible || !documentVisible}
     class:static={animationStore.isOff} role="radiogroup" aria-labelledby={`${id}-label`}>
     {#each options as option}
@@ -220,7 +221,9 @@
           <span class="option-heading">
             <span id={`${id}-${option}-title`} class="option-title">{t(retrigger ? 'settings.overlapRetrigger' : 'settings.overlapHold')}</span>
           </span>
-          <span id={`${id}-${option}-desc`} class="option-description">{t(retrigger ? 'settings.overlapRetriggerDesc' : 'settings.overlapHoldDesc')}</span>
+          <span id={`${id}-${option}-desc`} class="option-description">
+            <WrappingText text={t(retrigger ? 'settings.overlapRetriggerDesc' : 'settings.overlapHoldDesc')} />
+          </span>
         </span>
       </button>
     {/each}
@@ -243,7 +246,7 @@
           <RefreshIcon size={15} trigger={resetTrigger} />
         </Button>
       </div>
-      <p class="description">{t('settings.repressGapDesc')}</p>
+      <p class="description"><WrappingText text={t('settings.repressGapDesc')} /></p>
     </div>
   </GradientSweep>
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WrappingText from '../Common/WrappingText.svelte';
   import { canSkipOnboarding } from './onboardingPolicy';
   import { tick, untrack, onMount, onDestroy } from 'svelte';
   import type { AppSettings, ThemeMode } from '$shared/types/settings';
@@ -455,7 +456,7 @@
         <div class="page-heading">
           <div class="page-icon"><FluentIcon name={PAGE_ICONS[page] || 'Settings'} size={26} /></div>
           <h1 id="onboarding-title" tabindex="-1" bind:this={heading}>{t(`onboarding.${pages[step]}Title`)}</h1>
-          <p>{t(`onboarding.${pages[step]}Description`)}</p>
+          <p><WrappingText text={t(`onboarding.${pages[step]}Description`)} /></p>
         </div>
 
         <CustomScrollViewer
@@ -472,7 +473,7 @@
             <div class="language-field field"><span>{t('settings.language')}</span>
               <Dropdown portalMenu ariaLabel={t('settings.language')} value={i18n.currentLocale} options={AVAILABLE_LOCALES.map(locale => ({ value: locale.code, label: locale.name }))} onchange={value => i18n.setLocale(value as LocaleCode, false)} />
             </div>
-            <p class="note">{t('onboarding.systemLanguage')}</p>
+            <p class="note"><WrappingText text={t('onboarding.systemLanguage')} /></p>
           {:else if page === 'migration'}
             <div class="migration-options" role="radiogroup" aria-label={t('onboarding.migrationTitle')}>
               <button
@@ -497,7 +498,7 @@
                     <span class="badge recommended">{t('onboarding.migrationBadgeRecommended')}</span>
                   </div>
                   <p class="card-desc">
-                    {t('onboarding.migrationOptionMigrateDesc')}
+                    <WrappingText text={t('onboarding.migrationOptionMigrateDesc')} />
                   </p>
                   <div class="detected-stats">
                     {#if legacyStatus.songCount > 0}
@@ -531,7 +532,7 @@
                     <span class="card-title">{t('onboarding.migrationOptionFresh')}</span>
                   </div>
                   <p class="card-desc">
-                    {t('onboarding.migrationOptionFreshDesc')}
+                    <WrappingText text={t('onboarding.migrationOptionFreshDesc')} />
                   </p>
                 </div>
               </button>
@@ -544,7 +545,7 @@
               <ToggleSwitch label={t('onboarding.telemetryChoice')} description={t('onboarding.telemetryHelp')}
                 checked={draft.telemetryOptIn} onchange={value => draft.telemetryOptIn = value} />
             </div>
-            <p class="note">{t('onboarding.changeLater')}</p>
+            <p class="note"><WrappingText text={t('onboarding.changeLater')} /></p>
           {:else if page === 'folder'}
             <div class="folder-choice">
               <div class="folder-text"><span>{t('settings.midiFolder')}</span><strong>{draft.midiFolder || t('settings.noFolderSelected')}</strong></div>
@@ -554,9 +555,9 @@
               </div>
             </div>
             <div class="setting-row"><ToggleSwitch label={t('onboarding.watchFolder')} checked={draft.autoScanMidiFolder} onchange={value => draft.autoScanMidiFolder = value} /></div>
-            <p class="note"><FluentIcon name="Info" size={16} />{t('onboarding.deferredScan')}</p>
+            <p class="note"><FluentIcon name="Info" size={16} /><WrappingText text={t('onboarding.deferredScan')} /></p>
           {:else if page === 'defaults'}
-            {#if isMigrating}<p class="note">{t('onboarding.migratedSongDefaultsHelp')}</p>{/if}
+            {#if isMigrating}<p class="note"><WrappingText text={t('onboarding.migratedSongDefaultsHelp')} /></p>{/if}
             <div class="fields-grid">
               <label>{t('settings.baseKeyOffset')}<input type="number" min="-12" max="12" value={draft.defaultBaseKeyOffset} oninput={event => { if (event.currentTarget.validity.valid && Number.isInteger(event.currentTarget.valueAsNumber)) draft.defaultBaseKeyOffset = event.currentTarget.valueAsNumber; }} onblur={event => event.currentTarget.value = String(draft.defaultBaseKeyOffset)} /></label>
               <label>{t('settings.keyOffset')}<input type="number" min="-24" max="24" value={draft.defaultKeyOffset} oninput={event => { if (event.currentTarget.validity.valid && Number.isInteger(event.currentTarget.valueAsNumber)) draft.defaultKeyOffset = event.currentTarget.valueAsNumber; }} onblur={event => event.currentTarget.value = String(draft.defaultKeyOffset)} /></label>
@@ -567,7 +568,7 @@
               <div class="field"><span>{t('settings.defaultSpeed')}</span><Dropdown portalMenu ariaLabel={t('settings.defaultSpeed')} value={draft.defaultSpeed} options={PLAYBACK_SPEED_OPTIONS} onchange={value => draft.defaultSpeed = value} /></div>
             </div>
           {:else if page === 'player'}
-            {#if isMigrating}<p class="note">{t('onboarding.migratedNoteDefaultsHelp')}</p>{/if}
+            {#if isMigrating}<p class="note"><WrappingText text={t('onboarding.migratedNoteDefaultsHelp')} /></p>{/if}
             <div class="setting-row"><ToggleSwitch label={t('settings.autoListenMode')} description={t('settings.autoListenModeTooltip')} checked={draft.autoEnableListenMode} onchange={value => draft.autoEnableListenMode = value} /></div>
             <div class="setting-row">
               <ToggleSwitch label={t('settings.volumeNormalization')} description={t('settings.volumeNormalizationDesc')}
@@ -580,7 +581,7 @@
             <div class="setting-row note-settings-grid">
               <div class="hold-control">
                 <HoldNotesControl checked={draft.defaultHoldNotes} thresholdMs={draft.defaultTapThresholdMs} onchange={value => draft.defaultHoldNotes = value} onthresholdchange={value => draft.defaultTapThresholdMs = value} />
-                <p class="tap-threshold-note">{t('settings.tapThresholdSuggestion')}</p>
+                <p class="tap-threshold-note"><WrappingText text={t('settings.tapThresholdSuggestion')} /></p>
               </div>
               <div class="merge-control">
                 <ToggleSwitch label={t('settings.mergeNotes')} checked={draft.defaultMergeNotes} onchange={value => draft.defaultMergeNotes = value} />
@@ -634,7 +635,7 @@
               <div><dt>{t('settings.language')}</dt><dd>{AVAILABLE_LOCALES.find(locale => locale.code === i18n.currentLocale)?.name}</dd></div>
               <div><dt>{t('settings.theme')}</dt><dd>{t(`settings.theme${draft.theme}`)}</dd></div>
             </dl>
-            <p class="note">{t(draft.midiFolder ? 'onboarding.finishScan' : 'onboarding.addFolderLater')}</p>
+            <p class="note"><WrappingText text={t(draft.midiFolder ? 'onboarding.finishScan' : 'onboarding.addFolderLater')} /></p>
           {/if}
         </CustomScrollViewer>
       </div>

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import WrappingText from './WrappingText.svelte';
+
   interface Props {
     checked?: boolean;
     disabled?: boolean;
@@ -18,8 +20,8 @@
     </svg>
   </span>
   <span class="text">
-    <span class="label">{label}</span>
-    {#if description}<span class="description">{description}</span>{/if}
+    <span class="label"><WrappingText text={label} /></span>
+    {#if description}<span class="description"><WrappingText text={description} /></span>{/if}
   </span>
 </label>
 
