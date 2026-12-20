@@ -1,6 +1,7 @@
 # Repository settings: enable auto-merge and allow GitHub Actions to approve PRs.
-# Optional Actions secret: DEPENDABOT_AUTOMERGE_TOKEN, for workflow-file updates
-# or repositories using a merge queue. The token needs Contents and Pull requests
+# For rebase commands, set DEPENDABOT_AUTOMERGE_TOKEN to a PAT from a user with
+# push access. Dependabot can reject commands from the default Actions bot.
+# Also used for workflow updates and merge queues. Needs Contents and Pull requests
 # write access, plus Workflows write access for workflow-file updates
 # (classic PAT scopes: repo, workflow). Otherwise, use GITHUB_TOKEN.
 name: Dependabot Auto-Merge
@@ -27,23 +28,69 @@ jobs:
       github.event.pull_request.draft == false
     env:
       GH_TOKEN: ${{ secrets.DEPENDABOT_AUTOMERGE_TOKEN || github.token }}
+      HAS_REBASE_TOKEN: ${{ secrets.DEPENDABOT_AUTOMERGE_TOKEN != '' }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       PR_URL: ${{ github.event.pull_request.html_url }}
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     # Keep this privileged workflow API-only; do not check out or run PR code.
     steps:
-      - name: Approve Dependabot PR
+      - name: Request a rebase or approve and squash merge
         shell: bash
         run: |
           set -euo pipefail
 
-          if [ "$(gh pr view "$PR_URL" --json reviewDecision -q '.reviewDecision')" != "APPROVED" ]; then
+          request_rebase() {
+            if [[ "$HAS_REBASE_TOKEN" != true ]]; then
+              echo "::warning::Set DEPENDABOT_AUTOMERGE_TOKEN to request a rebase, or comment @dependabot rebase on $PR_URL."
+              return
+            fi
+
+            # Avoid repeat commands on edits and reruns until Dependabot pushes again.
+            local requested
+            requested=$(gh pr view "$PR_URL" --json comments,commits --jq '
+              .commits[-1].committedDate as $since |
+              any(.comments[]; .viewerDidAuthor and .body == "@dependabot rebase" and .createdAt >= $since)')
+            if [[ "$requested" == true ]]; then
+              echo "Rebase already requested for $PR_HEAD_SHA."
+            else
+              gh pr comment "$PR_URL" --body '@dependabot rebase'
+            fi
+          }
+
+          check_mergeability() {
+            local delay details state draft base head mergeable
+            # GitHub may still be calculating mergeability after a push.
+            for delay in 0 2 4 8 16; do
+              sleep "$delay"
+              details=$(gh pr view "$PR_URL" --json state,isDraft,baseRefName,headRefOid,mergeable,reviewDecision \
+                --jq '[.state, .isDraft, .baseRefName, .headRefOid, .mergeable, .reviewDecision] | @tsv')
+              read -r state draft base head mergeable review <<< "$details"
+              if [[ "$state" != OPEN || "$draft" != false || "$base" != "$DEFAULT_BRANCH" || "$head" != "$PR_HEAD_SHA" ]]; then
+                echo "Skipping outdated event for $PR_URL."
+                exit 0
+              fi
+              case "$mergeable" in
+                MERGEABLE) return 0 ;;
+                CONFLICTING)
+                  request_rebase
+                  # The rebased commit triggers a new synchronize event.
+                  exit 0
+                  ;;
+              esac
+            done
+            echo "::error::GitHub could not determine mergeability for $PR_URL."
+            exit 1
+          }
+
+          check_mergeability
+          if [[ "$review" != APPROVED ]]; then
             gh pr review --approve "$PR_URL"
           else
             echo "PR already approved: $PR_URL"
           fi
 
-      - name: Enable squash auto-merge
-        shell: bash
-        run: |
-          set -euo pipefail
-          gh pr merge --auto --squash --match-head-commit "$PR_HEAD_SHA" "$PR_URL"
+          if ! gh pr merge --auto --squash --match-head-commit "$PR_HEAD_SHA" "$PR_URL"; then
+            # Another dependency PR may have merged since the first check.
+            check_mergeability
+            exit 1
+          fi
