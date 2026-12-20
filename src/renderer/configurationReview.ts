@@ -11,7 +11,7 @@ import { fadeConfigurationSurface } from './lib/utils/configurationReviewFade';
 export async function reviewConfigurations(): Promise<void> {
   await Promise.all([
     defaultConfigStore.load(),
-    api.settings.getSettings().then(settings => themeStore.init(settings.theme, settings.accentColor)).catch(console.warn),
+    api.settings.getSettings().then(settings => themeStore.init(settings.theme, settings.ui?.accentColor)).catch(console.warn),
     animationStore.init(),
   ]);
   const report = defaultConfigStore.report;

@@ -34,7 +34,14 @@ export interface PlaybackPreferences {
   volume: number;
 }
 
-export interface UiPreferences {
+export interface AccentSettings {
+  accentColor: string;
+  customAccentColor: string | null;
+  // A custom swatch can have exactly the same hex value as a preset.
+  useCustomAccentColor: boolean;
+}
+
+export interface UiPreferences extends Partial<AccentSettings> {
   lastViewedPage?: string;
   selectedPlaylistId?: string;
   songsSortMode?: 'custom' | 'title' | 'artist' | 'dateAdded' | 'duration';
@@ -95,7 +102,6 @@ export interface AppSettings {
   activeGameId?: string;
   ui?: UiPreferences;
   theme: ThemeMode;
-  accentColor: string; // hex
   reducePianoRollEffects: boolean;
   smoothScrolling: boolean;
   minimizeToTray: boolean;

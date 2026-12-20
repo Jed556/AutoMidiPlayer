@@ -2,7 +2,7 @@ import { DEFAULT_APP_SETTINGS } from '../../../shared/defaults/settings.js';
 import type { AppWindowApi, PedalState, ChordWheelState, KeyPageState, ArrangementState, SongSettingsContext, StorageUsage, LegacyDataStatus, LegacyMigrationResult } from '$shared/types/ipc.js';
 import type { GameStatus, GameConfigState, ConfigIssue, KeyboardLayoutConfig, DefaultConfigUpdates } from '$shared/types/games.js';
 import type { MidiFile } from '$shared/types/midi.js';
-import type { SystemSnapshot } from '$shared/types/system.js';
+import type { ScreenColorResult, SystemSnapshot } from '$shared/types/system.js';
 import type { MidiInputState } from '$shared/types/midiInput.js';
 import { discoveryPage, discoveryItem } from '$shared/types/onlineMidi.js';
 import type { DiscoverySource } from '$shared/types/onlineMidi.js';
@@ -118,6 +118,9 @@ export function createAppApi(): AppWindowApi {
   return {
     system: {
       getSnapshot: () => invokeTauri<SystemSnapshot>('System', 'get_system_snapshot', undefined),
+      pickScreenColor: (format, durationMs, toast, snapshot) =>
+        invokeTauri<ScreenColorResult>('System', 'pick_screen_color', { format, durationMs, toast, snapshot }),
+      cancelScreenColorPick: () => invokeTauri<void>('System', 'eyedropper_finish', { rgb: null, failed: false }),
       macosAccessibilityGranted: () => invokeTauri<boolean>('System', 'macos_accessibility_granted', undefined),
       openMacosAccessibilitySettings: () => invokeTauri<void>('System', 'open_macos_accessibility_settings', undefined),
     },

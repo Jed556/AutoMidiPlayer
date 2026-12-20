@@ -136,8 +136,9 @@ impl SettingsStore {
         let database_preferences = db.legacy_app_settings().map_err(|e| e.to_string())?;
         if let Some(saved) = &database_preferences {
             profile::validate(saved).map_err(|e| format!("Invalid AppSettings preferences: {e}"))?;
-            merge(&mut inherited, saved);
-            profile::restore_preferences(&mut inherited);
+            let mut preferences = saved.clone();
+            profile::restore_preferences(&mut preferences);
+            merge(&mut inherited, &preferences);
         }
         let mut legacy_values = existing
             .get("_legacyUserConfig")

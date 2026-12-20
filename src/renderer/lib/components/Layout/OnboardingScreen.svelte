@@ -4,7 +4,9 @@
   import type { AppSettings, ThemeMode } from '$shared/types/settings';
   import type { LegacyDataStatus } from '$shared/types/ipc';
   import { settingsStore } from '../../state/settingsStore.svelte';
-  import { themeStore, ACCENT_COLORS } from '../../state/themeStore.svelte';
+  import { uiStore } from '../../state/uiStore.svelte';
+  import { themeStore } from '../../state/themeStore.svelte';
+  import AccentPalette from '../Settings/AccentPalette.svelte';
   import { animationStore } from '../../state/animationStore.svelte';
   import { api } from '../../backend';
   import { t, i18n, AVAILABLE_LOCALES, type LocaleCode } from '../../i18n';
@@ -276,6 +278,7 @@
   }
 
   function handleKeydown(event: KeyboardEvent) {
+    if (uiStore.activeDialog) return;
     if (event.key === 'Escape' && showSkipConfirm) {
       event.preventDefault();
       event.stopPropagation();
@@ -325,6 +328,7 @@
 
 <div
   class="onboarding-screen"
+  inert={uiStore.activeDialog === 'accentColor'}
   bind:this={overlay}
   role="dialog"
   aria-modal="true"
@@ -597,9 +601,13 @@
               <div class="field"><span>{t('settings.theme')}</span><Dropdown portalMenu ariaLabel={t('settings.theme')} value={draft.theme} options={['System', 'Light', 'Dark'].map(mode => ({value: mode, label: t(`settings.theme${mode}`)}))} onchange={value => { draft.theme = value as ThemeMode; themeStore.setTheme(draft.theme); }} /></div>
               <div class="field"><span>{t('settings.animationTiming')}</span><Dropdown portalMenu ariaLabel={t('settings.animationTiming')} value={animationStore.timing} options={[...new Set([0, 0.1, 0.2, 0.3, 0.5, animationStore.timing])].sort((a,b) => a-b).map(timing => ({value: timing, label: timing === 0 ? t('settings.animOff') : `${timing} ${t('settings.animSeconds')}`}))} onchange={value => animationStore.setTiming(value, undefined, false)} /></div>
             </div>
-            <div class="accent-field"><span>{t('settings.accentColor')}</span><div class="color-palette">
-              {#each ACCENT_COLORS as color}<button type="button" class="color-dot" style:background={color.value} aria-label={color.name} aria-pressed={draft.accentColor === color.value} onclick={() => { draft.accentColor = color.value; themeStore.setAccentColor(color.value); }}>{#if draft.accentColor === color.value}<FluentIcon name="Checkmark" size={16} />{/if}</button>{/each}
-            </div></div>
+            <div class="accent-field">
+              <span>{t('settings.accentColor')}</span>
+              <AccentPalette large ui={draft.ui} onchange={accent => {
+                draft.ui = { ...draft.ui, ...accent };
+                themeStore.setAccentColor(accent.accentColor);
+              }} />
+            </div>
             <div class="setting-row"><ToggleSwitch label={t('settings.minimizeToTray')} checked={draft.minimizeToTray} onchange={value => draft.minimizeToTray = value} /></div>
             <div class="setting-row"><ToggleSwitch label={t('settings.closeToTray')} checked={draft.closeToTray} onchange={value => draft.closeToTray = value} /></div>
           {:else}
@@ -917,23 +925,6 @@
     transition: transform var(--sweep-duration, 360ms) cubic-bezier(0.16, 1, 0.3, 1);
     will-change: transform;
   }
-  /* Sweep highlight on active / sweeping step */
-  .linear-bar-fill::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: 18px;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45));
-    border-radius: inherit;
-    opacity: 0;
-    transition: opacity 160ms ease;
-    pointer-events: none;
-  }
-  .step-progress-item.active .linear-bar-fill::after {
-    opacity: 1;
-  }
 
   /* Setup Layout & Step Viewport */
   .setup-layout {
@@ -1018,9 +1009,6 @@
   .frequency-field { max-width: 240px; margin: 12px 0; }
   .language-field { max-width: 320px; }
   .accent-field { display: flex; flex-direction: column; gap: 14px; padding: 16px 0; font-size: 12px; color: var(--text-secondary); }
-  .color-palette { display: flex; flex-wrap: wrap; gap: 12px; }
-  .color-dot { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; color: #fff; cursor: pointer; }
-  .color-dot[aria-pressed="true"] { outline: 2px solid var(--text-primary); outline-offset: 3px; }
   /* Migration Options Cards */
   .skip-availability { opacity: 0; pointer-events: none; transition: opacity var(--transition-normal, 0.22s); }
   .skip-availability.available { opacity: 1; pointer-events: auto; }
@@ -1248,7 +1236,6 @@
   @media (prefers-reduced-motion: reduce) {
     .skip-availability { transition: none; }
     .linear-bar-fill { transition: none !important; }
-    .linear-bar-fill::after { display: none !important; }
   }
 </style>
 

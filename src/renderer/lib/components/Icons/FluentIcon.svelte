@@ -2,6 +2,7 @@
   import { ICONS, type IconName } from './iconData.js';
   import FolderIcon from './FolderIcon.svelte';
   import DeleteIcon from './DeleteIcon.svelte';
+  import EyedropperIcon from './EyedropperIcon.svelte';
   import NextIcon from './NextIcon.svelte';
   import PlugIcon from './PlugIcon.svelte';
   import RefreshIcon from './RefreshIcon.svelte';
@@ -35,6 +36,7 @@
     duration?: number;
     speed?: number;
     volume?: number;
+    percentage?: number;
     trigger?: number | boolean;
   }
 
@@ -54,6 +56,7 @@
     duration,
     speed,
     volume,
+    percentage,
     trigger
   }: Props = $props();
 
@@ -214,6 +217,10 @@
 {:else if base === 'Folder' || base === 'FolderLink'}
   <FolderIcon linked={base === 'FolderLink'} filled={isExplicitFilled}
     {hovered} {size} class={className} {style} {title} {duration} />
+{:else if base === 'Eyedropper'}
+  <!-- Button supplies hover and keyboard focus. Standalone icons keep their level. -->
+  <EyedropperIcon filled={isExplicitFilled} percentage={hovered === false ? 0 : percentage}
+    {size} class={className} {style} {title} {duration} />
 {:else if base === 'Delete'}
   <DeleteIcon filled={isExplicitFilled} {trigger} {hovered} {size}
     class={className} {style} {title} {duration} />

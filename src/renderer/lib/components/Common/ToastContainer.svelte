@@ -3,6 +3,7 @@
   import type { TransitionConfig } from 'svelte/transition';
   import { animationStore } from '../../state/animationStore.svelte';
   import { notificationCenter } from '../../ui/notificationCenter.svelte';
+  import '../../styles/toastCard.css';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import { t } from '../../i18n';
 
@@ -172,6 +173,7 @@
 
       <div
         class="snackbar-card {toast.type || 'info'}"
+        id={toast.id}
         class:top-card={levelsBehind === 0}
         bind:clientHeight={cardHeights[toast.id]}
         out:toastExit
@@ -205,27 +207,29 @@
             {/if}
           </div>
 
-          <!-- Close Button -->
-          <button
-            class="close-btn theme-ghost-button"
-            onclick={(e) => {
-              e.stopPropagation();
-              notificationCenter.dismiss(toast.id);
-            }}
-            aria-label="Close"
-            title={t('dialogs.dismiss')}
-          >
-            <FluentIcon name="Dismiss" size={12} />
-          </button>
+          {#if toast.dismissible !== false}
+            <button
+              class="close-btn theme-ghost-button"
+              onclick={(e) => {
+                e.stopPropagation();
+                notificationCenter.dismiss(toast.id);
+              }}
+              aria-label="Close"
+              title={t('dialogs.dismiss')}
+            >
+              <FluentIcon name="Dismiss" size={12} />
+            </button>
+          {/if}
         </div>
 
-        <!-- Shrinking Bottom Progress Bar -->
-        <div class="progress-bar-track">
-          <div
-            class="progress-bar-fill {toast.type || 'info'}"
-            style:animation-duration="{(toast.durationMs ?? 4500) / 1000}s"
-          ></div>
-        </div>
+        {#if (toast.durationMs ?? 4500) > 0}
+          <div class="progress-bar-track">
+            <div
+              class="progress-bar-fill {toast.type || 'info'}"
+              style:animation-duration="{(toast.durationMs ?? 4500) / 1000}s"
+            ></div>
+          </div>
+        {/if}
       </div>
     {/each}
   </div>
@@ -291,28 +295,11 @@
     bottom: 0;
     right: 0;
     width: 100%;
-    border-radius: 8px;
-    background: var(--bg-dialog, #27272A);
     border: 1px solid var(--border-medium);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    color: var(--text-primary);
-    transform-origin: 50% 100%;
-    animation: toastEntrance var(--anim-normal, 0.20s) cubic-bezier(0.16, 1, 0.3, 1);
     transition:
       transform var(--anim-slow, 0.25s) cubic-bezier(0.16, 1, 0.3, 1),
       opacity var(--anim-normal, 0.20s) ease,
       box-shadow var(--anim-normal, 0.20s) ease;
-    box-sizing: border-box;
-  }
-
-  @keyframes toastEntrance {
-    from {
-      opacity: 0;
-      transform: translateY(12px) scale(0.96);
-    }
   }
 
   /* Zero-delay immediate jumps when animations are disabled in Settings */
@@ -329,25 +316,6 @@
     animation-play-state: paused;
   }
 
-  .card-main {
-    display: flex;
-    align-items: center;
-    padding: 10px 14px;
-    gap: 12px;
-  }
-
-  /* Standalone Icon without enclosing circular ring */
-  .toast-icon {
-    width: 24px;
-    height: 24px;
-    min-width: 24px;
-    min-height: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-  }
-
   .toast-icon.info,
   .toast-icon.success {
     color: #1DB954;
@@ -359,30 +327,6 @@
 
   .toast-icon.error {
     color: #EF4444;
-  }
-
-  /* Text Stack */
-  .text-stack {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .primary-text {
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 1.25;
-    color: var(--text-primary);
-  }
-
-  .secondary-text {
-    font-size: 12px;
-    color: var(--text-secondary);
-    line-height: 1.3;
-    margin-top: 3px;
-    word-break: break-word;
-    white-space: pre-line;
   }
 
   .action-btn {

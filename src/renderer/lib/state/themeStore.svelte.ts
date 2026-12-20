@@ -1,4 +1,4 @@
-import { DEFAULT_APP_SETTINGS } from '../../../shared/defaults/settings.js';
+import { DEFAULT_APP_SETTINGS, DEFAULT_UI_PREFERENCES } from '../../../shared/defaults/settings.js';
 import type { ThemeMode } from '../../../shared/types/settings.js';
 
 export interface AccentColorOption {
@@ -28,7 +28,7 @@ const defaultIsDark = DEFAULT_APP_SETTINGS.theme === 'System'
 
 class ThemeStore {
   mode = $state<ThemeMode>(DEFAULT_APP_SETTINGS.theme);
-  accentColor = $state<string>(DEFAULT_APP_SETTINGS.accentColor);
+  accentColor = $state<string>(DEFAULT_UI_PREFERENCES.accentColor);
   isDark = $state<boolean>(defaultIsDark);
   themeProgress = $state<number>(defaultIsDark ? 0 : 1); // 0 = dark, 1 = light
 
@@ -87,8 +87,21 @@ class ThemeStore {
 
   setAccentColor(hex: string) {
     this.accentColor = hex;
+    this.previewAccentColor(hex);
+  }
 
-    this.apply(false);
+  // A live preview must not change persisted state, rebuild Studio tracks, or
+  // restart the light/dark transition. The picker coalesces drags per frame.
+  previewAccentColor(hex: string) {
+    if (typeof document === 'undefined') return;
+    const style = document.documentElement.style;
+    const normalized = hex.toUpperCase();
+    const preset = ACCENT_COLORS.find(color => color.value === normalized);
+    style.setProperty('--accent', hex);
+    style.setProperty('--accent-color', hex);
+    style.setProperty('--accent-gradient-end', preset?.gradientEnd ?? null);
+    style.setProperty('--accent-glow', `${hex}33`);
+    style.setProperty('--accent-subtle', `${hex}18`);
   }
 
   private animateProgress(target: number, durationMs = 200) {
@@ -180,12 +193,7 @@ class ThemeStore {
       root.style.colorScheme = 'light';
     }
 
-    const preset = ACCENT_COLORS.find(color => color.value === this.accentColor.toUpperCase());
-    root.style.setProperty('--accent', this.accentColor);
-    root.style.setProperty('--accent-color', this.accentColor);
-    root.style.setProperty('--accent-gradient-end', preset?.gradientEnd ?? null);
-    root.style.setProperty('--accent-glow', `${this.accentColor}33`);
-    root.style.setProperty('--accent-subtle', `${this.accentColor}18`);
+    this.previewAccentColor(this.accentColor);
   }
 }
 

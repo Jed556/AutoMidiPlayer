@@ -22,6 +22,12 @@ export default defineConfig({
     }
   },
   build: {
+    rolldownOptions: {
+      input: {
+        index: path.resolve(rootDir, 'src/renderer/index.html'),
+        eyedropper: path.resolve(rootDir, 'src/renderer/eyedropper.html'),
+      },
+    },
     outDir: path.resolve(rootDir, 'dist/renderer'),
     emptyOutDir: true,
     target: ['es2022', 'chrome105'],

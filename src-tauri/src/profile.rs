@@ -118,9 +118,17 @@ mod tests {
             );
             assert!(launch == SettingsStore::read_for_launch(&path).unwrap());
             let prefs: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-            assert_eq!(prefs["ui"].as_object().unwrap().len(), 2);
-            for field in ["locale", "animationTiming"] {
+            let fields = [
+                "locale",
+                "animationTiming",
+                "accentColor",
+                "customAccentColor",
+                "useCustomAccentColor",
+            ];
+            assert_eq!(prefs["ui"].as_object().unwrap().len(), fields.len());
+            for field in fields {
                 assert!(prefs["ui"][field] == launch["ui"][field]);
+                assert!(prefs.get(field).is_none());
             }
             for field in [
                 "synthMode",

@@ -105,7 +105,7 @@
                 color var(--transition-fast, 0.16s cubic-bezier(0, 0, 0.2, 1)),
                 opacity var(--transition-normal, 0.22s cubic-bezier(0, 0, 0.2, 1)),
                 transform var(--transition-fast, 0.16s cubic-bezier(0, 0, 0.2, 1));
-    border: 1px solid transparent;
+    border: none;
     outline: none;
     user-select: none;
     white-space: nowrap;
@@ -174,49 +174,32 @@
     min-width: 32px;
   }
 
-  /* Standard Filled Button (Matches WPF ButtonFilled) */
-  .variant-filled {
-    background: var(--control-fill);
-    border-color: var(--control-stroke);
-    color: var(--text-primary);
-  }
-
-  .variant-filled:hover:not(:disabled) {
-    background: var(--control-fill-hover);
-    border-color: var(--border-medium);
-  }
-
-  .variant-filled:active:not(:disabled) {
-    background: var(--control-fill-active);
-  }
-
-  .variant-filled.is-active {
-    border-color: var(--accent-color);
-    color: var(--accent-color);
-  }
-
-  /* Outlined / Secondary Button (Matches WPF ButtonOutlined & WPF UI Secondary Button) */
+  .variant-filled,
   .variant-outlined,
   .variant-secondary {
     background: var(--control-fill);
-    border-color: var(--control-stroke);
     color: var(--text-primary);
   }
 
+  .variant-outlined { border: 1px solid var(--control-stroke); }
+  .variant-outlined:hover:not(:disabled) { border-color: var(--border-medium); }
+  .variant-outlined.is-active { border-color: var(--accent-color); }
+
+  .variant-filled:hover:not(:disabled),
   .variant-outlined:hover:not(:disabled),
   .variant-secondary:hover:not(:disabled) {
     background: var(--control-fill-hover);
-    border-color: var(--border-medium);
   }
 
+  .variant-filled:active:not(:disabled),
   .variant-outlined:active:not(:disabled),
   .variant-secondary:active:not(:disabled) {
     background: var(--control-fill-active);
   }
 
+  .variant-filled.is-active,
   .variant-outlined.is-active,
   .variant-secondary.is-active {
-    border-color: var(--accent-color);
     color: var(--accent-color);
   }
 
@@ -224,7 +207,6 @@
   .variant-accent,
   .variant-primary {
     background: var(--accent-button-fill);
-    border-color: transparent;
     color: #FFFFFF;
     font-weight: 600;
   }
@@ -242,7 +224,6 @@
   /* Danger Button (Matches WPF ButtonDangerNormalColor #FFC42B1C & ButtonDangerHoverColor #FFE04F3F) */
   .variant-danger {
     background: #C42B1C;
-    border-color: transparent;
     color: #FFFFFF;
     font-weight: 600;
   }
@@ -258,7 +239,6 @@
   /* Warning Button (Matches WPF ButtonDangerWarningColor #FFB900) */
   .variant-warning {
     background: #FFB900;
-    border-color: transparent;
     color: #000000;
     font-weight: 600;
   }

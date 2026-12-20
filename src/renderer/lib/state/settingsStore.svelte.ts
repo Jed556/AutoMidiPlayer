@@ -1,9 +1,10 @@
 import type { OnboardingSongDefaultsApplication, StorageUsage } from '$shared/types/ipc';
-import type { AppSettings, HotkeyBinding, MouseStopClickOption, ThemeMode, UiPreferences } from '$shared/types/settings';
+import type { AccentSettings, AppSettings, HotkeyBinding, MouseStopClickOption, ThemeMode, UiPreferences } from '$shared/types/settings';
 import type { TransposeMode } from '$shared/types/midi';
-import { DEFAULT_APP_SETTINGS, createDefaultSettings } from '$shared/defaults/settings';
+import { DEFAULT_APP_SETTINGS, accentSettings, createDefaultSettings } from '$shared/defaults/settings';
 import { getAutoCorrectTicks, getDefaultAutoCorrectThreshold, resolveAutoCorrectThreshold } from '$shared/defaults/autoCorrect';
 import { api } from '../backend/index.js';
+import { saveUiPreferences } from '../backend/preferences.js';
 import { notificationCenter } from '../ui/notificationCenter.svelte';
 import { themeStore } from './themeStore.svelte.js';
 import { updateStore } from './updateStore.svelte.js';
@@ -96,9 +97,7 @@ class SettingsStore {
         this.settings = { ...createDefaultSettings(), ...remote };
         this.settings.repressGapMs = normalizeRepressGapMs(remote.repressGapMs);
       }
-      if (this.settings.accentColor) {
-        themeStore.setAccentColor(this.settings.accentColor);
-      }
+      themeStore.setAccentColor(accentSettings(this.settings.ui).accentColor);
       if (this.settings.theme) {
         themeStore.setTheme(this.settings.theme);
       }
@@ -177,7 +176,7 @@ class SettingsStore {
       if (!await api.settings.updateSettings({
         onboardingCompleted: true,
         telemetryOptIn,
-        ui: { ...preferences, lastViewedPage: 'songs', selectedPlaylistId: 'songs' },
+        ui: { ...accentSettings(ui), ...preferences, lastViewedPage: 'songs', selectedPlaylistId: 'songs' },
       })) {
         throw new Error('Unable to save setup completion.');
       }
@@ -274,6 +273,12 @@ class SettingsStore {
     }
   }
 
+  applyAccent(accent: AccentSettings) {
+    this.settings.ui = { ...this.settings.ui, ...accent };
+    themeStore.setAccentColor(accent.accentColor);
+    saveUiPreferences(accent);
+  }
+
   update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
     if (key === 'repressGapMs') value = normalizeRepressGapMs(value) as AppSettings[K];
     if ((key === 'overlapBehavior' || key === 'repressGapMs') && this.settings[key] === value) return;
@@ -282,9 +287,7 @@ class SettingsStore {
       void this.saveOverlapSettings({ [key]: value });
       return;
     }
-    if (key === 'accentColor' && typeof value === 'string') {
-      themeStore.setAccentColor(value);
-    } else if (key === 'theme' && typeof value === 'string') {
+    if (key === 'theme' && typeof value === 'string') {
       themeStore.setTheme(value);
     } else if (key === 'autoEnableListenMode' && typeof value === 'boolean') {
       this.onAutoEnableListenModeChanged?.(value);
@@ -308,9 +311,6 @@ class SettingsStore {
 
   updateMultiple(partial: Partial<AppSettings>) {
     this.settings = { ...this.settings, ...partial };
-    if (partial.accentColor) {
-      themeStore.setAccentColor(partial.accentColor);
-    }
     if (partial.theme) {
       themeStore.setTheme(partial.theme);
     }
@@ -531,7 +531,7 @@ class SettingsStore {
       this.syncHotkeys();
       void this.syncMidiFolder();
       themeStore.setTheme(this.settings.theme);
-      themeStore.setAccentColor(this.settings.accentColor);
+      themeStore.setAccentColor(accentSettings(this.settings.ui).accentColor);
       this.onDoNotRepeatPlayedSongsChanged?.(this.settings.doNotRepeatPlayedSongs);
       updateStore.configureTimer(this.settings, false);
       logger.setVerbosity(this.settings.crashLogVerbosity);

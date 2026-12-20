@@ -1,0 +1,91 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Auto MIDI Player</title>
+    <style>
+      html, body, canvas { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+      canvas { display: block; cursor: none; touch-action: none; image-rendering: pixelated; }
+      #overlay { pointer-events: none; }
+      #cursor {
+        position: fixed;
+        inset: 0 auto auto 0;
+        z-index: 1;
+        will-change: transform;
+      }
+      #liquid { fill: var(--sample); }
+      #pill {
+        position: fixed;
+        inset: 0 auto auto 0;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        height: 34px;
+        padding: 0 13px 0 7px;
+        border-radius: 99px;
+        box-shadow: 0 2px 9px #0005;
+        background: #1c1c1c;
+        color: #fff;
+        font: 600 12px ui-monospace, Consolas, monospace;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        user-select: none;
+        pointer-events: none;
+        will-change: transform;
+      }
+      #swatch { width: 20px; height: 20px; border-radius: 50%; background: var(--sample); box-shadow: 0 1px 5px #000a; }
+      #toast {
+        --bg-dialog: #1f1f1f;
+        --text-primary: #fff;
+        --text-secondary: #ffffffb3;
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        width: min(360px, 100vw - 32px);
+        pointer-events: none;
+        user-select: none;
+        transition: translate var(--anim-normal) cubic-bezier(0.22, 1, 0.36, 1);
+        font-family: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      }
+      #toast.light {
+        --bg-dialog: #e0e0e0;
+        --text-primary: #161616;
+        --text-secondary: #000000b3;
+      }
+      #toast[hidden] { display: none; }
+      #toast.preparing { animation: none; visibility: hidden; }
+      /* Clear the right inset and the shadow, independently of the entrance animation. */
+      #toast.offscreen { translate: calc(100% + 64px) 0; }
+      #toast .toast-icon { color: #1db954; }
+      #toast.light .toast-icon { color: #108348; }
+      @media (prefers-reduced-motion: reduce) {
+        #toast { animation: none; transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas></canvas>
+    <div id="toast" class="snackbar-card" role="status" hidden>
+      <div class="card-main">
+        <svg class="toast-icon" viewBox="0 0 20 20" aria-hidden="true">
+          <use href="#body" fill="currentColor" />
+        </svg>
+        <div class="text-stack">
+          <div class="primary-text"></div>
+          <div class="secondary-text"></div>
+        </div>
+      </div>
+    </div>
+    <div id="overlay" style="visibility: hidden">
+      <svg id="cursor" width="20" height="20" viewBox="0 0 20 20" fill="#171717" aria-hidden="true">
+        <defs><clipPath id="glass"><path id="chamber" /></clipPath></defs>
+        <path id="rim" fill="none" stroke="white" stroke-width="1.8" />
+        <path id="body" fill-rule="evenodd" />
+        <rect id="liquid" width="20" height="20" clip-path="url(#glass)" />
+      </svg>
+      <div id="pill"><span id="swatch"></span><span id="value"></span></div>
+    </div>
+    <script type="module" src="./eyedropper.ts"></script>
+  </body>
+</html>

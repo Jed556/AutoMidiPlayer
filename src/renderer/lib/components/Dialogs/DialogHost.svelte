@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import { easedDialogResize } from '../../actions/easedDialogResize';
   import { dialogBackdrop, dialogScaleIn, dialogScaleOut } from '../../utils/transitions';
@@ -15,8 +16,10 @@
   import SheetLegendDialog from './SheetLegendDialog.svelte';
   import PlaylistDialog from './PlaylistDialog.svelte';
   import ReleaseNotesDialog from './ReleaseNotesDialog.svelte';
+  import AccentColorPicker from '../Settings/AccentColorPicker.svelte';
 
   let { onreset }: { onreset: () => Promise<void> } = $props();
+  let colorPicker = $state<ReturnType<typeof AccentColorPicker>>();
 
   function handleBackdrop(e: MouseEvent) {
     if (e.target === e.currentTarget) {
@@ -26,6 +29,7 @@
 
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && uiStore.activeDialog) {
+      if (colorPicker?.cancelSampling()) return;
       uiStore.closeDialog();
     }
   }
@@ -33,10 +37,11 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-{#if uiStore.activeDialog}
+{#snippet dialog(content: Snippet, onhidden?: () => void)}
   <div
     class="dialog-backdrop"
-    transition:dialogBackdrop
+    transition:dialogBackdrop|global
+    onoutroend={onhidden}
     onclick={handleBackdrop}
     role="presentation"
   >
@@ -44,43 +49,54 @@
       class="dialog-box dialog-{uiStore.activeDialog}"
       use:easedDialogResize={['fileIssues', 'sourceAccount', 'sourceHealth'].includes(uiStore.activeDialog)}
       style={uiStore.dialogData?.dialogMaxWidth ? `max-width: ${uiStore.dialogData.dialogMaxWidth}px;` : undefined}
-      in:dialogScaleIn
-      out:dialogScaleOut
+      in:dialogScaleIn|global
+      out:dialogScaleOut|global
       role="dialog"
       aria-modal="true"
       aria-labelledby={uiStore.activeDialog === 'sourceHealth' ? 'source-health-title'
+        : uiStore.activeDialog === 'accentColor' ? 'accent-picker-title'
         : uiStore.activeDialog === 'accessibility' ? 'accessibility-title' : undefined}
       aria-describedby={uiStore.activeDialog === 'accessibility' ? 'accessibility-description' : undefined}
     >
-      {#if uiStore.activeDialog === 'edit'}
-        <EditDialog />
-      {:else if uiStore.activeDialog === 'update'}
-        <UpdateDialog />
-      {:else if uiStore.activeDialog === 'fileIssues'}
-        <FileIssuesDialog />
-      {:else if uiStore.activeDialog === 'sourceAccount'}
-        {#key uiStore.dialogData.id}<SourceAccountDialog source={uiStore.dialogData} />{/key}
-      {:else if uiStore.activeDialog === 'sourceHealth'}
-        {#key uiStore.dialogData.id}<SourceHealthDialog source={uiStore.dialogData} />{/key}
-      {:else if uiStore.activeDialog === 'resetConfirm'}
-        <ResetConfirmDialog {onreset} />
-      {:else if uiStore.activeDialog === 'licenses'}
-        <ThirdPartyLicensesDialog />
-      {:else if uiStore.activeDialog === 'action'}
-        <ActionDialog />
-      {:else if uiStore.activeDialog === 'accessibility'}
-        <AccessibilityDialog />
-      {:else if uiStore.activeDialog === 'pedalSettings'}
-        <PedalSettingsDialog />
-      {:else if uiStore.activeDialog === 'sheetLegend'}
-        <SheetLegendDialog />
-      {:else if uiStore.activeDialog === 'playlist'}
-        <PlaylistDialog />
-      {:else if uiStore.activeDialog === 'releaseNotes'}
-        <ReleaseNotesDialog />
-      {/if}
+      {@render content()}
     </div>
   </div>
+{/snippet}
+
+{#if uiStore.activeDialog === 'accentColor'}
+  <!-- Keep the draft mounted while the dialog transitions away for screen capture. -->
+  <AccentColorPicker bind:this={colorPicker} {...uiStore.dialogData} {dialog} />
+{:else if uiStore.activeDialog}
+  {#snippet content()}
+    {#if uiStore.activeDialog === 'edit'}
+      <EditDialog />
+    {:else if uiStore.activeDialog === 'update'}
+      <UpdateDialog />
+    {:else if uiStore.activeDialog === 'fileIssues'}
+      <FileIssuesDialog />
+    {:else if uiStore.activeDialog === 'sourceAccount'}
+      {#key uiStore.dialogData.id}<SourceAccountDialog source={uiStore.dialogData} />{/key}
+    {:else if uiStore.activeDialog === 'sourceHealth'}
+      {#key uiStore.dialogData.id}<SourceHealthDialog source={uiStore.dialogData} />{/key}
+    {:else if uiStore.activeDialog === 'resetConfirm'}
+      <ResetConfirmDialog {onreset} />
+    {:else if uiStore.activeDialog === 'licenses'}
+      <ThirdPartyLicensesDialog />
+    {:else if uiStore.activeDialog === 'action'}
+      <ActionDialog />
+    {:else if uiStore.activeDialog === 'accessibility'}
+      <AccessibilityDialog />
+    {:else if uiStore.activeDialog === 'pedalSettings'}
+      <PedalSettingsDialog />
+    {:else if uiStore.activeDialog === 'sheetLegend'}
+      <SheetLegendDialog />
+    {:else if uiStore.activeDialog === 'playlist'}
+      <PlaylistDialog />
+    {:else if uiStore.activeDialog === 'releaseNotes'}
+      <ReleaseNotesDialog />
+    {/if}
+  {/snippet}
+  {@render dialog(content)}
 {/if}
 
 <style>
@@ -113,6 +129,10 @@
 
   .dialog-box.dialog-edit {
     width: 620px;
+  }
+
+  .dialog-box.dialog-accentColor {
+    width: 336px;
   }
 
   .dialog-box.dialog-update {

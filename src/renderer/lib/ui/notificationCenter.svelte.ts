@@ -13,6 +13,7 @@ export interface ToastNotification {
   title: string;
   message?: string;
   durationMs?: number;
+  dismissible?: boolean;
   action?: {
     label: string;
     onClick: () => void;
@@ -84,6 +85,7 @@ class NotificationCenter {
         this.timerMap.set(id, { timerId, startTime: Date.now(), remainingMs: durationMs });
       }
     }
+    return id;
   }
 
   dismiss(id: string) {

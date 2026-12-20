@@ -355,8 +355,8 @@
   }
 
   function handleGlobalKeydown(e: KeyboardEvent) {
-    // Space activates the focused permission button without toggling playback.
-    if (uiStore.activeDialog === 'accessibility') return;
+    // Let Space activate the focused dialog control without toggling playback.
+    if (uiStore.activeDialog === 'accessibility' || uiStore.activeDialog === 'accentColor') return;
     if (updateStore.isApplyingUpdate) {
       if (e.key === 'F5' || (e.ctrlKey && e.key.toLowerCase() === 'r')) e.preventDefault();
       return;
@@ -577,7 +577,7 @@
 {/if}
 
 {#if startupReady}
-<div class="app-root" inert={showStartup || showOnboarding}>
+<div class="app-root" inert={showStartup || showOnboarding || uiStore.activeDialog === 'accentColor'}>
   <!-- Frameless Title Bar -->
   <TitleBar />
 
@@ -637,10 +637,6 @@
   <!-- Bottom Player Bar -->
   <PlayerControlPanel />
 
-  <!-- Global Modals & Notifications -->
-  <DialogHost onreset={clearAppData} />
-  <TooltipHost pedals={playbackStore.pedals} />
-
   {#if isMidiDragActive}
     <div class="midi-drag-overlay" aria-hidden="true">
       <div class="midi-drag-card">
@@ -659,6 +655,9 @@
 {/if}
 
 {#if !showStartup}
+  <!-- Setup and the player share the same dialog transitions and tooltip layer. -->
+  <DialogHost onreset={clearAppData} />
+  <TooltipHost pedals={playbackStore.pedals} />
   <ToastContainer />
 {/if}
 

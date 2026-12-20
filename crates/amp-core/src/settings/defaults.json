@@ -3,6 +3,9 @@
   "midiInputPortId": null,
   "customSoundFontPaths": [],
   "ui": {
+    "accentColor": "#1DB954",
+    "customAccentColor": null,
+    "useCustomAccentColor": false,
     "animationTiming": 0.2,
     "pedalsEnabled": true,
     "libraryWidth": 80,
@@ -38,7 +41,6 @@
     }
   },
   "theme": "Dark",
-  "accentColor": "#1DB954",
   "reducePianoRollEffects": false,
   "smoothScrolling": true,
   "minimizeToTray": false,

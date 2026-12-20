@@ -32,6 +32,7 @@
   const iconModules = import.meta.glob<{
     default: Component<any>;
     metadata?: IconMetadata;
+    hasFilledVariant?: boolean;
   }>('../components/Icons/*Icon.svelte', { eager: true });
   // Existing component families use their established catalog names.
   const componentKeys: Record<string, string> = {
@@ -159,6 +160,11 @@
   let spamInterval: ReturnType<typeof setInterval> | null = null;
   let loopInterval: ReturnType<typeof setInterval> | null = null;
 
+  function supportsFilled(key: string) {
+    return Boolean(standaloneIcons[key]?.hasFilledVariant || ICONS[key]?.filledPaths?.length ||
+      (ICONS[key] && isAnimatedIcon(key) && !/^Volume[0-3]$/.test(key)));
+  }
+
   // Filtered List
   let filteredIcons = $derived.by(() => {
     let list = ALL_ICON_KEYS;
@@ -173,9 +179,7 @@
     } else if (activeCategory === 'ui') {
       list = list.filter(k => isUIIcon(k));
     } else if (activeCategory === 'filled') {
-      list = list.filter(
-        k => Boolean(ICONS[k]?.filledPaths && ICONS[k].filledPaths!.length > 0) || (isAnimatedIcon(k) && Boolean(ICONS[k]) && !/^Volume[0-3]$/.test(k))
-      );
+      list = list.filter(supportsFilled);
     }
 
     // 2. Search Query Filter
@@ -189,11 +193,7 @@
   let animatedCount = $derived(ALL_ICON_KEYS.filter(k => isAnimatedIcon(k)).length);
   let mediaCount = $derived(ALL_ICON_KEYS.filter(k => isMediaIcon(k)).length);
   let uiCount = $derived(ALL_ICON_KEYS.filter(k => isUIIcon(k)).length);
-  let filledCount = $derived(
-    ALL_ICON_KEYS.filter(
-      k => Boolean(ICONS[k]?.filledPaths && ICONS[k].filledPaths!.length > 0) || (isAnimatedIcon(k) && Boolean(ICONS[k]) && !/^Volume[0-3]$/.test(k))
-    ).length
-  );
+  let filledCount = $derived(ALL_ICON_KEYS.filter(supportsFilled).length);
 
   // Selected Icon Metadata
   let isSelectedAnimated = $derived(isAnimatedIcon(selectedIcon));
@@ -226,12 +226,7 @@
   );
 
   let selectedDef = $derived(ICONS[selectedIcon] || { viewBox: '0 0 24 24', paths: [] });
-  let hasFilledVariant = $derived(
-    Boolean(
-      (selectedDef.filledPaths && selectedDef.filledPaths.length > 0) ||
-      (isAnimatedIcon(selectedIcon) && Boolean(ICONS[selectedIcon]) && !/^Volume[0-3]$/.test(selectedIcon))
-    )
-  );
+  let hasFilledVariant = $derived(supportsFilled(selectedIcon));
   let displayedPaths = $derived(
     isFilled && selectedDef.filledPaths && selectedDef.filledPaths.length > 0
       ? selectedDef.filledPaths
@@ -400,7 +395,8 @@
   let codeSnippet = $derived.by(() => {
     if (standaloneIcon) {
       const params = currentMetadata?.params.map(p => ` ${p.id}={${JSON.stringify(paramValues[p.id] ?? p.defaultValue)}}`).join('') || '';
-      return `<${selectedIcon}Icon size={${heroSize}}${params} />`;
+      const variant = hasFilledVariant && isFilled ? ' filled' : '';
+      return `<${selectedIcon}Icon size={${heroSize}}${variant}${params} />`;
     }
     let props = `name="${selectedIcon}" size={${heroSize}}`;
     if (isSelectedVolume) props += ` volume={${paramValues.volume}}`;
@@ -584,6 +580,7 @@
     } else {
       const isExplicitVariant =
         /^Volume[0-3]$/.test(key) ||
+        key === 'Eyedropper' ||
         key === 'PlugConnected24' ||
         key === 'PlugDisconnected24' ||
         key === 'Play' ||
@@ -694,6 +691,7 @@
           {#if standaloneIcon}
             {@const StandaloneIcon = standaloneIcon}
             <StandaloneIcon {...paramValues} hovered={heroHovered || heroFocused || Boolean(paramValues.hovered)}
+              filled={hasFilledVariant ? isFilled : paramValues.filled}
               size={heroSize} duration={effectiveDuration} trigger={triggerCount} />
           {:else}
           <FluentIcon
@@ -808,6 +806,7 @@
                   {#if param.type === 'slider'}
                     <div class="slider-container">
                       <Slider
+                        ariaLabel={param.label}
                         min={param.min}
                         max={param.max}
                         step={param.step || 1}

@@ -1,5 +1,6 @@
 export { default as AutoplayIcon } from './AutoplayIcon.svelte';
 export { default as DeleteIcon } from './DeleteIcon.svelte';
+export { default as EyedropperIcon } from './EyedropperIcon.svelte';
 export { default as FluentIcon } from './FluentIcon.svelte';
 export { default as FolderIcon } from './FolderIcon.svelte';
 export { default as FolderLinkIcon } from './FolderLinkIcon.svelte';

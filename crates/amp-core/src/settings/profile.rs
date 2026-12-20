@@ -6,6 +6,7 @@ use std::{fs, io::Write, path::Path};
 
 const STATE: &str = "state.json";
 const PENDING: &str = ".amp-profile-upgrade.json";
+const ACCENT_FIELDS: [&str; 3] = ["accentColor", "customAccentColor", "useCustomAccentColor"];
 const AUDIO_FIELDS: [&str; 5] = [
     "synthMode",
     "soundFontGapFilling",
@@ -77,6 +78,22 @@ pub(super) fn validate(value: &Value) -> Result<(), String> {
 /// profile, each explicit new value wins, including false, zero and empty lists.
 /// Leave unknown fields in their original section for future versions.
 pub(super) fn restore_preferences(document: &mut Value) {
+    restore_accents(document);
+    restore_audio_and_input(document);
+}
+
+// Resolve existing root-level accents before merging in bundled defaults.
+fn restore_accents(document: &mut Value) {
+    for key in ACCENT_FIELDS {
+        if let Some(value) = document.as_object_mut().unwrap().remove(key) {
+            if document["ui"].get(key).is_none() {
+                document["ui"][key] = value;
+            }
+        }
+    }
+}
+
+fn restore_audio_and_input(document: &mut Value) {
     fn take(document: &mut Value, section: &str, key: &str) -> Option<Value> {
         let root = document.as_object_mut()?;
         let fields = root.get_mut(section)?.as_object_mut()?;
@@ -138,6 +155,9 @@ impl Files {
                     for (name, item) in value.as_object().unwrap() {
                         match name.as_str() {
                             "animationTiming" | "locale" => settings["ui"][name] = item.clone(),
+                            field if ACCENT_FIELDS.contains(&field) => {
+                                settings["ui"][name] = item.clone()
+                            }
                             "pedalsEnabled" => settings["input"][name] = item.clone(),
                             "playback" => {
                                 for (field, v) in item.as_object().unwrap() {
@@ -209,9 +229,23 @@ impl Upgrade {
     fn install(&self, path: &Path, db: &LibraryDatabase) -> Result<Value, String> {
         let mut document = self.document.clone();
         validate(&document)?;
-        restore_preferences(&mut document);
+        restore_audio_and_input(&mut document);
         let songs = take_ids(&mut document, "/ui", "librarySongOrder")?;
         let queue = take_ids(&mut document, "/ui/playback", "shuffledSongIds")?;
+        // A journal written before accents moved into ui may already have
+        // installed its old settings file. Reconstruct it from the journal.
+        let prior = if ACCENT_FIELDS.iter().any(|key| document.get(key).is_some()) {
+            let settings = Files::split(&document)?.settings;
+            restore_accents(&mut document);
+            for key in ACCENT_FIELDS {
+                if document["ui"].get(key).is_none() {
+                    document["ui"][key] = super::defaults::document()["ui"][key].clone();
+                }
+            }
+            Some(settings)
+        } else {
+            None
+        };
         let expected = Files::split(&document)?;
         if expected.combined() != document {
             return Err("The settings and state split would lose data".into());
@@ -219,10 +253,12 @@ impl Upgrade {
         let current = Files::load(path)?;
         // A previous build may have installed its split settings just before
         // interruption. Accept only that exact layout, never unrelated edits.
-        let mut previous_settings = expected.settings.clone();
-        restore_preferences(&mut previous_settings);
+        let mut previous_settings = prior.unwrap_or_else(|| expected.settings.clone());
+        let installed = current.settings == previous_settings;
+        restore_audio_and_input(&mut previous_settings);
         if (current.settings != self.original.settings
             && current.settings != expected.settings
+            && !installed
             && current.settings != previous_settings)
             || (current.state != self.original.state && current.state != expected.state)
         {

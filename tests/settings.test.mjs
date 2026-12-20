@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { compileModule } from 'svelte/compiler';
-import { DEFAULT_APP_SETTINGS, createDefaultSettings } from '../src/shared/defaults/settings.ts';
+import { DEFAULT_APP_SETTINGS, accentSettings, createDefaultSettings } from '../src/shared/defaults/settings.ts';
 import * as autoCorrect from '../src/shared/defaults/autoCorrect.ts';
 import { getAutoCorrectTicks, getDefaultAutoCorrectThreshold, resolveAutoCorrectThreshold } from '../src/shared/defaults/autoCorrect.ts';
 
@@ -66,9 +66,10 @@ async function harness(initial = {}) {
     },
   };
   const mocks = {
-    '$shared/defaults/settings': { DEFAULT_APP_SETTINGS, createDefaultSettings },
+    '$shared/defaults/settings': { DEFAULT_APP_SETTINGS, accentSettings, createDefaultSettings },
     '$shared/defaults/autoCorrect': autoCorrect,
     '../backend/index.js': { api },
+    '../backend/preferences.js': { saveUiPreferences: ui => api.settings.updateSettings({ ui }) },
     '../ui/notificationCenter.svelte': { notificationCenter: { info: noop, success: noop, error: (...args) => errors.push(args) } },
     './themeStore.svelte.js': { themeStore: { setAccentColor: value => themeCalls.push(['accent', value]), setTheme: value => themeCalls.push(['theme', value]) } },
     './updateStore.svelte.js': { updateStore: { configureTimer: noop } },
@@ -87,6 +88,30 @@ async function harness(initial = {}) {
   delete globalThis[key];
   return { store, api, folderCalls, errors, telemetryCalls, themeCalls, saved: () => saved, setLayouts: counts => { keyboardLayouts = layouts(...counts); } };
 }
+
+test('switching presets and restarting keeps the custom swatch available for recall', async () => {
+  const h = await harness();
+  const writes = [];
+  const save = h.api.settings.updateSettings;
+  h.api.settings.updateSettings = async patch => { writes.push(patch); return save(patch); };
+  h.api.settings.updateSongDefaults = () => assert.fail('Accent changes must not resync playback');
+  const custom = { accentColor: '#3B0A7C', customAccentColor: '#3B0A7C', useCustomAccentColor: true };
+  const blue = { ...custom, accentColor: '#0078D4', useCustomAccentColor: false };
+  h.store.applyAccent(custom);
+  h.store.applyAccent(blue);
+  await settle();
+  assert.deepEqual(writes, [{ ui: custom }, { ui: blue }]);
+  assert.equal(h.store.settings.ui.locale, DEFAULT_APP_SETTINGS.ui.locale);
+  assert.deepEqual(h.themeCalls, [['accent', '#3B0A7C'], ['accent', '#0078D4']]);
+  const restored = await harness(h.saved());
+  await restored.store.init();
+  assert.equal(restored.store.settings.ui.customAccentColor, '#3B0A7C');
+  assert.equal(restored.store.settings.ui.useCustomAccentColor, false);
+  assert.deepEqual(restored.themeCalls[0], ['accent', '#0078D4']);
+  restored.store.applyAccent(custom);
+  assert.deepEqual(restored.themeCalls.at(-1), ['accent', '#3B0A7C']);
+  assert.equal(restored.saved().ui.useCustomAccentColor, true);
+});
 
 test('reset restores preferences while retaining the live session, game and onboarding state', async () => {
   const session = { onboardingCompleted: true, activeGameId: 'game', selectedInstrumentIds: { game: 'instrument' },
@@ -221,7 +246,7 @@ test('song, note, hotkey and full resets restore the shared defaults without mut
   assert.deepEqual(JSON.parse(JSON.stringify(h.store.settings.ui)), original.ui);
   h.store.settings.ui.studio.zoomX = 250;
   assert.deepEqual(DEFAULT_APP_SETTINGS, original, 'Reset settings must own their nested objects');
-  assert.deepEqual(h.themeCalls.slice(-2), [['theme', original.theme], ['accent', original.accentColor]]);
+  assert.deepEqual(h.themeCalls.slice(-2), [['theme', original.theme], ['accent', original.ui.accentColor]]);
 });
 
 test('reset controls follow changed defaults rather than copying fallback literals', async (t) => {
@@ -229,7 +254,7 @@ test('reset controls follow changed defaults rather than copying fallback litera
   t.after(() => Object.assign(DEFAULT_APP_SETTINGS, original));
   Object.assign(DEFAULT_APP_SETTINGS, { defaultTranspose: 'Up', defaultSpeed: 0.8,
     defaultHoldNotes: true, defaultMergeNotes: false, defaultMergeToleranceMs: 135,
-    defaultTapThresholdMs: 55, repressGapMs: 37, theme: 'Light', accentColor: '#112233' });
+    defaultTapThresholdMs: 55, repressGapMs: 37, theme: 'Light', ui: { ...original.ui, accentColor: '#112233' } });
   const h = await harness();
   await h.store.init();
   h.store.settings.defaultSpeed = 3;
@@ -597,8 +622,9 @@ test('Finish awaits saved preferences and native song defaults before importing,
       { filePath: 'C:/MIDIs-other/Unrelated.mid' },
     ];
   };
+  const accent = { accentColor: '#0078D4', customAccentColor: '#102030', useCustomAccentColor: false };
   const finishing = h.store.finishOnboarding(
-    { midiFolder: 'C:/MIDIs/', defaultHoldNotes: true, defaultSpeed: 0.75, theme: 'System', accentColor: '#0078D4' },
+    { midiFolder: 'C:/MIDIs/', defaultHoldNotes: true, defaultSpeed: 0.75, theme: 'System', ui: { ...accent, libraryWidth: 52 } },
     { locale: 'zh-CN', animationTiming: 0.1 },
   );
   await settle();
@@ -609,13 +635,13 @@ test('Finish awaits saved preferences and native song defaults before importing,
   assert.equal(calls[2][1].defaultHoldNotes, true);
   assert.equal(calls[2][1].defaultSpeed, 0.75);
   assert.equal(calls[1][1].theme, 'System');
-  assert.equal(calls[1][1].accentColor, '#0078D4');
+  assert.equal('accentColor' in calls[1][1], false);
   assert.equal(h.store.settings.onboardingCompleted, false);
   finishDefaults(true);
   assert.equal(await finishing, 2, 'Count only songs in the selected folder, including subfolders');
   assert.deepEqual(calls.slice(3), [
     ['scan', 'C:/MIDIs/'], ['watch', 'C:/MIDIs/'],
-    ['settings', { onboardingCompleted: true, telemetryOptIn: false, ui: { locale: 'zh-CN', animationTiming: 0.1, lastViewedPage: 'songs', selectedPlaylistId: 'songs' } }],
+    ['settings', { onboardingCompleted: true, telemetryOptIn: false, ui: { ...accent, locale: 'zh-CN', animationTiming: 0.1, lastViewedPage: 'songs', selectedPlaylistId: 'songs' } }],
   ]);
   assert.equal(h.store.settings.onboardingCompleted, true);
 });

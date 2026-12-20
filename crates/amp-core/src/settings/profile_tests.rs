@@ -57,7 +57,7 @@ fn mixed_profile() -> Value {
 
 #[test]
 fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success() {
-    for phase in 0..=5 {
+    for phase in 0..=7 {
         let profile = Profile::new();
         let db = profile.database();
         let sql = Connection::open(db.path()).unwrap();
@@ -75,6 +75,14 @@ fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success(
             let original = Files::load(&path).unwrap();
             let mut document = SettingsStore::defaults();
             super::merge(&mut document, &mixed_profile());
+            if phase >= 6 {
+                // An interrupted build from before the custom accent picker.
+                let ui = document["ui"].as_object_mut().unwrap();
+                ui.remove("accentColor");
+                ui.remove("customAccentColor");
+                ui.remove("useCustomAccentColor");
+                document["accentColor"] = json!("#123456");
+            }
             document["_migrations"]["databasePreferences"] = json!(true);
             write_json_atomic(&journal, &json!({"original":original, "document":document}))
                 .unwrap();
@@ -95,7 +103,7 @@ fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success(
                 write_json_atomic(&state, &expected.state).unwrap();
                 if phase >= 4 {
                     let mut settings = serde_json::to_value(expected).unwrap()["settings"].take();
-                    if phase == 5 {
+                    if phase == 5 || phase == 7 {
                         // The previous release finished splitting the files but
                         // stopped before removing its journal.
                         let audio = settings.as_object_mut().unwrap().remove("audio").unwrap();
@@ -117,6 +125,10 @@ fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success(
         assert!(!journal.exists());
         let prefs = profile.read("settings.json");
         let session = profile.read("state.json");
+        if phase >= 6 {
+            assert_eq!(prefs["ui"]["accentColor"], "#123456");
+            assert!(prefs.get("accentColor").is_none());
+        }
         assert_eq!(prefs["audio"]["volume"], 0.75);
         assert_eq!(prefs["audio"]["synthMode"], "raw");
         assert_eq!(prefs["audio"]["soundFontId"], "custom");
@@ -191,7 +203,12 @@ fn split_profile_keeps_audio_and_pedals_across_launch_edits_and_reset() {
     let store = profile.open(&db).unwrap();
     assert_eq!(store.get().unwrap(), launch);
     let prefs = profile.read("settings.json");
-    assert_eq!(prefs["ui"], json!({"locale":"zh-CN","animationTiming":0.1}));
+    assert_eq!(
+        prefs["ui"],
+        json!({"locale":"zh-CN","animationTiming":0.1,
+            "accentColor":SettingsStore::defaults()["ui"]["accentColor"],
+            "customAccentColor":null,"useCustomAccentColor":false})
+    );
     assert_eq!(prefs["audio"], audio);
     assert_eq!(prefs["input"], json!({"pedalsEnabled":false}));
     let compact = prefs.to_string();
@@ -222,6 +239,54 @@ fn split_profile_keeps_audio_and_pedals_across_launch_edits_and_reset() {
         defaults["ui"]["playback"]["volume"]
     );
     assert_eq!(fs::read_to_string(state).unwrap(), session);
+}
+
+#[test]
+fn accents_live_in_ui_preferences_and_survive_switching_and_reopening() {
+    let profile = Profile::new();
+    let db = profile.database();
+    let path = profile.path();
+    let old = json!({
+        "accentColor":"#314159", "customAccentColor":"#314159", "useCustomAccentColor":true,
+        "ui":{"locale":"zh-CN","animationTiming":0.15}
+    });
+    write_json_atomic(&path, &old).unwrap();
+    let launch = SettingsStore::read_for_launch(&path).unwrap();
+    assert_eq!(launch["ui"]["accentColor"], "#314159");
+    assert_eq!(profile.read("settings.json"), old);
+    let store = profile.open(&db).unwrap();
+    assert_eq!(store.get().unwrap(), launch);
+    let state = profile.read("state.json");
+    store
+        .update(&json!({"ui":{"accentColor":"#0078D4","useCustomAccentColor":false}}))
+        .unwrap();
+    let mut prefs = profile.read("settings.json");
+    assert_eq!(
+        prefs["ui"],
+        json!({
+            "accentColor":"#0078D4", "customAccentColor":"#314159", "useCustomAccentColor":false,
+            "locale":"zh-CN", "animationTiming":0.15
+        })
+    );
+    for field in ["accentColor", "customAccentColor", "useCustomAccentColor"] {
+        assert!(prefs.get(field).is_none());
+        assert!(state["ui"].get(field).is_none());
+    }
+    // Explicit new values win even when the old fields are still present.
+    prefs["accentColor"] = json!("#FFFFFF");
+    prefs["useCustomAccentColor"] = json!(true);
+    write_json_atomic(&path, &prefs).unwrap();
+    let reopened = profile.open(&db).unwrap();
+    assert_eq!(reopened.get().unwrap(), store.get().unwrap());
+    reopened.reset().unwrap();
+    let reset = profile.read("settings.json");
+    assert_eq!(
+        reset["ui"]["accentColor"],
+        SettingsStore::defaults()["ui"]["accentColor"]
+    );
+    assert_eq!(reset["ui"]["customAccentColor"], Value::Null);
+    assert_eq!(reset["ui"]["useCustomAccentColor"], false);
+    assert_eq!(profile.read("state.json"), state);
 }
 
 #[test]

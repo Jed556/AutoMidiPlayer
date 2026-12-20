@@ -23,6 +23,9 @@
   let { isResizing = false }: Props = $props();
 
   let searchQuery = $state('');
+  const id = $props.id();
+  const queueCount = $derived(playbackStore.queue.length);
+  const badgeWidth = $derived(Math.max(16, 8 + String(queueCount).length * 7));
 
   // Primary Page Navigation Items (6 tabs: tracks, studio, sheet, instrument, queue, discover)
   let navItems = $derived([
@@ -151,6 +154,25 @@
 
 </script>
 
+{#snippet queueBadge(iconSize = 0)}
+  <svg class="queue-badge" class:compact={iconSize > 0} width={badgeWidth} height="16" aria-hidden="true">
+    <defs>
+      <mask id="{id}-count">
+        <rect width={badgeWidth} height="16" fill="white" />
+        <text x={badgeWidth / 2} y="12" text-anchor="middle" fill="black">{queueCount}</text>
+      </mask>
+      {#if iconSize}
+        <!-- Clear the icon underneath the pill so the digits always reveal the drawer. -->
+        <mask id="{id}-icon" maskUnits="userSpaceOnUse" x="0" y="0" width={iconSize} height={iconSize}>
+          <rect width={iconSize} height={iconSize} fill="white" />
+          <rect x={iconSize + 9 - badgeWidth} y="-7" width={badgeWidth + 2} height="18" rx="9" fill="black" />
+        </mask>
+      {/if}
+    </defs>
+    <rect width={badgeWidth} height="16" rx="8" fill="var(--accent)" mask="url(#{id}-count)" />
+  </svg>
+{/snippet}
+
 {#snippet newPlaylistButton()}
   <button
     type="button"
@@ -193,22 +215,20 @@
         {#each navItems as item (item.id)}
           {@const isActive = (uiStore.activeTab || '').toLowerCase() === item.id}
           {@const label = t(item.labelKey)}
+          {@const hasCount = item.badge && queueCount > 0}
+          {@const iconSize = isActive ? 28 : 24}
           <button
             class="nav-item"
             class:active={isActive}
             onclick={() => selectTab(item.id)}
-            aria-label={label}
+            aria-label={hasCount ? `${label} (${queueCount})` : label}
           >
             <div class="item-inner">
               <div class="icon-wrap" class:active={isActive}>
-                <FluentIcon
-                  name={item.icon}
-                  size={isActive ? 28 : 24}
-                  filled={isActive}
-                />
-                {#if item.badge && playbackStore.queue.length > 0}
-                  <span class="info-badge">{playbackStore.queue.length}</span>
-                {/if}
+                <span class="icon-art" style:mask={hasCount ? `url(#${id}-icon)` : undefined}>
+                  <FluentIcon name={item.icon} size={iconSize} filled={isActive} />
+                </span>
+                {#if hasCount}{@render queueBadge(iconSize)}{/if}
               </div>
 
               <div class="content-grid" class:collapsed={isActive}>
@@ -313,6 +333,7 @@
             <button
               class="nav-page-row"
               class:active={isActive}
+              aria-label={item.badge && queueCount > 0 ? `${label} (${queueCount})` : undefined}
               onclick={() => selectTab(item.id)}
             >
               <div class="page-row-icon" class:active={isActive}>
@@ -323,9 +344,7 @@
                 />
               </div>
               <span class="page-row-label">{label}</span>
-              {#if item.badge && playbackStore.queue.length > 0}
-                <span class="page-queue-badge">{playbackStore.queue.length}</span>
-              {/if}
+              {#if item.badge && queueCount > 0}{@render queueBadge()}{/if}
             </button>
           {/each}
         </nav>
@@ -755,22 +774,20 @@
     white-space: nowrap;
   }
 
-  .info-badge {
+  .icon-art { display: flex; }
+
+  .queue-badge {
+    flex: none;
+    margin-left: auto;
+    pointer-events: none;
+    font: 700 11px var(--font-family);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .queue-badge.compact {
     position: absolute;
     top: -6px;
     right: -10px;
-    background: var(--accent);
-    color: white;
-    font-size: 9px;
-    font-weight: 700;
-    border-radius: 10px;
-    min-width: 16px;
-    height: 16px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 4px;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
   }
 
   /* EXPANDED MODE (2-COLUMN & 3-COLUMN) */
@@ -911,22 +928,6 @@
 
   .three-column .page-row-label {
     font-size: 12px;
-  }
-
-  .page-queue-badge {
-    background: var(--accent);
-    color: #ffffff;
-    font-size: 10px;
-    font-weight: 700;
-    border-radius: 10px;
-    min-width: 16px;
-    height: 16px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 5px;
-    flex-shrink: 0;
-    margin-left: auto;
   }
 
   /* Playlists Section Header & Search */

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { themeStore, ACCENT_COLORS } from '../state/themeStore.svelte';
+  import { themeStore } from '../state/themeStore.svelte';
+  import AccentPalette from '../components/Settings/AccentPalette.svelte';
   import { animationStore, ANIMATION_PRESETS } from '../state/animationStore.svelte';
   import { settingsStore } from '../state/settingsStore.svelte';
   import { updateStore } from '../state/updateStore.svelte';
@@ -955,26 +956,7 @@
             <!-- Accent Color Palette -->
             <div class="setting-group">
               <span class="setting-label">{t('settings.accentColor')}</span>
-              <div class="color-palette">
-                {#each ACCENT_COLORS as color}
-                  <button
-                    type="button"
-                    class="color-dot"
-                    class:selected={themeStore.accentColor === color.value}
-                    style="background: {color.value};"
-                    onclick={() => {
-                      themeStore.setAccentColor(color.value);
-                      settingsStore.update('accentColor', color.value);
-                    }}
-                    title={color.name}
-                    aria-label={color.name}
-                  >
-                    {#if themeStore.accentColor === color.value}
-                      <FluentIcon name="Checkmark" size={12} />
-                    {/if}
-                  </button>
-                {/each}
-              </div>
+              <AccentPalette ui={settingsStore.settings.ui} onchange={accent => settingsStore.applyAccent(accent)} />
             </div>
 
             <!-- Animation Timing -->
@@ -2301,38 +2283,6 @@
   .update-badge {
     background: var(--accent, #1DB954);
     color: #ffffff;
-  }
-
-  /* Color palette */
-  .color-palette {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 0;
-    flex-wrap: wrap;
-  }
-
-  .color-dot {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    border: none;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #FFFFFF;
-    padding: 0;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-    transition: transform var(--transition-fast), filter var(--transition-fast);
-  }
-
-  .color-dot:hover:not(.selected) {
-    transform: scale(1.12);
-  }
-
-  .color-dot.selected {
-    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.6), 0 1px 4px rgba(0, 0, 0, 0.3);
   }
 
   .anim-control-wrap {

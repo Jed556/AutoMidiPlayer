@@ -211,14 +211,11 @@ pub fn map(
             settings[new] = json!(value);
         }
     }
-    for name in ["MidiFolder", "AccentColor"] {
-        if let Some(value) = raw.get(name) {
-            settings[if name == "MidiFolder" {
-                "midiFolder"
-            } else {
-                "accentColor"
-            }] = json!(value);
-        }
+    if let Some(value) = raw.get("MidiFolder") {
+        settings["midiFolder"] = json!(value);
+    }
+    if let Some(value) = raw.get("AccentColor") {
+        settings["ui"]["accentColor"] = json!(value);
     }
     if let Some(value) = number(raw, "DefaultSongSpeed").filter(|v| (0.1..=4.0).contains(v)) {
         settings["defaultSpeed"] = json!(value);

@@ -13,6 +13,7 @@
   } = $props();
 
   let wrapper = $state<HTMLDivElement>();
+  let portalRoot: HTMLDivElement;
   let surface = $state<HTMLDivElement>();
   let content = $state<HTMLDivElement>();
   let label = $state<HTMLElement>();
@@ -129,6 +130,15 @@
     tooltipManager.initGlobal();
   });
 
+  // A document z-index alone cannot cover an open top-layer menu. Keep
+  // the shared tooltip above popovers without taking focus or dismissing them.
+  $effect(() => {
+    if (!tooltipManager.isRendered) return;
+    const root = portalRoot;
+    root.showPopover();
+    return () => root.hidePopover();
+  });
+
   function registerBox(node: HTMLElement) {
     tooltipManager.registerTooltipElement(node);
     const observer = createFrameResizeObserver(() => tooltipManager.updatePosition());
@@ -142,7 +152,7 @@
   }
 </script>
 
-<div use:portal class="amp-tooltip-portal-root">
+<div use:portal bind:this={portalRoot} popover="manual" class="amp-tooltip-portal-root">
   {#if tooltipManager.isRendered}
     <div
       bind:this={wrapper}
@@ -206,6 +216,8 @@
     margin: 0;
     padding: 0;
     border: none;
+    background: transparent;
+    color: inherit;
     overflow: visible;
     pointer-events: none;
     z-index: 2147483647;

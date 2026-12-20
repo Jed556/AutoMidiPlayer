@@ -16,6 +16,7 @@ mod hotkey_format;
 mod playback_start;
 mod tray;
 mod system_info;
+mod eyedropper;
 mod process_monitor;
 mod updates;
 const PORTABLE_BUILD: bool = cfg!(all(windows, feature = "portable"));
@@ -2557,6 +2558,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(deep_link::DeepLinkState::default())
+        .manage(eyedropper::Picker::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // The first plugin runs before startup services or a second webview.
             if let Err(error) = tray::show(app) {
@@ -2971,6 +2973,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                eyedropper::window_destroyed(window);
+            }
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 discovery::cloudflare::close_sessions(window.app_handle());
             }
@@ -2997,6 +3002,15 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             desktop_open::open_macos_accessibility_settings,
             system_info::get_system_snapshot,
+            eyedropper::pick_screen_color,
+            eyedropper::eyedropper_prepare,
+            #[cfg(any(windows, target_os = "linux"))]
+            eyedropper::eyedropper_pixel,
+            eyedropper::eyedropper_dismissing,
+            eyedropper::eyedropper_frame,
+            eyedropper::eyedropper_ready,
+            eyedropper::eyedropper_enter,
+            eyedropper::eyedropper_finish,
             media_controls::sync_media_controls,
             midi_input::get_midi_input_state,
             midi_input::refresh_midi_inputs,
