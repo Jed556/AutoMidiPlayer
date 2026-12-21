@@ -2,10 +2,12 @@
   import WrappingText from '../components/Common/WrappingText.svelte';
   import { onMount } from 'svelte';
   import { createFrameResizeObserver } from '../utils/frameResizeObserver';
+  import { openExternalLink } from '../utils/openExternalLink';
   import { uiStore } from '../state/uiStore.svelte';
   import { settingsStore } from '../state/settingsStore.svelte';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
   import CustomScrollViewer from '../components/Common/CustomScrollViewer.svelte';
+  import InlineLink from '../components/Common/InlineLink.svelte';
   import { t } from '../i18n';
   import {
     ABOUT_LINKS,
@@ -14,8 +16,6 @@
     type LicenseInfo
   } from '../data/aboutData';
   import { contributorLoader } from '../data/contributors';
-
-
 
   let licenses = $state<LicenseInfo[]>([]);
 
@@ -77,17 +77,11 @@
       </p>
       <div class="about-support">
         <WrappingText>
-          {t('about.supportPrefix')}<a
+          {t('about.supportPrefix')}<InlineLink
             href="https://github.com/Jed556/AutoMidiPlayer/blob/main/CONTRIBUTING.md"
-            target="_blank"
-            rel="noreferrer"
-            class="accent-link"
-          >{t('about.contributing')}</a>{t('about.supportMid')}<a
+          >{t('about.contributing')}</InlineLink>{t('about.supportMid')}<InlineLink
             href="https://github.com/Jed556/AutoMidiPlayer"
-            target="_blank"
-            rel="noreferrer"
-            class="accent-link"
-          >{t('about.github')}</a>{t('about.supportSuffix')}
+          >{t('about.github')}</InlineLink>{t('about.supportSuffix')}
         </WrappingText>
       </div>
     </header>
@@ -109,6 +103,7 @@
           {:else}
             <a
               href={item.url}
+              onclick={openExternalLink}
               target="_blank"
               rel="noreferrer"
               class="action-button"
@@ -126,12 +121,9 @@
       <h2 class="section-title">{t('about.specialThanks')}</h2>
       <p class="fork-text">
         <WrappingText>
-          {t('about.forkPrefix')}<a
+          {t('about.forkPrefix')}<InlineLink
             href="https://github.com/sabihoshi/GenshinLyreMidiPlayer"
-            target="_blank"
-            rel="noreferrer"
-            class="accent-link"
-          >{t('about.forkRepo')}</a>{t('about.forkSuffix')}
+          >{t('about.forkRepo')}</InlineLink>{t('about.forkSuffix')}
         </WrappingText>
       </p>
 
@@ -140,6 +132,7 @@
         {#each contributors as person (person.name.toLowerCase())}
           <a
             href={person.profileUrl}
+            onclick={openExternalLink}
             target="_blank"
             rel="noreferrer"
             class="contributor-pill"
@@ -184,9 +177,9 @@
         {/each}
       </div>
 
-      <button type="button" class="all-licenses-button accent-link" onclick={() => uiStore.openDialog('licenses', { showAll: true })}>
+      <InlineLink class="all-licenses-button" onclick={() => uiStore.openDialog('licenses', { showAll: true })}>
         {t('about.showAllLicenses')}
-      </button>
+      </InlineLink>
 
       <p class="disclaimer-text">
         <WrappingText text={t('about.disclaimer')} />
@@ -274,17 +267,6 @@
     margin-top: 8px;
     text-align: center;
     line-height: 1.6;
-  }
-
-  .accent-link {
-    color: var(--accent, #1DB954);
-    text-decoration: none;
-    transition: opacity var(--transition-fast);
-  }
-
-  .accent-link:hover {
-    text-decoration: underline;
-    opacity: 0.9;
   }
 
   /* Sections */
@@ -522,15 +504,10 @@
   }
 
   /* Disclaimer Text */
-  .all-licenses-button {
+  .about-section :global(.all-licenses-button) {
     align-self: flex-start;
     margin-top: 14px;
-    padding: 0;
-    border: none;
-    background: transparent;
-    font: inherit;
     font-size: 13px;
-    cursor: pointer;
   }
 
   .disclaimer-text {

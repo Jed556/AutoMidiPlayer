@@ -33,6 +33,7 @@
   import DiscoveryCardSkeleton from '../components/Common/DiscoveryCardSkeleton.svelte';
   import DiscoveryGridPlaceholder from '../components/Common/DiscoveryGridPlaceholder.svelte';
   import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
+  import InlineLink from '../components/Common/InlineLink.svelte';
   import ExpandableSearchBox from '../components/Common/ExpandableSearchBox.svelte';
   import DiscoveryReveal from '../components/Common/DiscoveryReveal.svelte';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
@@ -713,9 +714,9 @@
           {#if attentionCount > 0}
             <span class="source-attention">
               <span aria-hidden="true">•</span>
-              <button type="button" title={t('settings.midiSources')} onclick={() => uiStore.openMidiSourceSettings()}>
+              <InlineLink title={t('settings.midiSources')} onclick={() => uiStore.openMidiSourceSettings()}>
                 {t(attentionCount === 1 ? 'discover.sourceNeedsAttention' : 'discover.sourcesNeedAttention', { count: attentionCount })}
-              </button>
+              </InlineLink>
             </span>
           {/if}
         </p>
@@ -954,19 +955,6 @@
   }
   .source-attention {
     white-space: nowrap;
-  }
-  .source-attention button {
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-  .source-attention button:hover, .source-attention button:focus-visible {
-    color: var(--accent-color);
   }
   .tabs button {
     border-radius: 99px;

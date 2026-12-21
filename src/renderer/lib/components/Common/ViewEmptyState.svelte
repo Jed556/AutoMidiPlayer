@@ -1,5 +1,6 @@
 <script lang="ts">
   import FluentIcon from '../Icons/FluentIcon.svelte';
+  import InlineLink from './InlineLink.svelte';
   import { t } from '../../i18n';
   import { ALL_SONGS_PLAYLIST_ID, libraryStore } from '../../state/libraryStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
@@ -14,11 +15,11 @@
 
 {#snippet hintPart(part: string)}
   {#if part === '{songs}'}
-    <button onclick={openSongs}>{t('tracks.songsLink')}</button>
+    <InlineLink onclick={openSongs}>{t('tracks.songsLink')}</InlineLink>
   {:else if part === '{discover}'}
-    <button onclick={() => uiStore.activeTab = 'discover'}>{t('nav.discover')}</button>
+    <InlineLink onclick={() => uiStore.activeTab = 'discover'}>{t('nav.discover')}</InlineLink>
   {:else if part === '{sources}'}
-    <button onclick={() => uiStore.openMidiSourceSettings()}>{t('settings.midiSources')}</button>
+    <InlineLink onclick={() => uiStore.openMidiSourceSettings()}>{t('settings.midiSources')}</InlineLink>
   {:else}
     {part}
   {/if}
@@ -35,6 +36,4 @@
   .view-empty-state :global(.state-icon) { opacity: .3; }
   h3 { margin: 0; font-size: 16px; font-weight: 600; }
   p { margin: 0; font-size: 13px; }
-  button { background: none; border: 0; padding: 0; font: inherit; color: var(--text-secondary); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-  button:hover, button:focus-visible { color: var(--accent-color); }
 </style>

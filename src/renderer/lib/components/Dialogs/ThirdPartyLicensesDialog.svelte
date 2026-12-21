@@ -4,6 +4,7 @@
   import { loadOpenSourceLicenses, type LicenseInfo } from '../../data/aboutData';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import Button from '../Common/Button.svelte';
+  import InlineLink from '../Common/InlineLink.svelte';
   import ContentDialog from './ContentDialog.svelte';
   import { t } from '../../i18n';
 
@@ -74,10 +75,10 @@
     <div class="license-text-container">
       {#if selectedLicense.url}
         <div class="license-url-row">
-          <a href={selectedLicense.url} target="_blank" rel="noreferrer" class="license-link">
+          <InlineLink href={selectedLicense.url} class="license-link">
             <span>{selectedLicense.url}</span>
             <FluentIcon name="Open" size={13} />
-          </a>
+          </InlineLink>
         </div>
       {/if}
       <pre class="license-pre">{selectedLicense.licenseText}</pre>
@@ -110,18 +111,12 @@
     margin-bottom: 2px;
   }
 
-  .license-link {
+  .license-url-row :global(.license-link) {
     font-size: 13px;
-    color: var(--accent);
-    text-decoration: none;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     word-break: break-all;
-  }
-
-  .license-link:hover {
-    text-decoration: underline;
   }
 
   .license-pre {
