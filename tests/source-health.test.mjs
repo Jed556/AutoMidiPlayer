@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { compile } from 'svelte/compiler';
+import * as server from 'svelte/internal/server';
+import { render } from 'svelte/server';
 import { MIDI_SOURCE_PRESETS, midiSourceDetails } from '../src/shared/defaults/midiSources.ts';
 import { createHealthReader, summarizeHealth } from '../src/renderer/lib/utils/sourceHealth.ts';
 
@@ -13,6 +17,36 @@ test('Settings can display official MIDI sources immediately, including disconne
     assert.ok(details.official && details.available);
     assert.deepEqual(midiSourceDetails({ id: preset.id, enabled: true }), details);
   }
+});
+
+test('MIDI Sources shows the Cloudflare health button only for enabled sources with pending verification', () => {
+  const filename = 'MidiSources.svelte';
+  const source = readFileSync(new URL(`../src/renderer/lib/components/Settings/${filename}`, import.meta.url), 'utf8');
+  const { js } = compile(source, { filename, generate: 'server' });
+  const code = js.code.replace(/^import [^;]+;$/gm, '').replace('export default function', 'return function');
+  const bitmidi = { id: 'bitmidi', enabled: true };
+  const pendingVerification = new Set();
+  const imports = {
+    MIDI_SOURCE_PRESETS, midiSourceDetails, pendingVerification, animationStore: { isOff: true },
+    settingsStore: { settings: { midiSources: [{ id: 'nanomidi', enabled: true }, bitmidi] } },
+    connectionChecks: new Map(), localFallbacks: new Set(), healthErrors: new Map(),
+    t: (key, params) => params?.name ?? key,
+    onDestroy() {}, Button() {}, GradientSweep() {}, DiscoverySourceIcon() {},
+    OverflowText() {}, FluentIcon() {}, SourceConnection() {},
+  };
+  const MidiSources = new Function('$', ...Object.keys(imports), code)(server, ...Object.values(imports));
+  const buttons = () => render(MidiSources).body.match(/<button [^>]*aria-haspopup="dialog".*?<\/button>/g) ?? [];
+  assert.deepEqual(buttons(), []);
+  pendingVerification.add(bitmidi.id);
+  const tagged = buttons();
+  assert.equal(tagged.length, 1);
+  assert.match(tagged[0], /sourceHealth\.verificationRequired.*BitMidi/);
+  assert.match(tagged[0], /Cloudflare\.svg/);
+  bitmidi.enabled = false;
+  assert.deepEqual(buttons(), []);
+  bitmidi.enabled = true;
+  pendingVerification.clear();
+  assert.deepEqual(buttons(), []);
 });
 
 test('custom source details come from the saved manifest and missing presets stay unavailable', () => {

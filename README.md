@@ -60,9 +60,8 @@ AMP uses the active macOS keyboard layout for game keys. If AMP reports a missin
 > [!NOTE]
 > macOS and Linux support should work in theory, however it isn't tested due to my system's limitations, so help in testing would be appreciated!
 
-Here's where the main controls live. The annotated screenshots use the current interface with **AMP Demo** data and no connected MIDI device; your library and available instruments may look different.
 
-![Annotated Instrument page showing instrument selection, pedals, scheduling, and MIDI input](https://raw.githubusercontent.com/wiki/Jed556/AutoMidiPlayer/Assets/Screenshots/rewrite-instrument-annotated.svg)
+[![Choose a game and instrument to see the matching keyboard layout](https://jed556.github.io/AutoMidiPlayer/gifs/games.gif)](https://jed556.github.io/AutoMidiPlayer/#games)
 
 ## Features
 
@@ -92,7 +91,7 @@ Listen Mode plays through your speakers using SoundFonts instead of sending game
 * Custom SoundFonts stay at their original locations. Removing one from AMP removes its registration and leaves your file alone.
 * **Volume Normalization** balances the combined SoundFont audio, including overlapping notes, so quiet and loud passages are easier to listen to.
 
-![Annotated audio settings showing synthesis mode, in-game durations, SoundFont priority, gap filling, and volume normalization](https://raw.githubusercontent.com/wiki/Jed556/AutoMidiPlayer/Assets/Screenshots/rewrite-audio-annotated.svg)
+[![Switch between Game Preview and Full Chromatic in Audio Synthesizer settings](https://jed556.github.io/AutoMidiPlayer/gifs/synthesis.gif)](https://jed556.github.io/AutoMidiPlayer/#synthesis)
 
 ### Play Your Own MIDI Keyboard
 
@@ -107,7 +106,7 @@ Live input works with Listen Mode or game output, including note velocity and su
 * **Key change markers** - Add mid-song key offsets in Studio or detect key changes from the MIDI, then edit or disable the markers as needed.
 * **Piano Sheet** - Turn the selected song into keyboard notation using your current layout. Adjust the delimiter, grouping, and spacing, and check the legend when a symbol is unfamiliar.
 
-![Annotated Studio page showing key markers, song settings, and the timeline scrubber](https://raw.githubusercontent.com/wiki/Jed556/AutoMidiPlayer/Assets/Screenshots/rewrite-studio-annotated.svg)
+[![Zoom in on the Studio timeline and fit the active notes into view](https://jed556.github.io/AutoMidiPlayer/gifs/studio-zoom.gif)](https://jed556.github.io/AutoMidiPlayer/#studio-zoom)
 
 ### Your Library, Playlists, and Queue
 
@@ -154,15 +153,15 @@ In `settings.json`, `audio` holds the synth mode, SoundFont selection, order, ga
 Discover combines songs from your connected MIDI catalogs. Identical files share a card when AMP can verify the same SHA-256 from a cached MIDI, completed download, or published hash. The card opens with the highest-priority source. Use the switch beside Download to flip through sources and update the open **Details** panel. Select an artist, arranger, or uploader to filter, or play a seekable SoundFont preview. Public previews are cached under **Recents**. Previews from sources that use accounts stay in memory.
 
 * **Manage add-ons in Settings** - AMP enables nanoMIDI and BitMidi by default on first launch and after you reset settings or clear app data. Under **Settings → MIDI Sources**, you can manage official presets or import a custom catalog using its public HTTPS `manifest.json` URL. See [MIDI Sources setup][wiki-midi-sources] and [Discover guide][wiki-discover].
-* **Check source health** - Select the heart icon to the left of the plug to see response time, upstream status, and the full response. You can check a disconnected source without enabling it or sending account cookies. When Settings checks connected sources, an HTTP 5xx error appears beside the source tags. The card also reports upstream 5xx errors returned inside a health snapshot.
-* **Verify a source** - When BitMidi or another supported source requires Cloudflare verification, finish the check in the window opened by Discover or select **Verify in Auto MIDI Player** from Health. Closing that window cancels the check.
+* **Check source health** - Select the heart icon to the left of the plug or the orange **Cloudflare verification required** tag when it appears. Health shows response time, upstream status, and the full response. You can check a disconnected source without enabling it or sending account cookies. When Settings checks connected sources, an HTTP 5xx error appears beside the source tags. The card also reports upstream 5xx errors returned inside a health snapshot.
+* **Verify a source** - When a supported source requires Cloudflare verification, finish the check in the window opened by Discover or select **Verify in Auto MIDI Player** from Health. Closing that window cancels the check.
 * **Connect a source account** - Use the green plug to disconnect a source or the unplugged icon to reconnect. Sources that offer sign-in have an account icon beside the trash button. You can enter a source-issued app cookie or sign in on the source’s website when supported. The app keeps the session in your operating system’s credential store. Open the account dialog to check its status or remove it.
 * **Source priority** - Drag the numbered handles under **Settings → MIDI Sources** or focus a handle and use the up and down arrows. For each field, AMP checks enabled sources from top to bottom until it finds a usable value. Automatic matching uses the public Discover cache and published hashes without fetching extra previews.
 * **Downloads and artwork** - Downloads go to your MIDI library folder or the `MIDIs` folder in app data. AMP saves cover copies under `Album Art`.
 * **Conflict handling & durability** - On a filename conflict, choose **Overwrite**, **Keep both** (adds a number), or **Cancel**. Downloaded songs stay intact across cache cleanup and app data resets and can be re-imported anytime.
 * **Build your own add-on** - Start with the [AMP Discovery Source Template][amp-source-template]. See [source account support](CONTRIBUTING.md#source-account-support) to add sign-in.
 
-![Annotated Discover page showing search, previews, downloads, and song details](https://raw.githubusercontent.com/wiki/Jed556/AutoMidiPlayer/Assets/Screenshots/rewrite-discover-annotated.svg)
+[![Switch catalogs on a Discover card and compare the arranger and artwork in Details](https://jed556.github.io/AutoMidiPlayer/gifs/discover.gif)](https://jed556.github.io/AutoMidiPlayer/#discover)
 
 ## About
 
@@ -174,7 +173,7 @@ There is no guarantee that a game permits automated input or that using AMP will
 
 ## Documentation
 
-For setup details, feature walkthroughs, safety notes, and troubleshooting, use the wiki links below.
+[Browse interactive walkthroughs](https://jed556.github.io/AutoMidiPlayer/#walkthroughs) or use the wiki for setup, feature details, and troubleshooting.
 
 - [Wiki Home][wiki-home]
 - [Disclaimer][wiki-disclaimer]

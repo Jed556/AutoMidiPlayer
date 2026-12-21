@@ -20,7 +20,7 @@
   import { portal } from '../../actions/portal';
   import { sourceDisplayIndex, sourceDropIndex, sourceDropSlots } from '../../utils/midiSourceReorder';
   import { notificationCenter } from '../../ui/notificationCenter.svelte';
-  import { connectionChecks, healthErrors, localFallbacks, readHealth } from '../../state/sourceHealthStore';
+  import { connectionChecks, healthErrors, localFallbacks, pendingVerification, readHealth } from '../../state/sourceHealthStore';
 
   const nameWidths = $state<Record<string, number>>({});
   const tagWidths = $state<Record<string, number>>({});
@@ -131,7 +131,7 @@
       range.selectNodeContents(label);
       right = Math.max(right, range.getBoundingClientRect().right);
     }
-    for (const item of row.querySelectorAll('.source-link, .source-tags > small')) {
+    for (const item of row.querySelectorAll('.source-link, .source-tags > *')) {
       right = Math.max(right, item.getBoundingClientRect().right);
     }
     return Math.min(rect.width, Math.ceil(right - rect.left + parseFloat(getComputedStyle(row).paddingRight)));
@@ -428,6 +428,11 @@
     {@const warning = connection?.warning}
     {@const serverError = healthErrors.get(entry.id) ?? connection?.serverError}
     {@const sourceUrl = displayUrl(manifestUrl)}
+    {@const healthTitle = t('sourceHealth.check', { name })}
+    {@const openHealth = () => uiStore.openDialog('sourceHealth', {
+      id: entry.id, name, origin: sourceUrl && new URL(sourceUrl).origin,
+      load: (interactive = false) => readHealth(entry.id, interactive)
+    })}
     {@const isCopied = copiedSourceId === entry.id}
     <li
       class="source-item"
@@ -500,6 +505,14 @@
                   <span class="tag-label">{t('settings.sourceLocal')}</span>
                 </small>
               {/if}
+              {#if entry.enabled && pendingVerification.has(entry.id)}
+                <button type="button" class="trust verification" transition:revealFromLeft
+                  aria-haspopup="dialog" aria-label="{t('sourceHealth.verificationRequired')} · {healthTitle}"
+                  use:tooltip={healthTitle} onclick={openHealth}>
+                  <img src="./icons/Cloudflare.svg" alt="" width="20" height="10" />
+                  <span class="tag-label">{t('sourceHealth.verificationRequired')}</span>
+                </button>
+              {/if}
               {#if warning}
                 <small class="trust compatibility" use:tooltip={t('settings.' + warning + 'Hint')}>
                   <FluentIcon name="Warning" size={13} />
@@ -517,11 +530,7 @@
           {/if}
           <div class="source-actions" class:raised={available && tagWidths[entry.id] >= nameWidths[entry.id]}>
             <Button variant="ghost" size="icon" icon="HeartPulse" iconSize={16} disabled={!available}
-              title={t('sourceHealth.check', { name })}
-              onclick={() => uiStore.openDialog('sourceHealth', {
-                id: entry.id, name, origin: sourceUrl && new URL(sourceUrl).origin,
-                load: (interactive = false) => readHealth(entry.id, interactive)
-              })} />
+              title={healthTitle} onclick={openHealth} />
             <SourceConnection {name} sourceId={entry.id} url={manifestUrl}
               enabled={entry.enabled && available} disabled={busy || !available} hasCheck={!!connection}
               oncheck={(result, online) => checked(entry.id, result, online)}
@@ -651,13 +660,27 @@
     color: color-mix(in srgb, var(--danger-color) 78%, var(--text-primary));
   }
   /* The width reveal should clip the badge without reflowing its label. */
-  small.local, small.server-error {
+  .local, .server-error, .verification {
     white-space: nowrap;
     flex: none;
   }
-  .local > *, .server-error > * { flex-shrink: 0; }
+  .local > *, .server-error > *, .verification > * { flex-shrink: 0; }
   .trust { display: inline-flex; width: fit-content; align-items: center; gap: 4px; line-height: 1; }
   .tag-label { line-height: 1; }
+  .verification {
+    background: transparent;
+    border: 0;
+    border-radius: 2px;
+    padding: 2px 0;
+    margin: -2px 0;
+    font-family: inherit;
+    font-size: 12px;
+    color: #f6821f;
+    cursor: pointer;
+  }
+  :global(:root[data-theme="light"]) .verification { color: #984400; }
+  .verification:is(:hover, :focus-visible) .tag-label { text-decoration: underline; text-underline-offset: 2px; }
+  .verification:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
   input {
     flex: 1;
     min-width: 0;
