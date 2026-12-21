@@ -1,0 +1,28 @@
+{
+  "beta": {
+    "version": "v8.36.1-beta",
+    "notes": "https://github.com/Jed556/AutoMidiPlayer/releases/tag/v8.36.1-beta",
+    "files": [
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.36.1-beta/AutoMidiPlayer_v8.36.1-beta_linux-x64.AppImage",
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.36.1-beta/AutoMidiPlayer_v8.36.1-beta_linux-x64.deb",
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.36.1-beta/AutoMidiPlayer_v8.36.1-beta_macos-arm64.dmg",
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.36.1-beta/AutoMidiPlayer_v8.36.1-beta_macos-x64.dmg",
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.36.1-beta/AutoMidiPlayer_v8.36.1-beta_windows-x64-portable.zip",
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.36.1-beta/AutoMidiPlayer_v8.36.1-beta_windows-x64-setup.exe",
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.36.1-beta/checksums.txt"
+    ]
+  },
+  "stable": {
+    "version": "v8.32.1",
+    "notes": "https://github.com/Jed556/AutoMidiPlayer/releases/tag/v8.32.1",
+    "files": [
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.32.1/AutoMidiPlayer_v8.32.1_linux-x64.AppImage",
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.32.1/AutoMidiPlayer_v8.32.1_linux-x64.deb",
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.32.1/AutoMidiPlayer_v8.32.1_macos-arm64.dmg",
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.32.1/AutoMidiPlayer_v8.32.1_macos-x64.dmg",
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.32.1/AutoMidiPlayer_v8.32.1_windows-x64-portable.zip",
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.32.1/AutoMidiPlayer_v8.32.1_windows-x64-setup.exe",
+      "https://github.com/Jed556/AutoMidiPlayer/releases/download/v8.32.1/checksums.txt"
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+  <linearGradient id="sweep" x1="30%" y1="49%" x2="70%" y2="51%">
+    <stop stop-color="#808080" stop-opacity="0"/>
+    <stop stop-color="#808080" stop-opacity=".28" offset=".5"/>
+    <stop stop-color="#808080" stop-opacity="0" offset="1"/>
+  </linearGradient>
+  <rect width="100" height="100" fill="url(#sweep)"/>
+</svg>

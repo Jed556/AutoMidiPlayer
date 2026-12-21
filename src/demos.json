@@ -1,0 +1,3198 @@
+[
+  {
+    "slug": "first-run",
+    "title": "Choose a language and music folder",
+    "description": "Set up your library and decide whether AMP should look for new files automatically.",
+    "category": "First launch",
+    "page": "Getting-Started",
+    "anchor": "download",
+    "width": 690,
+    "height": 732,
+    "frames": 572,
+    "steps": [
+      {
+        "title": "Language",
+        "text": "Choose the language for menus and settings.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Reporting",
+        "text": "Review the options for sending diagnostic reports.",
+        "compare": false,
+        "start": 95,
+        "before": 138,
+        "after": 163
+      },
+      {
+        "title": "Music library",
+        "text": "AMP scans your music folder for supported files.",
+        "start": 182,
+        "before": 225,
+        "after": 250
+      },
+      {
+        "title": "Choose folder",
+        "text": "Select the folder where you keep your music.",
+        "start": 269,
+        "before": 312,
+        "after": 337
+      },
+      {
+        "title": "Auto-scan",
+        "text": "Turn on automatic scanning to pick up new files.",
+        "start": 356,
+        "before": 399,
+        "after": 424
+      },
+      {
+        "title": "New songs",
+        "text": "Set defaults for songs you add later.",
+        "start": 443,
+        "before": 486,
+        "after": 511
+      }
+    ]
+  },
+  {
+    "slug": "finish-setup",
+    "title": "Review playback, updates and appearance",
+    "description": "Choose how AMP starts playback, checks for updates and displays your accent color.",
+    "category": "First launch",
+    "page": "Getting-Started",
+    "anchor": "download",
+    "width": 690,
+    "height": 696,
+    "frames": 641,
+    "steps": [
+      {
+        "title": "Listen Mode",
+        "text": "Review when AMP should switch to Listen Mode.",
+        "compare": false,
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Updates",
+        "text": "Choose how AMP checks for new releases.",
+        "start": 92,
+        "before": 135,
+        "after": 160
+      },
+      {
+        "title": "Automatic checks",
+        "text": "AMP can check for new releases automatically.",
+        "start": 176,
+        "before": 219,
+        "after": 244
+      },
+      {
+        "title": "Appearance",
+        "text": "Personalize the player’s colors.",
+        "start": 260,
+        "before": 303,
+        "after": 328
+      },
+      {
+        "title": "Accent color",
+        "text": "The accent highlights controls and playback progress.",
+        "start": 344,
+        "before": 387,
+        "after": 412
+      },
+      {
+        "title": "Review",
+        "text": "Check your setup before saving it.",
+        "start": 428,
+        "before": 471,
+        "after": 496
+      },
+      {
+        "title": "Finish",
+        "text": "Finish setup to open your library.",
+        "start": 512,
+        "before": 555,
+        "after": 580
+      }
+    ]
+  },
+  {
+    "slug": "discover",
+    "title": "Compare versions of a song",
+    "description": "Switch catalogs on a song card to compare the artwork and credits in the Details panel.",
+    "category": "Discover",
+    "page": "How-to-Use",
+    "anchor": "discover",
+    "width": 828,
+    "height": 586,
+    "frames": 486,
+    "steps": [
+      {
+        "title": "Song details",
+        "text": "A source badge opens the catalog’s song details.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Credits",
+        "text": "Look for the arranger in the panel on the right.",
+        "compare": false,
+        "start": 98,
+        "before": 141,
+        "after": 166
+      },
+      {
+        "title": "Switch source",
+        "text": "The arrows switch between available catalogs.",
+        "start": 179,
+        "before": 222,
+        "after": 247
+      },
+      {
+        "title": "Compare versions",
+        "text": "Check how the title, artwork and credits differ.",
+        "compare": false,
+        "start": 276,
+        "before": 319,
+        "after": 344
+      },
+      {
+        "title": "Other sources",
+        "text": "Switch back to review the original listing.",
+        "start": 357,
+        "before": 400,
+        "after": 425
+      }
+    ]
+  },
+  {
+    "slug": "search-catalog",
+    "title": "Search and sort songs",
+    "description": "Use a keyword to find songs in a catalog. Sort the results by title or another available field.",
+    "category": "Discover",
+    "page": "How-to-Use",
+    "anchor": "discover",
+    "width": 828,
+    "height": 324,
+    "frames": 398,
+    "steps": [
+      {
+        "title": "Sort results",
+        "text": "The sort menu lists the available ways to order results.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Sort by title",
+        "text": "Title sorts the loaded songs alphabetically.",
+        "start": 89,
+        "before": 132,
+        "after": 170
+      },
+      {
+        "title": "Search",
+        "text": "Use the magnifying glass to open catalog search.",
+        "start": 188,
+        "before": 231,
+        "after": 256
+      },
+      {
+        "title": "Find songs",
+        "text": "Type a keyword and press Enter to find matching songs.",
+        "start": 269,
+        "before": 312,
+        "after": 352
+      }
+    ]
+  },
+  {
+    "slug": "creator",
+    "title": "Find more songs by the same artist",
+    "description": "Use the artist’s name in Details to filter a catalog, then clear the filter to browse all results.",
+    "category": "Discover",
+    "page": "How-to-Use",
+    "anchor": "discover",
+    "width": 828,
+    "height": 618,
+    "frames": 314,
+    "steps": [
+      {
+        "title": "Artist filter",
+        "text": "Select an artist’s name in the Details panel.",
+        "start": 0,
+        "before": 51,
+        "after": 100
+      },
+      {
+        "title": "Matching songs",
+        "text": "The results show songs credited to that artist.",
+        "compare": false,
+        "start": 104,
+        "before": 147,
+        "after": 172
+      },
+      {
+        "title": "Clear the filter",
+        "text": "The × beside the artist’s name clears the filter.",
+        "start": 185,
+        "before": 228,
+        "after": 253
+      }
+    ]
+  },
+  {
+    "slug": "preview",
+    "title": "Preview and save a song",
+    "description": "Listen to a catalog preview, skip to a passage and save the song to your library.",
+    "category": "Discover",
+    "page": "How-to-Use",
+    "anchor": "discover",
+    "width": 780,
+    "height": 782,
+    "frames": 386,
+    "steps": [
+      {
+        "title": "Play Preview",
+        "text": "Check a song before adding it to your library.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Seek",
+        "text": "Use the timeline to jump to another passage.",
+        "start": 95,
+        "before": 138,
+        "after": 163
+      },
+      {
+        "title": "Pause preview",
+        "text": "The small playback control pauses the preview.",
+        "start": 176,
+        "before": 219,
+        "after": 244
+      },
+      {
+        "title": "Add to library",
+        "text": "The download arrow saves the song to your library.",
+        "start": 257,
+        "before": 300,
+        "after": 325
+      }
+    ]
+  },
+  {
+    "slug": "import",
+    "title": "Import songs into your library",
+    "description": "Add local music files and find the imported songs in All Songs.",
+    "category": "Library and playlists",
+    "page": "How-to-Use",
+    "anchor": "add",
+    "width": 828,
+    "height": 454,
+    "frames": 235,
+    "steps": [
+      {
+        "title": "Import files",
+        "text": "Use Import above the list to select music files.",
+        "start": 0,
+        "before": 51,
+        "after": 99
+      },
+      {
+        "title": "All Songs",
+        "text": "Imported tracks appear in your library under All Songs.",
+        "compare": false,
+        "start": 106,
+        "before": 149,
+        "after": 174
+      }
+    ]
+  },
+  {
+    "slug": "library-search",
+    "title": "Search a playlist",
+    "description": "Filter a playlist by song title without changing which songs it contains.",
+    "category": "Library and playlists",
+    "page": "How-to-Use",
+    "anchor": "song-list",
+    "width": 828,
+    "height": 346,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Find a song",
+        "text": "Open Search on the playlist toolbar.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Filter by title",
+        "text": "Part of a title is enough to narrow the list.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Clear search",
+        "text": "Clearing the search shows the entire playlist.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "new-playlist",
+    "title": "Create a playlist",
+    "description": "Give a playlist a name, banner color and icon so it’s easy to spot in your library.",
+    "category": "Library and playlists",
+    "page": "How-to-Use",
+    "anchor": "song-list",
+    "width": 828,
+    "height": 618,
+    "frames": 476,
+    "steps": [
+      {
+        "title": "New playlist",
+        "text": "The plus beside playlist search starts a new playlist.",
+        "start": 0,
+        "before": 51,
+        "after": 90
+      },
+      {
+        "title": "Name",
+        "text": "Pick a name that describes the collection.",
+        "start": 104,
+        "before": 147,
+        "after": 172
+      },
+      {
+        "title": "Banner color",
+        "text": "Choose a color for the playlist banner.",
+        "start": 185,
+        "before": 228,
+        "after": 253
+      },
+      {
+        "title": "Playlist icon",
+        "text": "Choose an icon to identify the playlist in your library.",
+        "start": 266,
+        "before": 309,
+        "after": 334
+      },
+      {
+        "title": "Create",
+        "text": "Create the playlist when you’re ready to add songs.",
+        "start": 347,
+        "before": 390,
+        "after": 434
+      }
+    ]
+  },
+  {
+    "slug": "playlist-add",
+    "title": "Add a song to a playlist",
+    "description": "Use a song’s menu to add it to an existing playlist.",
+    "category": "Library and playlists",
+    "page": "How-to-Use",
+    "anchor": "song-list",
+    "width": 828,
+    "height": 480,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Song menu",
+        "text": "Open the menu beside the song you want to add.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Add to playlist",
+        "text": "Add to playlist shows your available playlists.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Destination",
+        "text": "Choose the playlist you want the song to appear in.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "View playlist",
+        "text": "Open the playlist to see its songs.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "sort-library",
+    "title": "Sort a playlist or use a custom order",
+    "description": "Sort by song title or return to Custom order to arrange songs by dragging.",
+    "category": "Library and playlists",
+    "page": "How-to-Use",
+    "anchor": "song-list",
+    "width": 828,
+    "height": 396,
+    "frames": 391,
+    "steps": [
+      {
+        "title": "Sort playlist",
+        "text": "Open the sort menu in a playlist you created.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "By title",
+        "text": "Title puts songs in alphabetical order.",
+        "start": 89,
+        "before": 132,
+        "after": 172
+      },
+      {
+        "title": "Sort options",
+        "text": "The menu shows which order is active.",
+        "start": 181,
+        "before": 224,
+        "after": 249
+      },
+      {
+        "title": "Custom order",
+        "text": "Custom order lets you move songs by dragging.",
+        "start": 262,
+        "before": 305,
+        "after": 330
+      }
+    ]
+  },
+  {
+    "slug": "cover",
+    "title": "Change a song’s cover",
+    "description": "Replace the artwork for a library song across games and instruments.",
+    "category": "Library and playlists",
+    "page": "How-to-Use",
+    "anchor": "song-list",
+    "width": 864,
+    "height": 502,
+    "frames": 470,
+    "steps": [
+      {
+        "title": "Song menu",
+        "text": "The three dots beside a song open its menu.",
+        "start": 0,
+        "before": 63,
+        "after": 73
+      },
+      {
+        "title": "Edit details",
+        "text": "Edit details includes the song’s cover art.",
+        "start": 75,
+        "before": 134,
+        "after": 155
+      },
+      {
+        "title": "Choose cover",
+        "text": "Select the cover to choose an image file.",
+        "start": 159,
+        "before": 222,
+        "after": 255
+      },
+      {
+        "title": "Save Changes",
+        "text": "Save the artwork for all games and instruments.",
+        "start": 267,
+        "before": 357,
+        "after": 378
+      },
+      {
+        "title": "Library artwork",
+        "text": "The new cover appears beside the song.",
+        "compare": false,
+        "start": 385,
+        "before": 408,
+        "after": 427
+      }
+    ]
+  },
+  {
+    "slug": "queue-filter",
+    "title": "Search the queue",
+    "description": "Find a queued song by title without rearranging the playback order.",
+    "category": "Queue and bottom controls",
+    "page": "How-to-Use",
+    "anchor": "queue",
+    "width": 828,
+    "height": 378,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Queue search",
+        "text": "Open Search above the queue.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Filter by title",
+        "text": "Enter part of a title to narrow the queue.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Matches",
+        "text": "Only songs matching the search remain visible.",
+        "compare": false,
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Clear filter",
+        "text": "Clear the search to see the full queue.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "queue-menu",
+    "title": "Use a queued song’s menu",
+    "description": "Set a song to play next or open it in Studio to inspect its notes.",
+    "category": "Queue and bottom controls",
+    "page": "How-to-Use",
+    "anchor": "queue",
+    "width": 828,
+    "height": 564,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Song menu",
+        "text": "Open the menu beside a queued song.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Play Next",
+        "text": "Play Next places the song after the current one.",
+        "compare": false,
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "View in Studio",
+        "text": "View in Studio opens the song’s piano roll.",
+        "start": 170,
+        "before": 213,
+        "after": 252
+      }
+    ]
+  },
+  {
+    "slug": "transport",
+    "title": "Play, pause and seek",
+    "description": "Use the playback controls and timeline to start a song, pause or jump to another passage.",
+    "category": "Queue and bottom controls",
+    "page": "How-to-Use",
+    "anchor": "controls",
+    "width": 828,
+    "height": 260,
+    "frames": 464,
+    "steps": [
+      {
+        "title": "Play",
+        "text": "Start the loaded song with the center button.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Pause",
+        "text": "Pause playback to hold the current position.",
+        "start": 81,
+        "before": 124,
+        "after": 149
+      },
+      {
+        "title": "Seek",
+        "text": "Drag the playhead to the passage you want to hear.",
+        "start": 154,
+        "before": 197,
+        "after": 257
+      },
+      {
+        "title": "Resume",
+        "text": "Playback resumes from the selected position.",
+        "start": 262,
+        "before": 305,
+        "after": 330
+      },
+      {
+        "title": "Pause",
+        "text": "Pause again to keep your place.",
+        "start": 335,
+        "before": 378,
+        "after": 403
+      }
+    ]
+  },
+  {
+    "slug": "next-track",
+    "title": "Move between queued songs",
+    "description": "Use Next and Previous to move through the queue. The title and artwork identify the current song.",
+    "category": "Queue and bottom controls",
+    "page": "How-to-Use",
+    "anchor": "controls",
+    "width": 828,
+    "height": 188,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Next",
+        "text": "Next skips to the following song in the queue.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Now playing",
+        "text": "The title and artwork identify the current song.",
+        "compare": false,
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Previous",
+        "text": "Previous returns to the preceding song.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Pause",
+        "text": "Pause playback without leaving the current song.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "order",
+    "title": "Autoplay, Shuffle and Loop",
+    "description": "Choose how AMP orders songs, repeats them and continues when the queue ends.",
+    "category": "Queue and bottom controls",
+    "page": "How-to-Use",
+    "anchor": "controls",
+    "width": 828,
+    "height": 296,
+    "frames": 461,
+    "steps": [
+      {
+        "title": "Autoplay",
+        "text": "Autoplay picks another song when the queue ends.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Shuffle",
+        "text": "Shuffle randomizes the order of queued songs.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Loop all",
+        "text": "Repeating the queue makes Autoplay unavailable.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Loop one",
+        "text": "Loop one repeats only the current song.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      },
+      {
+        "title": "Loop off",
+        "text": "Turning off Loop makes Autoplay available again.",
+        "start": 332,
+        "before": 375,
+        "after": 400
+      }
+    ]
+  },
+  {
+    "slug": "listen",
+    "title": "Switch between Listen Mode and game output",
+    "description": "Check the headphones before you play. Listen Mode uses the local synthesizer, and game output sends notes to the selected game.",
+    "category": "Queue and bottom controls",
+    "page": "How-to-Use",
+    "anchor": "listen",
+    "width": 828,
+    "height": 190,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Headphones",
+        "text": "Highlighted headphones mean Listen Mode is on.",
+        "compare": false,
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Game output",
+        "text": "With playback paused, switch off Listen Mode for game output.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Listen locally",
+        "text": "Turn on Listen Mode to hear the local synthesizer.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "volume",
+    "title": "Adjust or mute the volume",
+    "description": "Set the volume for local playback and mute the synthesizer without losing your volume setting.",
+    "category": "Queue and bottom controls",
+    "page": "How-to-Use",
+    "anchor": "controls",
+    "width": 828,
+    "height": 326,
+    "frames": 330,
+    "steps": [
+      {
+        "title": "Volume",
+        "text": "The slider adjusts local playback volume.",
+        "start": 0,
+        "before": 51,
+        "after": 107
+      },
+      {
+        "title": "Mute",
+        "text": "The speaker button mutes the synthesizer.",
+        "start": 120,
+        "before": 163,
+        "after": 188
+      },
+      {
+        "title": "Unmute",
+        "text": "Unmuting restores the previous volume.",
+        "start": 201,
+        "before": 244,
+        "after": 269
+      }
+    ]
+  },
+  {
+    "slug": "pedal-output",
+    "title": "Control pedal output",
+    "description": "Check pedal activity and choose whether playback includes pedal events.",
+    "category": "Queue and bottom controls",
+    "page": "How-to-Use",
+    "anchor": "controls",
+    "width": 828,
+    "height": 498,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Pedal status",
+        "text": "Hover over the pedal control to see each pedal’s state.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Disable pedals",
+        "text": "With pedals off, playback ignores pedal events.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Enable pedals",
+        "text": "Enable pedal output to include them in playback.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "speed",
+    "title": "Adjust playback speed",
+    "description": "Slow down a dense passage or speed up a song with the multiplier on the playback bar.",
+    "category": "Queue and bottom controls",
+    "page": "How-to-Use",
+    "anchor": "controls",
+    "width": 828,
+    "height": 608,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Speed",
+        "text": "The speed menu sits beside the key controls.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Slow down",
+        "text": "A multiplier below 1× slows playback.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Speed options",
+        "text": "The menu shows the current speed and alternatives.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Fine-tune",
+        "text": "Choose a higher multiplier to speed up playback.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "offset",
+    "title": "Shift the key of a song",
+    "description": "Move all notes up or down by a number of semitones from the playback bar.",
+    "category": "Queue and bottom controls",
+    "page": "How-to-Use",
+    "anchor": "controls",
+    "width": 828,
+    "height": 626,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Key offset",
+        "text": "Select the note name beside the pedals.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Semitones",
+        "text": "Negative offsets lower the pitch. Positive ones raise it.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Current key",
+        "text": "The note label reflects the selected offset.",
+        "compare": false,
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "transpose",
+    "title": "Handle out-of-range notes",
+    "description": "Choose how AMP handles pitches beyond the range of your instrument.",
+    "category": "Queue and bottom controls",
+    "page": "How-to-Use",
+    "anchor": "controls",
+    "width": 828,
+    "height": 528,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Transpose",
+        "text": "The transpose menu controls out-of-range notes.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Ignore",
+        "text": "Ignore skips pitches the instrument cannot play.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Compare modes",
+        "text": "Each mode handles incompatible notes differently.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Smart",
+        "text": "Smart adapts notes to the selected instrument.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "tracks",
+    "title": "Mute and restore tracks",
+    "description": "Control which parts of a song play without removing their notes.",
+    "category": "Tracks and Studio",
+    "page": "How-to-Use",
+    "anchor": "tracks",
+    "width": 864,
+    "height": 420,
+    "frames": 261,
+    "steps": [
+      {
+        "title": "Track switches",
+        "text": "Each track has its own playback switch.",
+        "start": 0,
+        "before": 70,
+        "after": 86
+      },
+      {
+        "title": "Muted tracks",
+        "text": "A dimmed row identifies a muted part.",
+        "compare": false,
+        "start": 88,
+        "before": 97,
+        "after": 123
+      },
+      {
+        "title": "Restore a part",
+        "text": "Enable a track to include its notes again.",
+        "start": 143,
+        "before": 170,
+        "after": 200
+      }
+    ]
+  },
+  {
+    "slug": "track-details",
+    "title": "Compare track ranges",
+    "description": "See when each part plays and how high or low its notes go.",
+    "category": "Tracks and Studio",
+    "page": "How-to-Use",
+    "anchor": "tracks",
+    "width": 828,
+    "height": 352,
+    "frames": 478,
+    "steps": [
+      {
+        "title": "Track details",
+        "text": "Expand a track to see its time and pitch ranges.",
+        "start": 0,
+        "before": 51,
+        "after": 90
+      },
+      {
+        "title": "Time range",
+        "text": "The time range shows where the part begins and ends.",
+        "compare": false,
+        "start": 106,
+        "before": 149,
+        "after": 174
+      },
+      {
+        "title": "Pitch range",
+        "text": "The pitch range shows the lowest and highest notes.",
+        "compare": false,
+        "start": 187,
+        "before": 230,
+        "after": 255
+      },
+      {
+        "title": "Collapse all",
+        "text": "Collapse all rows for a compact track list.",
+        "start": 268,
+        "before": 311,
+        "after": 336
+      },
+      {
+        "title": "Expand all",
+        "text": "Expand every row to compare the ranges across tracks.",
+        "start": 349,
+        "before": 392,
+        "after": 417
+      }
+    ]
+  },
+  {
+    "slug": "empty-tracks",
+    "title": "Show or hide empty tracks",
+    "description": "Include tracks with no playable notes when reviewing a file, or hide them for a shorter list.",
+    "category": "Tracks and Studio",
+    "page": "How-to-Use",
+    "anchor": "tracks",
+    "width": 828,
+    "height": 454,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Empty tracks",
+        "text": "The filter can include tracks with no playable notes.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Note count",
+        "text": "A zero note count identifies an empty track.",
+        "compare": false,
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Hide empty",
+        "text": "Hide empty tracks to focus on playable parts.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "studio",
+    "title": "Isolate a track in Studio",
+    "description": "Use Solo to hear a single part and see its notes on the piano roll.",
+    "category": "Tracks and Studio",
+    "page": "How-to-Use",
+    "anchor": "studio",
+    "width": 864,
+    "height": 502,
+    "frames": 294,
+    "steps": [
+      {
+        "title": "Solo a track",
+        "text": "The S button isolates the selected track.",
+        "start": 0,
+        "before": 74,
+        "after": 87
+      },
+      {
+        "title": "Solo view",
+        "text": "Other tracks are muted and their notes are hidden.",
+        "compare": false,
+        "start": 92,
+        "before": 104,
+        "after": 129
+      },
+      {
+        "title": "Restore the mix",
+        "text": "Turn off Solo to bring the other parts back.",
+        "start": 157,
+        "before": 183,
+        "after": 228
+      }
+    ]
+  },
+  {
+    "slug": "studio-zoom",
+    "title": "Zoom and fit the piano roll",
+    "description": "Adjust the timeline and note height to examine a passage or fit the song’s pitch range on screen.",
+    "category": "Tracks and Studio",
+    "page": "How-to-Use",
+    "anchor": "studio",
+    "width": 828,
+    "height": 578,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Timeline zoom",
+        "text": "Horizontal zoom spreads notes along the timeline.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Key height",
+        "text": "Key height adjusts the spacing between pitches.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Fit notes",
+        "text": "Fit notes centers the visible range on the song’s pitches.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Reset zoom",
+        "text": "Reset restores the original timeline scale.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "add-marker",
+    "title": "Add a key change at the playhead",
+    "description": "Place a marker where the key should change, then move between markers to review each section.",
+    "category": "Tracks and Studio",
+    "page": "How-to-Use",
+    "anchor": "studio",
+    "width": 828,
+    "height": 390,
+    "frames": 461,
+    "steps": [
+      {
+        "title": "Key change",
+        "text": "Use the key list below the piano roll.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Key offset",
+        "text": "Choose the offset for the new section.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Add marker",
+        "text": "Select Add to mark a key change at the playhead.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Previous marker",
+        "text": "Jump to the previous change to check its position.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      },
+      {
+        "title": "Next marker",
+        "text": "Move forward to the next change.",
+        "start": 332,
+        "before": 375,
+        "after": 400
+      }
+    ]
+  },
+  {
+    "slug": "markers",
+    "title": "Navigate key change markers",
+    "description": "Use the Markers list to jump to a different section or select a key change for editing.",
+    "category": "Tracks and Studio",
+    "page": "How-to-Use",
+    "anchor": "studio",
+    "width": 828,
+    "height": 478,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Markers",
+        "text": "The Markers panel lists key changes by time.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Jump to a change",
+        "text": "The arrow beside a marker moves the playhead there.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Compare sections",
+        "text": "Jump to another marker to compare its key.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Select a marker",
+        "text": "Select the time and key to work with that marker.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "tune-key",
+    "title": "Set a song’s key and transpose mode",
+    "description": "Adjust the song’s pitch in Studio and choose how to handle notes outside the instrument’s range.",
+    "category": "Tracks and Studio",
+    "page": "How-to-Use",
+    "anchor": "tuning-key-offsets",
+    "width": 660,
+    "height": 758,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Key offset",
+        "text": "Key Offset is in Studio’s Song Settings.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Change pitch",
+        "text": "Shift the pitch up or down in semitones.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Transpose",
+        "text": "Transpose controls notes outside the playable range.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Ignore",
+        "text": "Ignore leaves out notes the instrument cannot play.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "tune-speed",
+    "title": "Set tempo and playback speed",
+    "description": "Change the tempo in beats per minute or use a multiplier to adjust playback independently.",
+    "category": "Tracks and Studio",
+    "page": "How-to-Use",
+    "anchor": "tuning-speed",
+    "width": 612,
+    "height": 806,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Song Settings",
+        "text": "Find tempo and speed in Song Settings.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Tempo",
+        "text": "BPM sets the tempo in beats per minute.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Playback speed",
+        "text": "Choose a playback multiplier.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Multiplier",
+        "text": "Adjust speed independently of BPM.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "tune-notes",
+    "title": "Adjust tap and merge timing for a song",
+    "description": "Decide when AMP holds a note and how closely repeated notes must fall to merge.",
+    "category": "Tracks and Studio",
+    "page": "How-to-Use",
+    "anchor": "tuning-hold",
+    "width": 828,
+    "height": 606,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Tap threshold",
+        "text": "With Hold Notes on, notes above this threshold are held.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Merge Notes",
+        "text": "Merge Notes joins nearby notes of the same pitch.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Tolerance",
+        "text": "Tolerance sets the largest gap that can be merged.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "sheet-format",
+    "title": "Adjust sheet spacing and line length",
+    "description": "Make the sheet more compact by shortening runs of timing marks and changing the number of bars per line.",
+    "category": "Piano Sheet",
+    "page": "How-to-Use",
+    "anchor": "sheet",
+    "width": 828,
+    "height": 450,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Shorten every",
+        "text": "Adjust how runs of timing marks appear on the sheet.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Spacing",
+        "text": "Compare the spacing in the generated text.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Bars per line",
+        "text": "Choose how many measures appear on each line.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Reset defaults",
+        "text": "Reset restores the original sheet formatting.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "sheet-legend",
+    "title": "Read the piano sheet legend",
+    "description": "Look up symbols, modifier keys and the notes assigned to each key in the current layout.",
+    "category": "Piano Sheet",
+    "page": "How-to-Use",
+    "anchor": "sheet",
+    "width": 746,
+    "height": 660,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Legend",
+        "text": "The legend explains how to read the sheet.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Symbols",
+        "text": "Brackets group keys played together.",
+        "compare": false,
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Key mapping",
+        "text": "Match a printed key to its note in the current layout.",
+        "compare": false,
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Return to sheet",
+        "text": "Close the legend to see the full sheet again.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "sheet-tools",
+    "title": "Zoom, fit and copy a sheet",
+    "description": "Set a comfortable text size, control whether the sheet follows playback and copy the generated text.",
+    "category": "Piano Sheet",
+    "page": "How-to-Use",
+    "anchor": "sheet",
+    "width": 828,
+    "height": 430,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Zoom",
+        "text": "Zoom changes the size of the sheet text.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Fit to width",
+        "text": "Fit the sheet within the available width.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Follow row",
+        "text": "Turn off following to scroll independently of playback.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Copy sheet",
+        "text": "Copy places the generated text on the clipboard.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "games",
+    "title": "Choose a game and instrument",
+    "description": "Select the game you’re playing and the instrument you want AMP to control. The keyboard shows the matching layout.",
+    "category": "Instrument and MIDI input",
+    "page": "How-to-Use",
+    "anchor": "play-game",
+    "width": 828,
+    "height": 580,
+    "frames": 461,
+    "steps": [
+      {
+        "title": "Game selector",
+        "text": "The game icon above the keyboard opens the game list.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Select a game",
+        "text": "Choose the game you’re using with AMP.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Instrument",
+        "text": "The menu below the game name lists its instruments.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Browse options",
+        "text": "Open a category to see the available instruments.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      },
+      {
+        "title": "Pick an instrument",
+        "text": "Select your instrument to see its keys and range.",
+        "start": 332,
+        "before": 375,
+        "after": 449
+      }
+    ]
+  },
+  {
+    "slug": "key-pages",
+    "title": "Switch between instrument ranges",
+    "description": "On instruments with multiple pages, check which notes each page maps to the same keys.",
+    "category": "Instrument and MIDI input",
+    "page": "How-to-Use",
+    "anchor": "play-instrument",
+    "width": 828,
+    "height": 344,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Range tabs",
+        "text": "Each tab shows the note range for that page.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Higher notes",
+        "text": "Switch pages to see the upper register.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Lower notes",
+        "text": "Compare the same keys in a lower register.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "layouts",
+    "title": "Choose a keyboard layout",
+    "description": "Match AMP’s key labels to the physical keyboard you use with the game.",
+    "category": "Instrument and MIDI input",
+    "page": "How-to-Use",
+    "anchor": "play-keyboard-layout",
+    "width": 828,
+    "height": 404,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Keyboard layout",
+        "text": "The layout menu sits below the instrument name.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Choose a layout",
+        "text": "Select the layout that matches your keyboard.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Other layouts",
+        "text": "The menu shows which layout is active.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Key labels",
+        "text": "The key labels reflect the selected layout.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "pedal-bindings",
+    "title": "Assign a pedal key",
+    "description": "Map a MIDI pedal to the key your game uses for that pedal.",
+    "category": "Instrument and MIDI input",
+    "page": "How-to-Use",
+    "anchor": "play-pedal-bindings",
+    "width": 828,
+    "height": 546,
+    "frames": 393,
+    "steps": [
+      {
+        "title": "Pedal Bindings",
+        "text": "Open Pedal Bindings below the keyboard.",
+        "start": 0,
+        "before": 51,
+        "after": 93
+      },
+      {
+        "title": "Choose a pedal",
+        "text": "Use the pencil beside the pedal you want to map.",
+        "start": 102,
+        "before": 145,
+        "after": 170
+      },
+      {
+        "title": "Record a key",
+        "text": "Press the key your game uses for that pedal.",
+        "start": 183,
+        "before": 226,
+        "after": 251
+      },
+      {
+        "title": "Saved binding",
+        "text": "The assigned key appears beside the pedal.",
+        "start": 264,
+        "before": 307,
+        "after": 349
+      }
+    ]
+  },
+  {
+    "slug": "pads",
+    "title": "Preview chords with chord pads",
+    "description": "Switch a supported instrument to Chords and see which notes each pad plays on the piano strip.",
+    "category": "Instrument and MIDI input",
+    "page": "How-to-Use",
+    "anchor": "play-chords",
+    "width": 828,
+    "height": 468,
+    "frames": 419,
+    "steps": [
+      {
+        "title": "Chords mode",
+        "text": "Switch from individual keys to chord pads.",
+        "start": 0,
+        "before": 51,
+        "after": 95
+      },
+      {
+        "title": "Choose a pad",
+        "text": "Each pad plays a group of notes together.",
+        "start": 107,
+        "before": 150,
+        "after": 166
+      },
+      {
+        "title": "Change chords",
+        "text": "Use the key shown on a pad to play its chord.",
+        "start": 168,
+        "before": 211,
+        "after": 227
+      },
+      {
+        "title": "Chord notes",
+        "text": "Highlighted keys show which notes make up the chord.",
+        "start": 229,
+        "before": 272,
+        "after": 288
+      },
+      {
+        "title": "Compare chords",
+        "text": "Switch pads to see which notes change.",
+        "start": 290,
+        "before": 333,
+        "after": 358
+      }
+    ]
+  },
+  {
+    "slug": "timer",
+    "title": "Schedule playback",
+    "description": "Set a local start time for playback and cancel a pending timer if your plans change.",
+    "category": "Instrument and MIDI input",
+    "page": "How-to-Use",
+    "anchor": "play-schedule",
+    "width": 828,
+    "height": 444,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Schedule",
+        "text": "The clock below the instrument opens the timer.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Start time",
+        "text": "Set the local time you want playback to begin.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Start Timer",
+        "text": "The countdown runs until the next matching time.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Cancel",
+        "text": "Cancel stops the countdown before playback begins.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "input",
+    "title": "Connect a MIDI input device",
+    "description": "Choose a MIDI keyboard, check that AMP receives its notes and disconnect it when you’re finished.",
+    "category": "Instrument and MIDI input",
+    "page": "How-to-Use",
+    "anchor": "play-midi-input",
+    "width": 828,
+    "height": 536,
+    "frames": 461,
+    "steps": [
+      {
+        "title": "MIDI Input",
+        "text": "The input menu lists available MIDI devices.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Select a device",
+        "text": "Choose the device you want AMP to listen to.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Incoming notes",
+        "text": "Highlighted keys show the notes AMP receives.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Switch devices",
+        "text": "Use the same menu to change the input.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      },
+      {
+        "title": "Disconnect",
+        "text": "None stops routing notes from the device.",
+        "start": 332,
+        "before": 375,
+        "after": 400
+      }
+    ]
+  },
+  {
+    "slug": "chords",
+    "title": "Preview chords and strum directions",
+    "description": "Explore the chord wheel and hear how the order of the strings changes with each strum direction.",
+    "category": "Guitar",
+    "page": "How-to-Use",
+    "anchor": "play-guitar",
+    "width": 828,
+    "height": 644,
+    "frames": 427,
+    "steps": [
+      {
+        "title": "Chord wheel",
+        "text": "Choose a chord on the wheel to preview it.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Up-strum",
+        "text": "An up-strum plays from the highest string to the lowest.",
+        "start": 89,
+        "before": 132,
+        "after": 151
+      },
+      {
+        "title": "Change chords",
+        "text": "A different chord changes the notes on the strings.",
+        "start": 153,
+        "before": 196,
+        "after": 221
+      },
+      {
+        "title": "Down-strum",
+        "text": "A down-strum plays from the lowest string to the highest.",
+        "start": 234,
+        "before": 277,
+        "after": 296
+      },
+      {
+        "title": "More chords",
+        "text": "The page controls reveal other groups of chords.",
+        "start": 298,
+        "before": 341,
+        "after": 366
+      }
+    ]
+  },
+  {
+    "slug": "frets",
+    "title": "Explore frets and open strings",
+    "description": "Select a fret on the guitar wheel, preview individual strings and use Open to hear unfretted notes.",
+    "category": "Guitar",
+    "page": "How-to-Use",
+    "anchor": "play-guitar",
+    "width": 828,
+    "height": 678,
+    "frames": 444,
+    "steps": [
+      {
+        "title": "Fret wheel",
+        "text": "The selected fret applies to all six strings.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Pluck a string",
+        "text": "Choose a string to hear its note at the selected fret.",
+        "start": 89,
+        "before": 132,
+        "after": 151
+      },
+      {
+        "title": "More frets",
+        "text": "Move between pages to reach other frets.",
+        "start": 153,
+        "before": 196,
+        "after": 221
+      },
+      {
+        "title": "Open strings",
+        "text": "The last page includes the Open option.",
+        "start": 234,
+        "before": 277,
+        "after": 302
+      },
+      {
+        "title": "Open",
+        "text": "Open lets you play without holding a fret.",
+        "compare": false,
+        "start": 315,
+        "before": 358,
+        "after": 383
+      }
+    ]
+  },
+  {
+    "slug": "mixed",
+    "title": "Keep Mixed mode in sync with the game",
+    "description": "Tell AMP which guitar wheel is active in the game so it can switch between chords and frets during playback.",
+    "category": "Guitar",
+    "page": "How-to-Use",
+    "anchor": "play-guitar",
+    "width": 828,
+    "height": 616,
+    "frames": 461,
+    "steps": [
+      {
+        "title": "Mixed mode",
+        "text": "Mixed can switch between chord and fret wheels.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Current Mode",
+        "text": "Match the wheel that’s open in the game.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Fret wheel",
+        "text": "Frets tells AMP the game is in fret mode.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Sync the wheel",
+        "text": "Update Current Mode after changing wheels in the game.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      },
+      {
+        "title": "Chord wheel",
+        "text": "Chords tells AMP the game is in chord mode.",
+        "start": 332,
+        "before": 375,
+        "after": 400
+      }
+    ]
+  },
+  {
+    "slug": "timbre",
+    "title": "Choose a guitar tone",
+    "description": "Set the tone you want to hear and tell AMP which tone is already active in the game.",
+    "category": "Guitar",
+    "page": "How-to-Use",
+    "anchor": "play-guitar",
+    "width": 828,
+    "height": 528,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Timbre",
+        "text": "Timbre controls the guitar tone for playback.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Choose a tone",
+        "text": "Choose a fixed tone or let Auto follow the song.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Game timbre",
+        "text": "Game timbre tracks the game’s current tone.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Match the game",
+        "text": "Select the tone that’s active in the game.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "strum-window",
+    "title": "Group notes into a strum",
+    "description": "Use Strum tolerance to control how close together notes must start to count as one strum.",
+    "category": "Guitar",
+    "page": "How-to-Use",
+    "anchor": "play-notes",
+    "width": 828,
+    "height": 292,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Strum tolerance",
+        "text": "The timing window is below the instrument.",
+        "compare": false,
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Timing window",
+        "text": "A wider window groups notes that start farther apart.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Fine-tune",
+        "text": "Use the arrows to adjust the window in small steps.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "fretboard",
+    "title": "Read the guitar fretboard",
+    "description": "See the notes, strings and fret positions that make up a chord.",
+    "category": "Guitar",
+    "page": "How-to-Use",
+    "anchor": "play-guitar",
+    "width": 828,
+    "height": 482,
+    "frames": 555,
+    "steps": [
+      {
+        "title": "Guitar view",
+        "text": "Guitar view shows the strings and frets.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Find a note",
+        "text": "Hover over a fret to see its note and fret number.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Preview strings",
+        "text": "Hold the mapped keys to preview several strings together.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "String and fret",
+        "text": "The readout shows each fret. Zero means an open string.",
+        "compare": false,
+        "start": 264,
+        "before": 307,
+        "after": 332
+      },
+      {
+        "title": "Release",
+        "text": "Releasing the keys clears the finger markers.",
+        "start": 345,
+        "before": 388,
+        "after": 413
+      },
+      {
+        "title": "In-game view",
+        "text": "In-game view returns to the wheel.",
+        "start": 426,
+        "before": 469,
+        "after": 494
+      }
+    ]
+  },
+  {
+    "slug": "navigation",
+    "title": "Find a setting with Quick Navigation",
+    "description": "Jump directly to a section in Settings using the list on the left.",
+    "category": "Settings · Player and audio",
+    "page": "How-to-Use",
+    "anchor": "settings",
+    "width": 828,
+    "height": 482,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Quick Navigation",
+        "text": "Select a section to jump to its controls.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Appearance",
+        "text": "Style & Appearance groups theme and language settings.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Storage",
+        "text": "Storage includes cache limits and cleanup options.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "threshold",
+    "title": "Set the pitch correction threshold",
+    "description": "Choose which instrument layouts get automatic pitch correction when Smart transpose is active.",
+    "category": "Settings · Player and audio",
+    "page": "How-to-Use",
+    "anchor": "settings-auto-correct-threshold",
+    "width": 828,
+    "height": 272,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Auto Correct",
+        "text": "The threshold sets the maximum number of keys.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Layout size",
+        "text": "A higher threshold includes layouts with more keys.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Off",
+        "text": "Off disables pitch correction for Smart transpose.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "key-delay",
+    "title": "Adjust key release timing",
+    "description": "Choose whether AMP sends key releases for short presses and set the delay before release.",
+    "category": "Settings · Player and audio",
+    "page": "How-to-Use",
+    "anchor": "settings-keyup",
+    "width": 828,
+    "height": 278,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Enable Key-up",
+        "text": "This switch controls release events for short presses.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Key release",
+        "text": "Enable Key-up to set the time before a key is released.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Keypress Delay",
+        "text": "The delay is the time between press and release.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Reset delay",
+        "text": "Reset restores the default delay.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "overlap",
+    "title": "Handle overlapping notes",
+    "description": "Compare a continuous hold with separate presses and adjust the gap between repeated notes.",
+    "category": "Settings · Player and audio",
+    "page": "How-to-Use",
+    "anchor": "settings-keyup",
+    "width": 828,
+    "height": 418,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Keep held",
+        "text": "Keep held combines overlapping presses into one hold.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Re-press",
+        "text": "Release and re-press gives each note a new attack.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Re-press gap",
+        "text": "Set the time between release and the next press.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Reset gap",
+        "text": "Reset restores the default gap.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "synthesis",
+    "title": "Compare Game Preview and Full Chromatic",
+    "description": "Hear the original MIDI pitches or preview how the selected instrument handles the notes and their duration.",
+    "category": "Settings · Player and audio",
+    "page": "How-to-Use",
+    "anchor": "settings-audio",
+    "width": 828,
+    "height": 448,
+    "frames": 461,
+    "steps": [
+      {
+        "title": "Audio mode",
+        "text": "The synthesizer offers two ways to preview a song.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Full Chromatic",
+        "text": "Full Chromatic plays the original MIDI pitches.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Compare modes",
+        "text": "Use the same menu to switch between previews.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Game Preview",
+        "text": "Game Preview adapts pitches to your instrument.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      },
+      {
+        "title": "Note durations",
+        "text": "In-game durations apply your tap and hold settings.",
+        "start": 332,
+        "before": 375,
+        "after": 400
+      }
+    ]
+  },
+  {
+    "slug": "soundfonts",
+    "title": "Set SoundFont priority",
+    "description": "Choose one SoundFont or combine several so lower-priority fonts can supply missing sounds.",
+    "category": "Settings · Player and audio",
+    "page": "How-to-Use",
+    "anchor": "settings-audio",
+    "width": 828,
+    "height": 460,
+    "frames": 411,
+    "steps": [
+      {
+        "title": "Gap filling",
+        "text": "With gap filling off, playback uses one SoundFont.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Combine fonts",
+        "text": "Gap filling lets later fonts supply missing sounds.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Reorder",
+        "text": "Drag a SoundFont to change its priority.",
+        "start": 170,
+        "before": 213,
+        "after": 269
+      },
+      {
+        "title": "First choice",
+        "text": "AMP looks for each sound in the top SoundFont first.",
+        "compare": false,
+        "start": 282,
+        "before": 325,
+        "after": 350
+      }
+    ]
+  },
+  {
+    "slug": "normalization",
+    "title": "Balance and mute synthesized audio",
+    "description": "Use normalization to even out volume and Master Volume to mute or restore local audio.",
+    "category": "Settings · Player and audio",
+    "page": "How-to-Use",
+    "anchor": "settings-audio",
+    "width": 828,
+    "height": 574,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Normalization",
+        "text": "Normalization balances playback volume automatically.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Mute",
+        "text": "The speaker button mutes the synthesizer.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Unmute",
+        "text": "Unmute restores the previous volume.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Volume balance",
+        "text": "Normalization works independently of the mute setting.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "hotkeys",
+    "title": "Assign a playback shortcut",
+    "description": "Record a key combination for a playback action or cancel an edit to keep the existing shortcut.",
+    "category": "Settings · Hotkeys and new songs",
+    "page": "How-to-Use",
+    "anchor": "settings-hotkeys",
+    "width": 828,
+    "height": 564,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Edit a shortcut",
+        "text": "The pencil opens the shortcut editor for an action.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Record keys",
+        "text": "Press the key combination you want to assign.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Change a shortcut",
+        "text": "Reopen the editor to replace the saved keys.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Cancel",
+        "text": "Esc cancels the edit and keeps the saved shortcut.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "stop-click",
+    "title": "Stop playback with a mouse click",
+    "description": "Choose which mouse buttons can stop playback or disable the shortcut.",
+    "category": "Settings · Hotkeys and new songs",
+    "page": "How-to-Use",
+    "anchor": "settings-hotkeys",
+    "width": 828,
+    "height": 394,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Mouse shortcut",
+        "text": "Find Stop Playback on Mouse Click in Settings.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Mouse button",
+        "text": "Choose which clicks should stop the song.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Change the setting",
+        "text": "The menu shows the active mouse shortcut.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Disabled",
+        "text": "Disabled lets you click without stopping playback.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "default-key",
+    "title": "Set key preferences for new songs",
+    "description": "Choose whether AMP detects a song’s base key and follows key change markers on import.",
+    "category": "Settings · Hotkeys and new songs",
+    "page": "How-to-Use",
+    "anchor": "settings-auto-detect-base-key",
+    "width": 828,
+    "height": 406,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Base key",
+        "text": "Automatic detection estimates the song’s base key.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Key changes",
+        "text": "Markers let playback follow key changes within a song.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Detection",
+        "text": "Base key detection has its own switch.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Follow markers",
+        "text": "Set the default for following markers in new songs.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "metadata",
+    "title": "Choose where song details come from",
+    "description": "Let AMP look up song information in catalogs, read it from filenames or use both sources for new imports.",
+    "category": "Settings · Hotkeys and new songs",
+    "page": "How-to-Use",
+    "anchor": "settings-defaults",
+    "width": 828,
+    "height": 392,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Catalog details",
+        "text": "Catalog matching looks up details in MIDI sources.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "File names",
+        "text": "Filename parsing reads the song title and artist.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Match songs",
+        "text": "Matching catalogs can supply missing details.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Title and artist",
+        "text": "The filename option recognizes a Title - Artist pattern.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "defaults",
+    "title": "Set default note timing",
+    "description": "Choose how new songs handle short taps, sustained notes and repeated pitches.",
+    "category": "Settings · Hotkeys and new songs",
+    "page": "How-to-Use",
+    "anchor": "settings-defaults",
+    "width": 828,
+    "height": 416,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Hold Notes",
+        "text": "Hold Notes lets longer notes ring for their MIDI duration.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Tap threshold",
+        "text": "Notes at or below this duration use short presses.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Merge Notes",
+        "text": "Combine nearby repeats of the same pitch.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Tolerance",
+        "text": "Tolerance sets the longest gap between notes to merge.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "presets",
+    "title": "Add a catalog from Default sources",
+    "description": "Find official catalogs that are missing from your source list and add them to Discover.",
+    "category": "Settings · MIDI Sources",
+    "page": "How-to-Use",
+    "anchor": "settings-midi-sources",
+    "width": 828,
+    "height": 432,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Default sources",
+        "text": "Default sources lists available catalog presets.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Choose a source",
+        "text": "Select a catalog to add it to your list.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Source status",
+        "text": "The entry shows the catalog’s connection status.",
+        "compare": false,
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "priority",
+    "title": "Set catalog priority",
+    "description": "Change which source AMP checks first when multiple catalogs have a match.",
+    "category": "Settings · MIDI Sources",
+    "page": "How-to-Use",
+    "anchor": "settings-midi-sources",
+    "width": 864,
+    "height": 398,
+    "frames": 276,
+    "steps": [
+      {
+        "title": "Priority handle",
+        "text": "The numbered handle shows a source’s priority.",
+        "compare": false,
+        "start": 0,
+        "before": 74,
+        "after": 83
+      },
+      {
+        "title": "Reorder",
+        "text": "Drag a catalog higher or lower in the list.",
+        "start": 86,
+        "before": 92,
+        "after": 143
+      },
+      {
+        "title": "First choice",
+        "text": "The top source takes priority for matching files.",
+        "compare": false,
+        "start": 159,
+        "before": 184,
+        "after": 226
+      }
+    ]
+  },
+  {
+    "slug": "health",
+    "title": "Check catalog health",
+    "description": "Compare the add-on’s response time with the catalog’s to see where a delay might occur.",
+    "category": "Settings · MIDI Sources",
+    "page": "How-to-Use",
+    "anchor": "settings-midi-sources",
+    "width": 828,
+    "height": 526,
+    "frames": 396,
+    "steps": [
+      {
+        "title": "Check health",
+        "text": "The heart opens a health check for supported sources.",
+        "start": 0,
+        "before": 51,
+        "after": 91
+      },
+      {
+        "title": "Response time",
+        "text": "Check how long the add-on took to respond.",
+        "compare": false,
+        "start": 105,
+        "before": 148,
+        "after": 173
+      },
+      {
+        "title": "Upstream",
+        "text": "Compare that with the catalog’s response time.",
+        "compare": false,
+        "start": 186,
+        "before": 229,
+        "after": 254
+      },
+      {
+        "title": "Source list",
+        "text": "Close the report to return to your catalogs.",
+        "start": 267,
+        "before": 310,
+        "after": 335
+      }
+    ]
+  },
+  {
+    "slug": "theme",
+    "title": "Choose a theme",
+    "description": "Use a light or dark appearance, or let AMP follow your system theme.",
+    "category": "Settings · Style and appearance",
+    "page": "How-to-Use",
+    "anchor": "settings-customization",
+    "width": 828,
+    "height": 360,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Theme Mode",
+        "text": "Theme Mode is under Style & Appearance.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Appearance",
+        "text": "Choose a fixed theme for the player.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Theme options",
+        "text": "The menu also includes a system option.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Follow system",
+        "text": "AMP can match your desktop’s light or dark setting.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "language",
+    "title": "Change the display language",
+    "description": "Choose the language for menus, labels and settings, and switch back at any time.",
+    "category": "Settings · Style and appearance",
+    "page": "How-to-Use",
+    "anchor": "settings-customization",
+    "width": 828,
+    "height": 356,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Language",
+        "text": "The language menu lists available translations.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Choose a language",
+        "text": "Select the language you want to use.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Switch languages",
+        "text": "Use the same menu to choose another translation.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Updated labels",
+        "text": "Menus and labels reflect the selected language.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "accent",
+    "title": "Create a custom accent color",
+    "description": "Mix a color for buttons, highlights and playback progress, then save it for reuse.",
+    "category": "Settings · Style and appearance",
+    "page": "How-to-Use",
+    "anchor": "settings-customization",
+    "width": 864,
+    "height": 556,
+    "frames": 399,
+    "steps": [
+      {
+        "title": "Custom accent",
+        "text": "The gear beside the rainbow swatch opens the picker.",
+        "start": 0,
+        "before": 62,
+        "after": 79
+      },
+      {
+        "title": "Hue",
+        "text": "Drag along the strip to select a hue.",
+        "start": 82,
+        "before": 121,
+        "after": 163
+      },
+      {
+        "title": "Shade",
+        "text": "The square controls brightness and saturation.",
+        "start": 165,
+        "before": 204,
+        "after": 224
+      },
+      {
+        "title": "Apply",
+        "text": "Apply saves the accent and updates the controls.",
+        "start": 235,
+        "before": 272,
+        "after": 295
+      },
+      {
+        "title": "Saved color",
+        "text": "The rainbow swatch recalls your custom color.",
+        "compare": false,
+        "start": 313,
+        "before": 337,
+        "after": 370
+      }
+    ]
+  },
+  {
+    "slug": "exact-color",
+    "title": "Set an exact accent color",
+    "description": "Enter a color value and switch between HEX, RGB and HSL to see the same color in different formats.",
+    "category": "Settings · Style and appearance",
+    "page": "How-to-Use",
+    "anchor": "settings-customization",
+    "width": 828,
+    "height": 686,
+    "frames": 461,
+    "steps": [
+      {
+        "title": "Custom color",
+        "text": "Open the color picker beside the accent swatches.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "HEX",
+        "text": "Enter a hexadecimal color code.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "RGB",
+        "text": "RGB shows the red, green and blue values.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "HSL",
+        "text": "HSL shows hue, saturation and lightness.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      },
+      {
+        "title": "Apply",
+        "text": "Check the preview and apply the color.",
+        "start": 332,
+        "before": 375,
+        "after": 400
+      }
+    ]
+  },
+  {
+    "slug": "eyedropper",
+    "title": "Pick a color from the screen",
+    "description": "Use the eyedropper to sample a color from anywhere on screen and apply it as AMP’s accent.",
+    "category": "Settings · Style and appearance",
+    "page": "How-to-Use",
+    "anchor": "settings-customization",
+    "width": 828,
+    "height": 584,
+    "frames": 534,
+    "steps": [
+      {
+        "title": "Color picker",
+        "text": "Open the gear beside the rainbow swatch.",
+        "start": 0,
+        "before": 51,
+        "after": 90
+      },
+      {
+        "title": "Eyedropper",
+        "text": "The eyedropper is next to the hue slider.",
+        "start": 102,
+        "before": 145,
+        "after": 170
+      },
+      {
+        "title": "Preview",
+        "text": "Move the pointer to preview the color under it.",
+        "start": 188,
+        "before": 231,
+        "after": 311
+      },
+      {
+        "title": "Sample a color",
+        "text": "Click to take a sample or press Esc to cancel.",
+        "start": 313,
+        "before": 356,
+        "after": 397
+      },
+      {
+        "title": "Apply",
+        "text": "Review the sampled color before applying it.",
+        "start": 405,
+        "before": 448,
+        "after": 489
+      }
+    ]
+  },
+  {
+    "slug": "motion",
+    "title": "Adjust animations and scrolling",
+    "description": "Control how quickly the interface moves, simplify piano roll effects and choose how lists scroll.",
+    "category": "Settings · Style and appearance",
+    "page": "How-to-Use",
+    "anchor": "settings-customization",
+    "width": 828,
+    "height": 516,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Animation Speed",
+        "text": "Choose how quickly interface transitions play.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Duration",
+        "text": "A shorter duration makes transitions faster.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Reduce effects",
+        "text": "Reduce the glow and particles in Studio.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Smooth Scrolling",
+        "text": "Choose between smooth and immediate scrolling.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "tray",
+    "title": "Control system tray behavior",
+    "description": "Choose separately what happens when you minimize the player or close its window.",
+    "category": "Settings · System and files",
+    "page": "How-to-Use",
+    "anchor": "settings-system",
+    "width": 828,
+    "height": 282,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Minimize to tray",
+        "text": "Minimize can send AMP to the system tray.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Close to tray",
+        "text": "Close can leave AMP running in the tray.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Separate options",
+        "text": "Each action has its own switch.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "updates",
+    "title": "Schedule update checks",
+    "description": "Set how often AMP checks for updates and decide whether to download them automatically.",
+    "category": "Settings · System and files",
+    "page": "How-to-Use",
+    "anchor": "settings-updates",
+    "width": 828,
+    "height": 390,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Auto-check",
+        "text": "Enable scheduled checks for new versions.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Check Frequency",
+        "text": "The frequency menu lists available intervals.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Schedule",
+        "text": "Choose how often AMP should check for updates.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Auto-download",
+        "text": "Background downloads have a separate switch.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "game-folders",
+    "title": "Set a game’s location",
+    "description": "Point AMP to the executable for a supported game on your computer.",
+    "category": "Settings · System and files",
+    "page": "How-to-Use",
+    "anchor": "settings-locations-game",
+    "width": 828,
+    "height": 548,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Game Locations",
+        "text": "Expand Game Locations to see the list of games.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Browse",
+        "text": "Use the folder beside your game to locate its executable.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Game path",
+        "text": "Check the saved path for the selected game.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "folders",
+    "title": "Choose library and download folders",
+    "description": "Set a music folder, scan it for new songs and choose where Discover saves downloads.",
+    "category": "Settings · System and files",
+    "page": "How-to-Use",
+    "anchor": "settings-locations-midi",
+    "width": 828,
+    "height": 346,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Library folder",
+        "text": "Browse to the folder that holds your music.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Auto-scan",
+        "text": "Automatic scanning picks up new MIDI files.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "App storage",
+        "text": "Downloads can stay in AMP’s app data folder.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Library storage",
+        "text": "Save Discover downloads in your music folder instead.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "storage",
+    "title": "Manage the Discover cache",
+    "description": "Set a cleanup schedule and storage limit for temporary files without removing saved songs.",
+    "category": "Settings · System and files",
+    "page": "How-to-Use",
+    "anchor": "settings-folder-data",
+    "width": 828,
+    "height": 476,
+    "frames": 380,
+    "steps": [
+      {
+        "title": "Auto-clean",
+        "text": "Automatic cleanup clears temporary Discover data.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Frequency",
+        "text": "Choose how often AMP should clear the cache.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Size limit",
+        "text": "Max cache size sets a separate storage limit.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      },
+      {
+        "title": "Cache storage",
+        "text": "The limit leaves saved songs and covers in place.",
+        "start": 251,
+        "before": 294,
+        "after": 319
+      }
+    ]
+  },
+  {
+    "slug": "privacy",
+    "title": "Review crash and usage reporting",
+    "description": "Check what AMP shares, change your reporting choice and see which installation data is still sent.",
+    "category": "Reporting and About",
+    "page": "How-to-Use",
+    "anchor": "settings-diagnostics",
+    "width": 828,
+    "height": 210,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Reporting",
+        "text": "Review what crash and usage reports can include.",
+        "compare": false,
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "Reporting choice",
+        "text": "Choose whether to send crash and usage reports.",
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "Status",
+        "text": "Opting out still allows AMP to count installations.",
+        "compare": false,
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  },
+  {
+    "slug": "about",
+    "title": "View license details",
+    "description": "Find the app version and read license terms from the About page.",
+    "category": "Reporting and About",
+    "page": "How-to-Use",
+    "anchor": "about",
+    "width": 828,
+    "height": 646,
+    "frames": 299,
+    "steps": [
+      {
+        "title": "Licenses",
+        "text": "Choose a license card to open its terms.",
+        "start": 0,
+        "before": 51,
+        "after": 76
+      },
+      {
+        "title": "License text",
+        "text": "The dialog shows the license name and full text.",
+        "compare": false,
+        "start": 89,
+        "before": 132,
+        "after": 157
+      },
+      {
+        "title": "About",
+        "text": "Return to About for version information.",
+        "start": 170,
+        "before": 213,
+        "after": 238
+      }
+    ]
+  }
+]

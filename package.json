@@ -1,0 +1,20 @@
+{
+  "name": "auto-midi-player-demos",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --serve",
+    "frames": "node scripts/frames.mjs",
+    "test": "npm run build && node --test tests/catalog.test.mjs",
+    "test:ui": "npm run build && playwright test"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "esbuild": "0.28.2"
+  }
+}
