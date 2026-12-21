@@ -557,6 +557,14 @@ test('main pages fit narrow screens and tablet widths', async ({ page }) => {
         }
       }
       if (slug === 'walkthroughs') {
+        const card = page.locator('.demo-index a').first()
+        await card.hover()
+        if (width <= 815) {
+          await expect(page.locator('.demo-index .play-mark:visible')).toHaveCount(0)
+        } else {
+          await expect(card.locator('.play-mark')).toBeVisible()
+          await expect(card.locator('.play-mark')).toHaveCSS('opacity', '1')
+        }
         const name = await page.locator('.wordmark').boundingBox()
         const actions = await page.locator('.actions').boundingBox()
         expect(name.x + name.width).toBeLessThan(actions.x)

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 
 // Keep the scrollable content and its edge mask independent from AMP's overlay rail.
-export default function OverlayScrollbar({ ref, viewport, controls, label }) {
+export default function OverlayScrollbar({ ref, viewport, controls, label, autoHide }) {
   const grab = useRef(0)
 
   function drag(event) {
@@ -51,8 +51,26 @@ export default function OverlayScrollbar({ ref, viewport, controls, label }) {
     return () => rail.removeEventListener('wheel', wheel)
   }, [ref, viewport])
 
+  useEffect(() => {
+    if (!autoHide) return
+    const rail = ref.current
+    const view = viewport.current
+    let idleTimer
+    function reveal() {
+      rail.toggleAttribute('data-scrolling', true)
+      clearTimeout(idleTimer)
+      idleTimer = setTimeout(() => rail.removeAttribute('data-scrolling'), 800)
+    }
+    view.addEventListener('scroll', reveal, { passive: true })
+    return () => {
+      view.removeEventListener('scroll', reveal)
+      clearTimeout(idleTimer)
+      rail.removeAttribute('data-scrolling')
+    }
+  }, [autoHide, ref, viewport])
+
   return (
-    <div ref={ref} className="overlay-scrollbar" role="scrollbar" tabIndex={0}
+    <div ref={ref} className="overlay-scrollbar" data-auto-hide={autoHide} role="scrollbar" tabIndex={0}
       aria-label={label} aria-controls={controls} aria-orientation="vertical"
       aria-valuemin={0} aria-valuemax={0} aria-valuenow={0}
       onPointerDown={start} onPointerMove={drag} onKeyDown={keyDown}>

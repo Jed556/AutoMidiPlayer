@@ -117,13 +117,14 @@ svg { flex: none; display: block; }
 .theme-toggle:focus-visible { outline-offset: -3px; }
 #listbtn { display: none; }
 .workspace {
+  --sidebar-width: clamp(288px, 24vw, 354px);
   height: calc(100dvh - var(--titlebar));
   display: grid;
-  grid-template-columns: clamp(288px, 24vw, 354px) minmax(0, 1fr);
-  gap: var(--gap);
+  grid-template-columns: calc(var(--sidebar-width) + var(--gap)) minmax(0, 1fr);
   padding: 0 var(--gap) var(--gap);
-  transition: padding-bottom var(--nav-motion);
+  transition: padding-bottom var(--nav-motion), grid-template-columns var(--nav-motion);
 }
+.workspace.single { grid-template-columns: 0px minmax(0, 1fr); }
 aside, main { background: var(--surface); min-height: 0; min-width: 0; border-radius: 14px; }
 aside { display: flex; flex-direction: column; }
 .filters { padding: 18px 16px 8px; }
@@ -229,6 +230,14 @@ kbd { color: var(--muted); font: inherit; font-size: 13px; padding: 0 4px; }
   border-radius: 4px;
 }
 main > .overlay-scrollbar { inset: 8px 3px 8px auto; }
+.overlay-scrollbar[data-auto-hide="true"] {
+  opacity: 0;
+  transition: opacity var(--ease);
+}
+.overlay-scrollbar:is([data-scrolling], :active, :focus-visible) { opacity: 1; }
+@media (hover: hover) {
+  .overlay-scrollbar:hover { opacity: 1; }
+}
 .overlay-scrollbar > div {
   border-radius: inherit;
   background: color-mix(in srgb, var(--text) 25%, transparent);
@@ -262,7 +271,7 @@ footer { justify-content: space-between; padding: 14px 21px 17px; font-size: 13p
 .empty button { margin-top: 10px; color: var(--link); font-weight: 600; }
 .empty button:hover { color: var(--text); }
 
-main { position: relative; overflow: hidden; }
+main { grid-column: 2; position: relative; overflow: hidden; }
 .reader {
   height: 100%;
   padding: clamp(20px, 2.1vw, 36px) clamp(24px, 4vw, 68px) 38px;
@@ -370,13 +379,15 @@ article h1 { margin-block: clamp(16px, 4dvh - 12px, 36px) clamp(12px, 1.5dvh, 20
 }
 
 @media (min-width: 816px) {
+  /* The sidebar follows the moving column edge without squeezing its contents. */
+  aside { width: var(--sidebar-width); justify-self: end; margin-right: var(--gap); }
   .reader { padding-bottom: 26px; }
   .inspector { display: grid; grid-template-columns: max-content 1fr; column-gap: 15px; align-items: baseline; }
   #steps { grid-column: 1 / -1; grid-row: 2; }
   .step-notes { grid-column: 2; grid-row: 1; margin: 0; font-size: 14px; }
 }
 @media (max-width: 1120px) {
-  .workspace { grid-template-columns: 270px minmax(0, 1fr); }
+  .workspace { --sidebar-width: 270px; }
   #cliplist a, #topicMenu [role="option"], .field { font-size: 13px; }
   .reader { padding-inline: 24px; }
   article { --step-space: clamp(112px, 100dvh - 610px, 162px); }
@@ -399,17 +410,30 @@ article h1 { margin-block: clamp(16px, 4dvh - 12px, 36px) clamp(12px, 1.5dvh, 20
     padding-bottom: calc(var(--gap) + var(--nav-height) + var(--nav-bottom));
     padding-inline: var(--left-gap) var(--right-gap);
   }
-  .scrim { position: fixed; inset: 0; z-index: 2; background: #0009; }
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    background: #0009;
+    transition: opacity var(--nav-motion);
+  }
+  .scrim[inert] { opacity: 0; }
   aside {
     position: fixed;
     inset: max(var(--gap), env(safe-area-inset-top)) auto var(--nav-bottom) var(--left-gap);
     width: min(360px, calc(100vw - 32px));
     z-index: 3;
-    animation: slide-in var(--ease);
+    transition: transform var(--nav-motion);
   }
-  @keyframes slide-in { from { opacity: 0; transform: translateX(-14px); } }
+  aside[inert] {
+    transform: translateX(calc(-100% - var(--left-gap)));
+    visibility: hidden;
+    transition: transform var(--nav-motion), visibility var(--nav-motion);
+  }
   .filters { padding: 12px 14px 8px; }
   .sidebar-title { margin-bottom: 12px; }
+  /* Let the close button receive focus as soon as the drawer starts opening. */
+  #close { transition-property: opacity, color; }
   #topicMenu [role="option"], #cliplist a { font-size: 14px; }
   .field, .search input { font-size: 16px; }
   .field { min-height: 44px; }
@@ -543,8 +567,6 @@ article h1 { margin-block: clamp(16px, 4dvh - 12px, 36px) clamp(12px, 1.5dvh, 20
 .site-nav a[aria-current], .preview-choices button[aria-pressed="true"] { color: var(--link); }
 .actions { height: 100%; justify-self: end; }
 .actions a { justify-content: center; width: 40px; height: 40px; }
-.workspace.single { display: block; }
-.single main { height: 100%; }
 .single .reader { padding: 0 clamp(24px, 5vw, 88px); }
 .content { margin-inline: auto; width: 100%; max-width: 1250px; padding-bottom: clamp(32px, 5vw, 72px); }
 .content h2, .overview h2 { font-size: clamp(20px, 1.7vw, 25px); line-height: 1.25; font-weight: 680; letter-spacing: -.03em; }
@@ -758,14 +780,13 @@ img[aria-busy="true"], video[aria-busy="true"], canvas[aria-busy="true"] {
   .single .reader { padding-inline: clamp(16px, 4.2vw, 32px); }
   .pick { gap: 11px; }
   .pick img { width: 60px; height: 60px; }
-  .pick .play-mark { display: none; }
+  .pick .play-mark, .demo-index .play-mark { display: none; }
   .packages { grid-template-columns: 1fr; }
   .platform { padding: 16px; }
   .platform h2 { font-size: 19px; margin-bottom: 14px; }
   .platform h2 svg { width: 22px; height: 22px; }
   .overview { padding-top: 5px; }
-  .demo-index a { padding: 14px; gap: 8px; }
-  .demo-index .play-mark { opacity: 1; background: transparent; color: var(--link); width: 18px; }
+  .demo-index a { padding: 14px; }
   .chapter-heading h2 { font-size: 18px; }
 }
 /* A rotation can skip straight to phone width. Reveal the brand underneath

@@ -56,11 +56,15 @@ export default function App() {
   const [query, setQuery] = useState('')
   const [topic, setTopic] = useState('')
   const [drawer, setDrawer] = useState(false)
+  const [keepSidebar, setKeepSidebar] = useState(gallery)
   const [mode, setMode] = useState(reducedMotion.matches ? 'before' : 'play')
   const [mobile, setMobile] = useState(narrow.matches)
   const search = useRef(null)
+  const workspace = useRef(null)
   const mainRail = useRef(null)
   const main = useScrollMask(32, mainRail)
+  const view = demo ? 'viewer' : page
+  const previousView = useRef(view)
   const menuButton = useRef(null)
   const matches = useMemo(() => searchDemos(query), [query])
   const visible = useMemo(() => topic ? matches.filter(d => d.category === topic) : matches, [matches, topic])
@@ -69,10 +73,7 @@ export default function App() {
   useEffect(() => {
     function load() {
       const next = currentRoute()
-      if (next.page !== 'walkthroughs') {
-        setTopic('')
-        setQuery('')
-      }
+      if (next.page === 'walkthroughs') setKeepSidebar(true)
       setRoute(next)
       setDrawer(false)
     }
@@ -102,11 +103,39 @@ export default function App() {
     }
   }, [])
 
+  useEffect(() => {
+    if (gallery || !keepSidebar) return
+    // Leave the filtered list in place until the desktop column finishes closing.
+    const slide = workspace.current.getAnimations().find(a => a.transitionProperty === 'grid-template-columns')
+    let cancelled = false
+    function reset() {
+      if (cancelled) return
+      setKeepSidebar(false)
+      setTopic('')
+      setQuery('')
+    }
+    if (slide) slide.finished.then(reset, reset)
+    else reset()
+    return () => { cancelled = true }
+  }, [gallery, keepSidebar])
+
   useLayoutEffect(() => {
     main.current.scrollTop = 0
     const title = demo?.title ?? (gallery ? 'Walkthroughs' : 'Downloads')
     document.title = page === 'home' ? 'Auto MIDI Player' : title + ' · Auto MIDI Player'
   }, [page, demo])
+
+  useLayoutEffect(() => {
+    if (previousView.current === view) return
+    previousView.current = view
+    if (reducedMotion.matches) return
+    // Match AMP's viewEntrance. Switching clips within the viewer has its own motion.
+    const entrance = main.current.animate([
+      { opacity: 0, transform: 'translateY(16px)' },
+      { opacity: 1, transform: 'translateY(0)' },
+    ], { duration: 200, easing: 'cubic-bezier(.333333, 1, .666667, 1)' })
+    return () => entrance.cancel()
+  }, [main, view])
 
   useLayoutEffect(() => {
     if (gallery && !demo) main.current.scrollTop = 0
@@ -183,15 +212,15 @@ export default function App() {
           requestAnimationFrame(() => document.getElementById('close')?.focus())
         }} />
 
-      <div className={gallery ? 'workspace' : 'workspace single'}>
-        {drawer && <div className="scrim" onClick={closeMenu} />}
-        {gallery && (
-          <aside id="sidebar" hidden={mobile && !drawer} aria-label="Browse demos"
+      <div ref={workspace} className={gallery ? 'workspace' : 'workspace single'}>
+        {gallery && mobile && <div className="scrim" inert={!drawer} onClick={closeMenu} />}
+        {(gallery || (!mobile && keepSidebar)) && (
+          <aside key={mobile ? 'drawer' : 'sidebar'} id="sidebar" inert={mobile ? !drawer : !gallery} aria-label="Browse demos"
             role={drawer ? 'dialog' : undefined} aria-modal={drawer || undefined}>
             <div className="filters">
               <div className="sidebar-title">
                 <h2><a href="#walkthroughs" onClick={closeMenu}>Walkthroughs</a></h2>
-                {drawer && <button id="close" className="icon-button ghost" aria-label="Close list" onClick={closeMenu}>
+                {mobile && <button id="close" className="icon-button ghost" aria-label="Close list" onClick={closeMenu}>
                   <Icon name="close" size={20} />
                 </button>}
               </div>
@@ -210,7 +239,7 @@ export default function App() {
               <TopicPicker key={String(mobile && !drawer)} topic={topic} onChange={setTopic} matches={matches} />
             </div>
             {visible.length > 0 ? (
-              <DemoList key={String(mobile && !drawer)} demo={demo} visible={visible} onSelect={select} />
+              <DemoList demo={demo} visible={visible} onSelect={select} />
             ) : (
               <div className="empty">
                 <p>No matching demos</p>
@@ -253,7 +282,7 @@ export default function App() {
               </article>
             )}
           </div>
-          <OverlayScrollbar ref={mainRail} viewport={main} controls="page-content" label="Scroll page" />
+          <OverlayScrollbar ref={mainRail} viewport={main} controls="page-content" label="Scroll page" autoHide />
         </main>
       </div>
     </>

@@ -26,6 +26,89 @@ async function transitioned(page, selector, property) {
   [selector, property])).toBe(true)
 }
 
+test('the page scrollbar fades after scrolling and returns on hover or keyboard focus', async ({ page }) => {
+  await page.goto(url + '#walkthroughs')
+  const rail = page.getByRole('scrollbar', { name: 'Scroll page' })
+  await expect(rail).toHaveCSS('opacity', '0')
+  await expect(page.getByRole('scrollbar', { name: 'Scroll walkthroughs' })).toHaveCSS('opacity', '1')
+
+  await page.locator('#page-content').hover()
+  await page.mouse.wheel(0, 200)
+  await expect(rail).toHaveCSS('opacity', '1')
+  await watchMotion(page)
+  await transitioned(page, 'main .overlay-scrollbar', 'opacity')
+  await expect(rail).toHaveCSS('opacity', '0')
+
+  await rail.hover()
+  await expect(rail).toHaveCSS('opacity', '1')
+  await page.mouse.move(0, 0)
+  await expect(rail).toHaveCSS('opacity', '0')
+  await rail.focus()
+  await expect(rail).toHaveCSS('opacity', '1')
+})
+
+test('page content rises and fades while the desktop walkthrough sidebar slides both ways', async ({ page }) => {
+  await page.goto(url + '#downloads')
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  const sidebar = page.locator('#sidebar')
+  const reader = page.locator('#page-content')
+  const full = await page.locator('main').boundingBox()
+  // Pause on mount to sample the same frames even on a slow first paint.
+  await reader.evaluate(el => {
+    new MutationObserver(() => {
+      for (const motion of [...el.getAnimations(), ...el.closest('.workspace').getAnimations()]) {
+        motion.pause()
+      }
+    }).observe(el, { childList: true })
+  })
+
+  for (const slug of ['walkthroughs', 'downloads']) {
+    const opening = slug === 'walkthroughs'
+    await nav.locator('[href="#' + slug + '"]').click()
+    await expect(reader.locator('.' + (opening ? 'overview' : 'downloads'))).toBeAttached()
+    await expect(sidebar).toHaveJSProperty('inert', !opening)
+    if (!opening) await expect(page.locator('#find')).toHaveValue('arranger')
+    const [start, middle, end] = await reader.evaluate(el => {
+      const entrance = el.getAnimations()[0]
+      const slide = el.closest('.workspace').getAnimations().find(a => a.transitionProperty === 'grid-template-columns')
+      const samples = [0, .5, 1].map(fraction => {
+        for (const motion of [entrance, slide]) motion.currentTime = fraction * motion.effect.getTiming().duration
+        const box = document.querySelector('#sidebar').getBoundingClientRect()
+        const main = el.parentElement.getBoundingClientRect()
+        const style = getComputedStyle(el)
+        return { x: box.x, width: box.width, gap: main.x - box.right, right: main.right,
+          y: new DOMMatrixReadOnly(style.transform).m42, opacity: +style.opacity }
+      })
+      entrance.finish()
+      slide.finish()
+      return samples
+    })
+    expect(start.y).toBe(16)
+    expect(start.opacity).toBe(0)
+    expect(middle.y).toBeCloseTo(2, 1)
+    expect(middle.opacity).toBeCloseTo(.875, 2)
+    expect(end.y).toBe(0)
+    expect(end.opacity).toBe(1)
+    const [closed, open] = opening ? [start, end] : [end, start]
+    expect(closed.x + closed.width).toBeCloseTo(0, 1)
+    expect(open.x).toBeCloseTo(full.x, 1)
+    expect(middle.x).toBeGreaterThan(closed.x)
+    expect(middle.x).toBeLessThan(open.x)
+    for (const frame of [start, middle, end]) {
+      expect(frame.width).toBeCloseTo(open.width, 1)
+      expect(frame.gap).toBeCloseTo(full.x, 1)
+      expect(frame.right).toBeCloseTo(full.x + full.width, 1)
+    }
+    if (opening) await page.locator('#find').fill('arranger')
+  }
+  await expect(sidebar).toHaveCount(0)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goBack()
+  await expect(page.locator('#find')).toHaveValue('')
+  expect(await reader.evaluate(el => el.getAnimations().length)).toBe(0)
+  await expect(page.locator('.workspace')).toHaveCSS('transition-duration', '0s')
+})
+
 test('selection slides, follows history and reflows to the mobile bottom bar', async ({ page }) => {
   await page.goto(url)
   const nav = page.getByRole('navigation', { name: 'Main' })
@@ -269,6 +352,44 @@ test('the mobile browse button and full brand slide together in both directions'
   await page.goBack()
   await expect(page.locator('.identity')).toHaveCSS('transition-duration', '0s')
   await expect(menu).toBeVisible()
+})
+
+test('the mobile walkthrough drawer slides from the left and back with its backdrop', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(url + '#walkthroughs')
+  const menu = page.locator('#listbtn')
+  const drawer = page.locator('#sidebar')
+  const backdrop = page.locator('.scrim')
+  const rightEdge = () => drawer.evaluate(el => el.getBoundingClientRect().right)
+  await expect(drawer).toBeHidden()
+  expect(await rightEdge()).toBeLessThanOrEqual(0)
+
+  await watchMotion(page)
+  await menu.click()
+  await transitioned(page, '#sidebar', 'transform')
+  await transitioned(page, '.scrim', 'opacity')
+  await expect(drawer).toHaveCSS('transform', 'none')
+  await expect(backdrop).toHaveCSS('opacity', '1')
+  await expect(page.locator('#close')).toBeFocused()
+  const list = page.locator('#cliplist')
+  await list.evaluate(el => { el.scrollTop = 200 })
+
+  await page.evaluate(() => { window.transitions = [] })
+  await page.locator('#close').click()
+  await transitioned(page, '#sidebar', 'transform')
+  await transitioned(page, '.scrim', 'opacity')
+  await expect(drawer).toBeHidden()
+  expect(await rightEdge()).toBeLessThanOrEqual(0)
+  await expect(backdrop).toHaveCSS('opacity', '0')
+  await expect(menu).toBeFocused()
+  await expect(list).toHaveJSProperty('scrollTop', 200)
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await menu.click()
+  await expect(drawer).toHaveCSS('transition-duration', '0s')
+  await expect(backdrop).toHaveCSS('transition-duration', '0s')
+  await backdrop.click({ position: { x: 380, y: 400 } })
+  await expect(drawer).toBeHidden()
 })
 
 test('four centered preview tabs slide, wrap, advance after idle and respect reduced motion', async ({ page }) => {
