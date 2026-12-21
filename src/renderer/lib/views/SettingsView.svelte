@@ -66,6 +66,7 @@
   );
 
   // Navigation sections list for TOC
+  const showDebug = import.meta.env.DEV;
   const TOC_ITEMS = [
     { id: 'section-player', icon: 'PlayCircle', labelKey: 'settings.player' },
     { id: 'section-audio', icon: 'Headphones', labelKey: 'settings.audio' },
@@ -78,9 +79,15 @@
     { id: 'section-locations', icon: 'Location', labelKey: 'settings.locations' },
     { id: 'section-storage', icon: 'FolderSync', labelKey: 'settings.storage' },
     { id: 'section-crash-reporting', icon: 'ShieldCheckmark', labelKey: 'settings.crashReporting' },
-    { id: 'section-alerts', icon: 'Warning', labelKey: 'settings.alerts' },
-    { id: 'section-debug', icon: 'LockClosed', labelKey: 'settings.debug' }
+    { id: 'section-alerts', icon: 'Warning', labelKey: 'settings.alerts' }
   ];
+  if (showDebug) {
+    TOC_ITEMS.push({
+      id: 'section-debug',
+      get icon() { return settingsStore.settings.debugModeEnabled ? 'LockOpen' : 'LockClosed'; },
+      labelKey: 'settings.debug'
+    });
+  }
 
   let synthModeOptions = $derived([
     { value: 'adapted', label: t('settings.synthModeGamePreview') },
@@ -524,10 +531,7 @@
             onclick={() => scrollToSection(item.id)}
           >
             <span class="item-icon-wrap">
-              <FluentIcon
-                name={item.id === 'section-debug' && settingsStore.settings.debugModeEnabled ? 'LockOpen' : item.icon}
-                size={16}
-              />
+              <FluentIcon name={item.icon} size={16} />
             </span>
             <span class="item-label"><OverflowText text={t(item.labelKey as any)} hoverTarget=".toc-nav-item" /></span>
           </button>
@@ -1492,159 +1496,161 @@
         </div>
       </section>
 
-      <!-- 11. Debug Section -->
-      <section id="section-debug" class="settings-card">
-        <div class="card-header">
-          <div class="header-text">
-            <h3 class="card-title">{t('settings.debug')}</h3>
-            <span class="card-subtext"><WrappingText text={t('settings.debugSubtext')} /></span>
+      {#if showDebug}
+        <!-- 11. Debug Section -->
+        <section id="section-debug" class="settings-card">
+          <div class="card-header">
+            <div class="header-text">
+              <h3 class="card-title">{t('settings.debug')}</h3>
+              <span class="card-subtext"><WrappingText text={t('settings.debugSubtext')} /></span>
+            </div>
+
+            <Button variant="ghost" size="icon" colorMode="default"
+              active={settingsStore.settings.debugModeEnabled}
+              onclick={() => settingsStore.toggleDebugMode()}
+              title={t('settings.debugModeToggleTooltip')}
+            >
+              <FluentIcon
+                name={settingsStore.settings.debugModeEnabled ? 'LockOpen' : 'LockClosed'}
+                size={16}
+              />
+            </Button>
           </div>
 
-          <Button variant="ghost" size="icon" colorMode="default"
-            active={settingsStore.settings.debugModeEnabled}
-            onclick={() => settingsStore.toggleDebugMode()}
-            title={t('settings.debugModeToggleTooltip')}
-          >
-            <FluentIcon
-              name={settingsStore.settings.debugModeEnabled ? 'LockOpen' : 'LockClosed'}
-              size={16}
-            />
-          </Button>
-        </div>
-
-        <div class="card-body debug-card-body">
-          <!-- Collapsible Locked Hint Box -->
-          <div class="card-accordion" class:expanded={!settingsStore.settings.debugModeEnabled}>
-            <div class="card-accordion-inner">
-              <div class="card-accordion-content">
-                <button
-                  type="button"
-                  class="locked-hint-box"
-                  onclick={() => settingsStore.toggleDebugMode()}
-                  title={t('settings.debugModeToggleTooltip')}
-                >
-                  <FluentIcon name="LockClosed" size={16} class="lock-hint-icon" />
-                  <span><WrappingText text={t('settings.debugModeToggleTooltip')} /></span>
-                </button>
+          <div class="card-body debug-card-body">
+            <!-- Collapsible Locked Hint Box -->
+            <div class="card-accordion" class:expanded={!settingsStore.settings.debugModeEnabled}>
+              <div class="card-accordion-inner">
+                <div class="card-accordion-content">
+                  <button
+                    type="button"
+                    class="locked-hint-box"
+                    onclick={() => settingsStore.toggleDebugMode()}
+                    title={t('settings.debugModeToggleTooltip')}
+                  >
+                    <FluentIcon name="LockClosed" size={16} class="lock-hint-icon" />
+                    <span><WrappingText text={t('settings.debugModeToggleTooltip')} /></span>
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
 
-          <!-- Collapsible Debug Content -->
-          <div class="card-accordion" class:expanded={settingsStore.settings.debugModeEnabled}>
-            <div class="card-accordion-inner">
-              <div class="card-accordion-content debug-content-flow">
-                <!-- Debug Test Buttons -->
-                <div class="debug-buttons-grid">
-                  <Button variant="ghost" size="sm" colorMode="default" onclick={showSampleMessageBox}>
-                    <FluentIcon name="Info" size={14} />
-                    <span>{t('settings.debugMessageBox')}</span>
-                  </Button>
+            <!-- Collapsible Debug Content -->
+            <div class="card-accordion" class:expanded={settingsStore.settings.debugModeEnabled}>
+              <div class="card-accordion-inner">
+                <div class="card-accordion-content debug-content-flow">
+                  <!-- Debug Test Buttons -->
+                  <div class="debug-buttons-grid">
+                    <Button variant="ghost" size="sm" colorMode="default" onclick={showSampleMessageBox}>
+                      <FluentIcon name="Info" size={14} />
+                      <span>{t('settings.debugMessageBox')}</span>
+                    </Button>
 
-                  <Button variant="ghost" size="sm" colorMode="default" onclick={showSampleDialog}>
-                    <FluentIcon name="Document" size={14} />
-                    <span>{t('settings.debugDialog')}</span>
-                  </Button>
+                    <Button variant="ghost" size="sm" colorMode="default" onclick={showSampleDialog}>
+                      <FluentIcon name="Document" size={14} />
+                      <span>{t('settings.debugDialog')}</span>
+                    </Button>
 
-                  <Button variant="ghost" size="sm" colorMode="default" onclick={showSampleSnackbars}>
-                    <FluentIcon name="Sparkle" size={14} />
-                    <span>{t('settings.debugSnackbars')}</span>
-                  </Button>
+                    <Button variant="ghost" size="sm" colorMode="default" onclick={showSampleSnackbars}>
+                      <FluentIcon name="Sparkle" size={14} />
+                      <span>{t('settings.debugSnackbars')}</span>
+                    </Button>
 
-                  <Button variant="ghost" size="sm" colorMode="default" disabled={isSendingSentryTest} onclick={sendSentryTest} title={t('settings.sentryCooldownTooltip')}>
-                    <FluentIcon name="Pulse" size={14} />
-                    <span>{t('settings.sendSentryTest')}</span>
-                  </Button>
+                    <Button variant="ghost" size="sm" colorMode="default" disabled={isSendingSentryTest} onclick={sendSentryTest} title={t('settings.sentryCooldownTooltip')}>
+                      <FluentIcon name="Pulse" size={14} />
+                      <span>{t('settings.sendSentryTest')}</span>
+                    </Button>
 
-                  <Button variant="ghost" size="sm" colorMode="default"
-                    onclick={() => uiStore.activeTab = 'icon-debug'}
-                    title={t('settings.debugCheckIconsTooltip')}
-                  >
-                    <FluentIcon name="Eye" size={14} />
-                    <span>{t('settings.debugCheckIcons')}</span>
-                  </Button>
-                </div>
+                    <Button variant="ghost" size="sm" colorMode="default"
+                      onclick={() => uiStore.activeTab = 'icon-debug'}
+                      title={t('settings.debugCheckIconsTooltip')}
+                    >
+                      <FluentIcon name="Eye" size={14} />
+                      <span>{t('settings.debugCheckIcons')}</span>
+                    </Button>
+                  </div>
 
-                <!-- Crash Log Verbosity -->
-                <div class="setting-group" style="margin-top: 6px;">
-                  <span class="setting-label">{t('settings.crashLogVerbosity')}</span>
+                  <!-- Crash Log Verbosity -->
+                  <div class="setting-group" style="margin-top: 6px;">
+                    <span class="setting-label">{t('settings.crashLogVerbosity')}</span>
 
-                  <!-- Crash Log Verbosity Slider with Step Icons & Labels -->
-                  <div style="margin: 10px 0 16px 0;">
-                    <Slider
-                      min={0}
-                      max={2}
-                      step={1}
-                      value={settingsStore.settings.crashLogVerbosity}
-                      steps={[
-                        { value: 0, label: t('settings.verbosityErrors'), icon: 'DismissCircle' },
-                        { value: 1, label: t('settings.verbosityWarnings'), icon: 'Warning' },
-                        { value: 2, label: t('settings.verbosityAll'), icon: 'Document' }
-                      ]}
-                      onchange={(val) => settingsStore.update('crashLogVerbosity', val)}
+                    <!-- Crash Log Verbosity Slider with Step Icons & Labels -->
+                    <div style="margin: 10px 0 16px 0;">
+                      <Slider
+                        min={0}
+                        max={2}
+                        step={1}
+                        value={settingsStore.settings.crashLogVerbosity}
+                        steps={[
+                          { value: 0, label: t('settings.verbosityErrors'), icon: 'DismissCircle' },
+                          { value: 1, label: t('settings.verbosityWarnings'), icon: 'Warning' },
+                          { value: 2, label: t('settings.verbosityAll'), icon: 'Document' }
+                        ]}
+                        onchange={(val) => settingsStore.update('crashLogVerbosity', val)}
+                      />
+                    </div>
+
+                    <p class="setting-description">
+                      <WrappingText text={t(settingsStore.settings.crashLogVerbosity === 0
+                        ? 'settings.verbosityErrorsDesc'
+                        : settingsStore.settings.crashLogVerbosity === 1
+                          ? 'settings.verbosityWarningsDesc' : 'settings.verbosityAllDesc')} />
+                    </p>
+                  </div>
+
+                  <!-- Log Played Notes -->
+                  <div class="switch-row">
+                    <ToggleSwitch
+                      label={t('settings.logPlayedNotes')}
+                      title={t('settings.logPlayedNotesTooltip')}
+                      checked={settingsStore.settings.logPlayedNotes}
+                      onchange={(v) => settingsStore.update('logPlayedNotes', v)}
                     />
                   </div>
 
-                  <p class="setting-description">
-                    <WrappingText text={t(settingsStore.settings.crashLogVerbosity === 0
-                      ? 'settings.verbosityErrorsDesc'
-                      : settingsStore.settings.crashLogVerbosity === 1
-                        ? 'settings.verbosityWarningsDesc' : 'settings.verbosityAllDesc')} />
-                  </p>
-                </div>
+                  <!-- Bottom Debug Actions -->
+                  <div class="log-actions-row">
+                    <Button variant="ghost" size="md" colorMode="default"
+                      onclick={() => updateStore.testSimulateVersion('7.14.3')}
+                      title="Simulate v7.14.3 to test update detection against live GitHub releases"
+                    >
+                      <FluentIcon name="ArrowCircleUp" size={14} />
+                      <span>Test Update Detection (v7.14.3)</span>
+                    </Button>
 
-                <!-- Log Played Notes -->
-                <div class="switch-row">
-                  <ToggleSwitch
-                    label={t('settings.logPlayedNotes')}
-                    title={t('settings.logPlayedNotesTooltip')}
-                    checked={settingsStore.settings.logPlayedNotes}
-                    onchange={(v) => settingsStore.update('logPlayedNotes', v)}
-                  />
-                </div>
+                    <Button variant="ghost" size="md" colorMode="default"
+                      onclick={async () => {
+                        await logger.openLogsFolder();
+                        notificationCenter.info(t('settings.toastTitleLogs'), t('settings.toastLogsOpened'));
+                      }}
+                    >
+                      <FluentIcon name="Document" size={14} />
+                      <span>{t('settings.openLogsFolder')}</span>
+                    </Button>
 
-                <!-- Bottom Debug Actions -->
-                <div class="log-actions-row">
-                  <Button variant="ghost" size="md" colorMode="default"
-                    onclick={() => updateStore.testSimulateVersion('7.14.3')}
-                    title="Simulate v7.14.3 to test update detection against live GitHub releases"
-                  >
-                    <FluentIcon name="ArrowCircleUp" size={14} />
-                    <span>Test Update Detection (v7.14.3)</span>
-                  </Button>
+                    <Button variant="ghost" size="md" colorMode="default"
+                      onclick={async () => {
+                        await logger.clearLogs();
+                        notificationCenter.success(t('settings.toastTitleLogs'), 'Logs cleared successfully.');
+                      }}
+                    >
+                      <FluentIcon name="DismissCircle" size={14} />
+                      <span>Clear Logs</span>
+                    </Button>
 
-                  <Button variant="ghost" size="md" colorMode="default"
-                    onclick={async () => {
-                      await logger.openLogsFolder();
-                      notificationCenter.info(t('settings.toastTitleLogs'), t('settings.toastLogsOpened'));
-                    }}
-                  >
-                    <FluentIcon name="Document" size={14} />
-                    <span>{t('settings.openLogsFolder')}</span>
-                  </Button>
-
-                  <Button variant="ghost" size="md" colorMode="default"
-                    onclick={async () => {
-                      await logger.clearLogs();
-                      notificationCenter.success(t('settings.toastTitleLogs'), 'Logs cleared successfully.');
-                    }}
-                  >
-                    <FluentIcon name="DismissCircle" size={14} />
-                    <span>Clear Logs</span>
-                  </Button>
-
-                  <Button variant="ghost" size="md" colorMode="danger"
-                    onclick={resetAllDefaults}
-                  >
-                    <FluentIcon name="ArrowClockwise" loading={settingsStore.isResettingAll} size={14} />
-                    <span>{t('settings.resetAllDefaults')}</span>
-                  </Button>
+                    <Button variant="ghost" size="md" colorMode="danger"
+                      onclick={resetAllDefaults}
+                    >
+                      <FluentIcon name="ArrowClockwise" loading={settingsStore.isResettingAll} size={14} />
+                      <span>{t('settings.resetAllDefaults')}</span>
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      {/if}
 
       <!-- Bottom spacer allows scrolling past the bottom so small bottom sections can align to top and be marked -->
       <div class="scroll-bottom-spacer" aria-hidden="true"></div>
