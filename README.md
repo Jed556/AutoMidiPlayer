@@ -1,7 +1,7 @@
 <div align="center">
   <br>
   <p>
-    <a href="https://github.com/Jed556/AutoMidiPlayer"><img src="https://jed556.github.io/AutoMidiPlayer/branding.png" width="500" alt="Auto MIDI Player【AMP】" /></a>
+    <a href="https://github.com/Jed556/AutoMidiPlayer"><img src="https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/branding.png" width="500" alt="Auto MIDI Player【AMP】" /></a>
   </p>
   <p>
     <a href="https://github.com/Jed556/AutoMidiPlayer/releases"><img alt="Beta" src="https://img.shields.io/github/v/release/Jed556/AutoMidiPlayer?include_prereleases&color=35566D&label=Beta&logo=data:image/svg+xml;base64,PCFET0NUWVBFIHN2ZyBQVUJMSUMgIi0vL1czQy8vRFREIFNWRyAxLjEvL0VOIiAiaHR0cDovL3d3dy53My5vcmcvR3JhcGhpY3MvU1ZHLzEuMS9EVEQvc3ZnMTEuZHRkIj4KDTwhLS0gVXBsb2FkZWQgdG86IFNWRyBSZXBvLCB3d3cuc3ZncmVwby5jb20sIFRyYW5zZm9ybWVkIGJ5OiBTVkcgUmVwbyBNaXhlciBUb29scyAtLT4KPHN2ZyB3aWR0aD0iODAwcHgiIGhlaWdodD0iODAwcHgiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiBzdHJva2U9IiNmZmZmZmYiPgoNPGcgaWQ9IlNWR1JlcG9fYmdDYXJyaWVyIiBzdHJva2Utd2lkdGg9IjAiLz4KDTxnIGlkPSJTVkdSZXBvX3RyYWNlckNhcnJpZXIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgoNPGcgaWQ9IlNWR1JlcG9faWNvbkNhcnJpZXIiPiA8cGF0aCBkPSJNNyA4TDMgMTEuNjkyM0w3IDE2TTE3IDhMMjEgMTEuNjkyM0wxNyAxNk0xNCA0TDEwIDIwIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+IDwvZz4KDTwvc3ZnPg=="></a>
@@ -61,7 +61,7 @@ AMP uses the active macOS keyboard layout for game keys. If AMP reports a missin
 > macOS and Linux support should work in theory, however it isn't tested due to my system's limitations, so help in testing would be appreciated!
 
 
-[![Choose a game and instrument to see the matching keyboard layout](https://jed556.github.io/AutoMidiPlayer/gifs/games.gif)](https://jed556.github.io/AutoMidiPlayer/#games)
+[![Choose a game and instrument to see the matching keyboard layout](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/gifs/games.gif)](https://jed556.github.io/AutoMidiPlayer/#games)
 
 ## Features
 
@@ -91,7 +91,7 @@ Listen Mode plays through your speakers using SoundFonts instead of sending game
 * Custom SoundFonts stay at their original locations. Removing one from AMP removes its registration and leaves your file alone.
 * **Volume Normalization** balances the combined SoundFont audio, including overlapping notes, so quiet and loud passages are easier to listen to.
 
-[![Switch between Game Preview and Full Chromatic in Audio Synthesizer settings](https://jed556.github.io/AutoMidiPlayer/gifs/synthesis.gif)](https://jed556.github.io/AutoMidiPlayer/#synthesis)
+[![Switch between Game Preview and Full Chromatic in Audio Synthesizer settings](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/gifs/synthesis.gif)](https://jed556.github.io/AutoMidiPlayer/#synthesis)
 
 ### Play Your Own MIDI Keyboard
 
@@ -106,7 +106,7 @@ Live input works with Listen Mode or game output, including note velocity and su
 * **Key change markers** - Add mid-song key offsets in Studio or detect key changes from the MIDI, then edit or disable the markers as needed.
 * **Piano Sheet** - Turn the selected song into keyboard notation using your current layout. Adjust the delimiter, grouping, and spacing, and check the legend when a symbol is unfamiliar.
 
-[![Zoom in on the Studio timeline and fit the active notes into view](https://jed556.github.io/AutoMidiPlayer/gifs/studio-zoom.gif)](https://jed556.github.io/AutoMidiPlayer/#studio-zoom)
+[![Zoom in on the Studio timeline and fit the active notes into view](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/gifs/studio-zoom.gif)](https://jed556.github.io/AutoMidiPlayer/#studio-zoom)
 
 ### Your Library, Playlists, and Queue
 
@@ -161,7 +161,7 @@ Discover combines songs from your connected MIDI catalogs. Identical files share
 * **Conflict handling & durability** - On a filename conflict, choose **Overwrite**, **Keep both** (adds a number), or **Cancel**. Downloaded songs stay intact across cache cleanup and app data resets and can be re-imported anytime.
 * **Build your own add-on** - Start with the [AMP Discovery Source Template][amp-source-template]. See [source account support](CONTRIBUTING.md#source-account-support) to add sign-in.
 
-[![Switch catalogs on a Discover card and compare the arranger and artwork in Details](https://jed556.github.io/AutoMidiPlayer/gifs/discover.gif)](https://jed556.github.io/AutoMidiPlayer/#discover)
+[![Switch catalogs on a Discover card and compare the arranger and artwork in Details](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/gifs/discover.gif)](https://jed556.github.io/AutoMidiPlayer/#discover)
 
 ## About
 
