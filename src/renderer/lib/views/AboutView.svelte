@@ -286,25 +286,13 @@
 
   /* Links Row */
   .links-row {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    display: flex;
+    flex-wrap: wrap;
     gap: 12px;
   }
 
-  @media (max-width: 860px) {
-    .links-row {
-      grid-template-columns: repeat(2, 1fr);
-    }
-  }
-
-  @media (max-width: 480px) {
-    .links-row {
-      grid-template-columns: 1fr;
-    }
-  }
-
   .action-button {
-    width: 100%;
+    flex: 1 1 164px;
     padding: 10px 16px;
     background: var(--control-fill, rgba(255, 255, 255, 0.05));
     border: none;

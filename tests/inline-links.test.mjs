@@ -54,15 +54,16 @@ function externalClick(isTauri, openUrl, error = assert.fail) {
   };
 }
 
-test('About opens each GitHub action once through the desktop browser command', async () => {
+test('About opens each external link once through the desktop browser command', async () => {
   assert.match(read('views/AboutView.svelte'), /href=\{item\.url\}\s+onclick=\{openExternalLink\}/);
   assert.match(read('components/Common/InlineLink.svelte'), /onclick=\{openExternalLink\}/);
   const calls = [];
   const click = externalClick(true, async url => calls.push(url));
-  for (const name of ['Report a bug', 'Feature request', 'Wiki']) {
+  for (const name of ['Website', 'Report a bug', 'Feature request', 'Wiki']) {
     assert.ok(await click(ABOUT_LINKS.find(item => item.name === name).url));
   }
   assert.deepEqual(calls, [
+    'https://jed556.github.io/AutoMidiPlayer/',
     'https://github.com/Jed556/AutoMidiPlayer/issues/new?template=bug_report.yml',
     'https://github.com/Jed556/AutoMidiPlayer/issues/new?template=feature_request.yml',
     'https://github.com/Jed556/AutoMidiPlayer/wiki',

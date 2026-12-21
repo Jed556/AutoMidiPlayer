@@ -14,6 +14,11 @@ export interface ContributorInfo {
 
 export const ABOUT_LINKS: AboutLink[] = [
   {
+    name: 'Website',
+    icon: 'Globe',
+    url: 'https://jed556.github.io/AutoMidiPlayer/'
+  },
+  {
     name: 'Release notes',
     icon: 'Notepad24',
     url: 'https://github.com/Jed556/AutoMidiPlayer/releases'
