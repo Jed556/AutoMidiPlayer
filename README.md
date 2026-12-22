@@ -60,9 +60,6 @@ AMP uses the active macOS keyboard layout for game keys. If AMP reports a missin
 > [!NOTE]
 > macOS and Linux support should work in theory, however it isn't tested due to my system's limitations, so help in testing would be appreciated!
 
-
-[![Choose a game and instrument to see the matching keyboard layout](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/gifs/games.gif)](https://jed556.github.io/AutoMidiPlayer/#games)
-
 ## Features
 
 ### Make a Song Fit Your Instrument
@@ -81,6 +78,8 @@ Every game's instrument behaves a little differently. Preview your changes, then
 
 For setup, page and mode synchronization, and limitations, see the [Guitar Modes][wiki-guitar], [Chord Pads Mode][wiki-chords], and [custom configurations][wiki-config] guides on the wiki.
 
+![Changing the key and tempo in Studio, then playing chords on the selected instrument](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/readme/song-settings.gif)
+
 ### Listen Before You Play
 
 Listen Mode plays through your speakers using SoundFonts instead of sending game keys. Pick **Game Preview (Adapted)** to hear notes fitted to the selected instrument, or **Full Chromatic (Raw)** to hear the original MIDI pitches.
@@ -91,13 +90,15 @@ Listen Mode plays through your speakers using SoundFonts instead of sending game
 * Custom SoundFonts stay at their original locations. Removing one from AMP removes its registration and leaves your file alone.
 * **Volume Normalization** balances the combined SoundFont audio, including overlapping notes, so quiet and loud passages are easier to listen to.
 
-[![Switch between Game Preview and Full Chromatic in Audio Synthesizer settings](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/gifs/synthesis.gif)](https://jed556.github.io/AutoMidiPlayer/#synthesis)
+![Choosing a SoundFont playback mode, adjusting the volume, and previewing a song in Listen Mode](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/readme/listen-mode.gif)
 
 ### Play Your Own MIDI Keyboard
 
-Choose a device from **MIDI Input** on the Instrument page and start playing-selecting it connects automatically. AMP remembers the device and tries to reconnect to it at launch when it is available. After unplugging and reconnecting it, use **Refresh** to reconnect.
+Choose a device from **MIDI Input** on the Instrument page. AMP connects automatically so you can start playing right away. It remembers the device and tries to reconnect at launch when it’s available. After unplugging and reconnecting it, use **Refresh** to reconnect.
 
 Live input works with Listen Mode or game output, including note velocity and supported pedals. You can play along with a MIDI song, and the connection stays active while you browse other pages or minimize to the tray. Select **None** to disconnect. See the [MIDI input guide][wiki-how-to-use] for details and platform permissions.
+
+![Connecting a MIDI keyboard and watching notes light up on the game layout and piano keys](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/readme/midi-input.gif)
 
 ### Tracks, Studio, and Piano Sheet
 
@@ -106,7 +107,7 @@ Live input works with Listen Mode or game output, including note velocity and su
 * **Key change markers** - Add mid-song key offsets in Studio or detect key changes from the MIDI, then edit or disable the markers as needed.
 * **Piano Sheet** - Turn the selected song into keyboard notation using your current layout. Adjust the delimiter, grouping, and spacing, and check the legend when a symbol is unfamiliar.
 
-[![Zoom in on the Studio timeline and fit the active notes into view](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/gifs/studio-zoom.gif)](https://jed556.github.io/AutoMidiPlayer/#studio-zoom)
+![Muting a track, following playback in Studio, and viewing the arrangement in Piano Sheet](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/readme/tracks-studio-sheet.gif)
 
 ### Your Library, Playlists, and Queue
 
@@ -120,6 +121,8 @@ Live input works with Listen Mode or game output, including note velocity and su
 * Add songs to the queue, reorder what's coming next, and use shuffle or repeat for longer listening sessions.
 * Schedule a play or pause action from the Instrument page. The timer keeps running while you change pages; keep AMP open for it to fire.
 
+![Opening a playlist, choosing Play Next, and seeing the song move up in the queue](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/readme/library-playlists-queue.gif)
+
 ### Desktop Conveniences
 
 * **System tray** - Choose whether minimizing or closing hides AMP to the tray. Use the tray menu to play/pause, skip ahead, reopen the window, or exit.
@@ -128,6 +131,8 @@ Live input works with Listen Mode or game output, including note velocity and su
 * **Text wrapping** - As you resize the window, words slide between lines and Settings cards grow or shrink with them. Adjust **Settings → Style & Appearance → Animation Speed** to change the timing. **Off (Instant)** or your system’s reduced motion setting turns this effect off.
 * **Migration** - Import an existing legacy library and settings during setup when detected. Old-data cleanup is optional.
 * **System and diagnostics** - View system information, open logs, and adjust diagnostic settings from Settings when you need help with an issue.
+
+![Customizing a playback shortcut, the accent color, the theme, and system tray behavior](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/readme/desktop.gif)
 
 ### App data
 
@@ -148,6 +153,8 @@ In `settings.json`, `audio` holds the synth mode, SoundFont selection, order, ga
 
 **Reset All Defaults** resets preferences and keeps your session and library. **Clear Data** also clears the session, library and custom configurations and returns to setup. It keeps your original and downloaded MIDI files, installed SoundFonts and legacy archives.
 
+![Checking the data folder and storage usage, then reviewing the Clear Data dialog and canceling](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/readme/app-data.gif)
+
 ### Discover online MIDI
 
 Discover combines songs from your connected MIDI catalogs. Identical files share a card when AMP can verify the same SHA-256 from a cached MIDI, completed download, or published hash. The card opens with the highest-priority source. Use the switch beside Download to flip through sources and update the open **Details** panel. Select an artist, arranger, or uploader to filter, or play a seekable SoundFont preview. Public previews are cached under **Recents**. Previews from sources that use accounts stay in memory.
@@ -161,7 +168,7 @@ Discover combines songs from your connected MIDI catalogs. Identical files share
 * **Conflict handling & durability** - On a filename conflict, choose **Overwrite**, **Keep both** (adds a number), or **Cancel**. Downloaded songs stay intact across cache cleanup and app data resets and can be re-imported anytime.
 * **Build your own add-on** - Start with the [AMP Discovery Source Template][amp-source-template]. See [source account support](CONTRIBUTING.md#source-account-support) to add sign-in.
 
-[![Switch catalogs on a Discover card and compare the arranger and artwork in Details](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/gifs/discover.gif)](https://jed556.github.io/AutoMidiPlayer/#discover)
+![Searching MIDI catalogs, checking song details, previewing a track, and adding it to the library](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/readme/discover.gif)
 
 ## About
 
