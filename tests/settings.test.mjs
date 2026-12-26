@@ -89,6 +89,46 @@ async function harness(initial = {}) {
   return { store, api, folderCalls, errors, telemetryCalls, themeCalls, saved: () => saved, setLayouts: counts => { keyboardLayouts = layouts(...counts); } };
 }
 
+test('macOS permission reminders default on and persist independently of other settings', async () => {
+  const h = await harness({ alerts: { macosAccessibility: false } });
+  assert.deepEqual(h.store.settings.alerts, {
+    macosAccessibility: true, macosAccessibilityLost: true, macosScreenRecording: true,
+  });
+  await h.store.init();
+  assert.deepEqual(h.store.settings.alerts, {
+    macosAccessibility: false, macosAccessibilityLost: true, macosScreenRecording: true,
+  });
+  const writes = [];
+  const save = h.api.settings.updateSettings;
+  h.api.settings.updateSettings = async patch => { writes.push(patch); return save(patch); };
+  h.api.settings.updateSongDefaults = () => assert.fail('Permission reminders must not resync playback');
+  const pending = h.store.setPermissionAlert('macosScreenRecording', false);
+  assert.equal(h.store.settings.alerts.macosScreenRecording, false);
+  assert.equal(await pending, true);
+  assert.equal(await h.store.setPermissionAlert('macosAccessibilityLost', false), true);
+  assert.equal(await h.store.setPermissionAlert('macosAccessibility', true), true);
+  assert.deepEqual(writes, [
+    { alerts: { macosAccessibility: false, macosAccessibilityLost: true, macosScreenRecording: false } },
+    { alerts: { macosAccessibility: false, macosAccessibilityLost: false, macosScreenRecording: false } },
+    { alerts: { macosAccessibility: true, macosAccessibilityLost: false, macosScreenRecording: false } },
+  ]);
+  const restored = await harness(h.saved());
+  await restored.store.init();
+  assert.deepEqual(restored.store.settings.alerts, {
+    macosAccessibility: true, macosAccessibilityLost: false, macosScreenRecording: false,
+  });
+  assert.equal(await restored.store.resetAllDefaults(), true);
+  assert.deepEqual(restored.store.settings.alerts, DEFAULT_APP_SETTINGS.alerts);
+});
+
+test('a failed macOS reminder write restores the toggle and reports the failure', async () => {
+  const h = await harness();
+  h.api.settings.updateSettings = async () => false;
+  assert.equal(await h.store.setPermissionAlert('macosAccessibility', false), false);
+  assert.equal(h.store.settings.alerts.macosAccessibility, true);
+  assert.equal(h.errors.length, 1);
+});
+
 test('switching presets and restarting keeps the custom swatch available for recall', async () => {
   const h = await harness();
   const writes = [];

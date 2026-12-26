@@ -256,13 +256,21 @@ class UiStore {
   gameSelectorAnchor = $state<HTMLElement | null>(null);
   activeDialog = $state<string | null>(null);
   dialogData = $state<any>(null);
-  private accessibilityPending = false;
+  private accessibilityPending: { screenRecording: boolean; lost: boolean } | null = null;
 
-  requestAccessibility() {
-    if (this.activeDialog === 'accessibility') return;
+  get permissionPrompt() {
+    return this.activeDialog === 'accessibility' ? this.dialogData : this.accessibilityPending;
+  }
+
+  requestAccessibility(data = { screenRecording: false, lost: false }) {
     // Background MIDI errors must not replace an unsaved edit or confirmation.
-    if (this.activeDialog) this.accessibilityPending = true;
-    else this.openDialog('accessibility');
+    if (this.activeDialog && this.activeDialog !== 'accessibility') this.accessibilityPending = data;
+    else this.openDialog('accessibility', data);
+  }
+
+  clearPermissionDialog() {
+    this.accessibilityPending = null;
+    if (this.activeDialog === 'accessibility') this.closeDialog();
   }
 
   openDialog(name: string, data?: any) {
@@ -286,8 +294,8 @@ class UiStore {
     this.activeDialog = null;
     this.dialogData = null;
     if (this.accessibilityPending) {
-      this.accessibilityPending = false;
-      this.openDialog('accessibility');
+      this.openDialog('accessibility', this.accessibilityPending);
+      this.accessibilityPending = null;
     }
   }
 

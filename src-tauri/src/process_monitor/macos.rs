@@ -1,4 +1,4 @@
-use super::{GameWindow, WindowSnapshot};
+use super::{GameProcessTarget, GameWindow, WindowSnapshot};
 use core_foundation::{
     array::{CFArray, CFArrayRef},
     base::{CFType, TCFType},
@@ -19,21 +19,44 @@ pub(super) fn bundle_executable(path: &std::path::Path) -> Option<std::path::Pat
 }
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
     fn CGWindowListCopyWindowInfo(options: u32, relative_to_window: u32) -> CFArrayRef;
 }
 
-pub(super) fn snapshot() -> WindowSnapshot {
+pub(crate) fn screen_recording_granted() -> bool {
+    unsafe { CGPreflightScreenCaptureAccess() }
+}
+
+/// Only call for an explicit user action. Polling must never request access.
+pub(crate) fn request_screen_recording() -> bool {
+    screen_recording_granted() || unsafe { CGRequestScreenCaptureAccess() }
+}
+
+/// The live MIDI focus check runs every 50 ms and needs only the frontmost PID.
+pub(crate) fn foreground_pid() -> Option<u32> {
     autoreleasepool(|_| {
-        let mut snapshot = WindowSnapshot {
-            foreground_pid: NSWorkspace::sharedWorkspace()
-                .frontmostApplication()
-                .and_then(|app| u32::try_from(app.processIdentifier()).ok())
-                .filter(|pid| *pid != 0),
-            ..Default::default()
-        };
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .and_then(|app| u32::try_from(app.processIdentifier()).ok())
+            .filter(|pid| *pid != 0)
+    })
+}
+
+pub(super) fn snapshot(targets: &[GameProcessTarget]) -> WindowSnapshot {
+    let mut snapshot = WindowSnapshot {
+        foreground_pid: foreground_pid(),
+        ..Default::default()
+    };
+    if !targets.iter().any(|target| !target.window_names.is_empty()) {
+        return snapshot;
+    }
+    if !screen_recording_granted() {
+        snapshot.title_access_denied = true;
+        return snapshot;
+    }
+    autoreleasepool(|_| {
         // All windows, including minimized ones, excluding desktop elements.
-        // macOS can withhold titles without Screen Recording permission. Missing
-        // titles never bypass a profile's required windowNames constraint.
         let raw = unsafe { CGWindowListCopyWindowInfo(1 << 4, 0) };
         if raw.is_null() {
             return snapshot;

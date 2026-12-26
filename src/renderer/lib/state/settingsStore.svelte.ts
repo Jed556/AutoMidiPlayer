@@ -94,7 +94,10 @@ class SettingsStore {
       this.dataLocationPath = await api.settings.getDataDirectory();
       const remote = await api.settings.getSettings();
       if (remote) {
-        this.settings = { ...createDefaultSettings(), ...remote };
+        this.settings = {
+          ...createDefaultSettings(), ...remote,
+          alerts: { ...DEFAULT_APP_SETTINGS.alerts, ...remote.alerts },
+        };
         this.settings.repressGapMs = normalizeRepressGapMs(remote.repressGapMs);
       }
       themeStore.setAccentColor(accentSettings(this.settings.ui).accentColor);
@@ -250,6 +253,20 @@ class SettingsStore {
   async saveMidiSources(midiSources: AppSettings['midiSources']) {
     await api.settings.updateSettings({ midiSources });
     this.settings.midiSources = midiSources;
+  }
+
+  async setPermissionAlert(key: keyof AppSettings['alerts'], enabled: boolean) {
+    const previous = this.settings.alerts[key];
+    const alerts = { ...this.settings.alerts, [key]: enabled };
+    this.settings.alerts = alerts;
+    try {
+      if (!await api.settings.updateSettings({ alerts })) throw new Error(t('settings.saveAlertFailed'));
+      return true;
+    } catch (error) {
+      if (this.settings.alerts[key] === enabled) this.settings.alerts[key] = previous;
+      notificationCenter.error(t('common.error'), String(error));
+      return false;
+    }
   }
 
   private async saveOverlapSettings(patch: Partial<OverlapSettings>) {

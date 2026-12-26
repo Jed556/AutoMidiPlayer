@@ -35,6 +35,18 @@ pub fn macos_accessibility_granted() -> bool {
     amp_core::input::simulator::accessibility_granted()
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn macos_screen_recording_granted() -> bool {
+    crate::process_monitor::screen_recording_granted()
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn request_macos_screen_recording() -> bool {
+    crate::process_monitor::request_screen_recording()
+}
+
 #[cfg(any(target_os = "macos", test))]
 fn accessibility_settings_command() -> Command {
     let mut command = Command::new("/usr/bin/open");
@@ -42,11 +54,29 @@ fn accessibility_settings_command() -> Command {
     command
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn screen_recording_settings_command() -> Command {
+    let mut command = Command::new("/usr/bin/open");
+    command.arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+    command
+}
+
+#[cfg(target_os = "macos")]
+fn open_privacy_settings(mut command: Command) -> Result<(), String> {
+    let status = command.status().map_err(|e| e.to_string())?;
+    if status.success() { Ok(()) } else { Err(format!("System Settings exited with {status}")) }
+}
+
 #[cfg(target_os = "macos")]
 #[tauri::command]
 pub async fn open_macos_accessibility_settings() -> Result<(), String> {
-    let status = accessibility_settings_command().status().map_err(|e| e.to_string())?;
-    if status.success() { Ok(()) } else { Err(format!("System Settings exited with {status}")) }
+    open_privacy_settings(accessibility_settings_command())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn open_macos_screen_recording_settings() -> Result<(), String> {
+    open_privacy_settings(screen_recording_settings_command())
 }
 
 fn path_command(target: Platform, path: &Path) -> Result<Command, String> {

@@ -214,6 +214,11 @@
   });
 
   $effect(() => {
+    if (!settingsStore.isMacOS || !startupReady || showStartup || showOnboarding || clearingAppData) return;
+    return on(window, 'focus', () => void playbackStore.refreshMacosPermissions('focus'));
+  });
+
+  $effect(() => {
     if (!startupReady || clearingAppData || updateStore.isApplyingUpdate) return;
     playbackStore.status;
     playbackStore.persistSession(untrack(() => playbackStore.currentTimeSeconds));

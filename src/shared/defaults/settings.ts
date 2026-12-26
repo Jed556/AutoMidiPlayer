@@ -3,7 +3,7 @@ import defaults from '../../../crates/amp-core/src/settings/defaults.json' with 
 
 /** Shared with native settings migration so newly introduced options use app defaults. */
 export const DEFAULT_APP_SETTINGS: AppSettings = defaults as AppSettings;
-export const DEFAULT_UI_PREFERENCES = defaults.ui as Required<Omit<UiPreferences, 'songColumnWidths' | 'instrumentStage' | 'instrumentGameSelected' | 'instrumentPianoSelected'>>
+export const DEFAULT_UI_PREFERENCES = defaults.ui as Required<Omit<UiPreferences, 'macosPermissions' | 'songColumnWidths' | 'instrumentStage' | 'instrumentGameSelected' | 'instrumentPianoSelected'>>
   & { studio: StudioPreferences; playback: PlaybackPreferences };
 
 /** Copy only the accent fields so saving them cannot replay stale session preferences. */

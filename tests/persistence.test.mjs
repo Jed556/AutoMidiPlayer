@@ -40,11 +40,13 @@ test('macOS permission requests preserve an open editor and show only one dialog
   ui.requestAccessibility();
   assert.equal(ui.activeDialog, 'edit');
   assert.equal(ui.dialogData.title, 'Unfinished');
+  assert.deepEqual(ui.permissionPrompt, { screenRecording: false, lost: false });
   ui.closeDialog();
   assert.equal(ui.activeDialog, 'accessibility');
   ui.requestAccessibility();
   ui.closeDialog();
   assert.equal(ui.activeDialog, null);
+  assert.equal(ui.permissionPrompt, null);
 });
 
 test('navigation and Studio preferences survive store recreation including history navigation', async () => {
@@ -153,6 +155,25 @@ test('rapid independent preference changes merge and flush before closing', asyn
   assert.equal(writes.length, 1);
   assert.deepEqual(writes[0], { ui: { studio: { zoomX: 160, zoomY: 20 },
     playback: { isListenMode: true, positionSeconds: 42 }, lastViewedPage: 'studio', pedalsEnabled: false } });
+});
+
+test('independent macOS permission updates keep the latest state of both grants', async () => {
+  const writes = [];
+  const prefs = await loadModule('../src/renderer/lib/backend/preferences.ts', {
+    './index.js': { api: { settings: {
+      updateSettings: async value => { writes.push(value); return true; },
+      getSettings: async () => writes.at(-1),
+    } } },
+  });
+  prefs.saveUiPreferences({ macosPermissions: { accessibility: true } });
+  prefs.saveUiPreferences({ macosPermissions: { screenRecording: true } });
+  prefs.saveUiPreferences({ macosPermissions: { accessibility: false }, playback: { isListenMode: true } });
+  await prefs.flushUiPreferences();
+  assert.equal(writes.length, 1);
+  assert.deepEqual(await prefs.loadUiPreferences(), {
+    macosPermissions: { accessibility: false, screenRecording: true },
+    playback: { isListenMode: true },
+  });
 });
 
 test('viewport snapshots replace evicted history while coalescing with unrelated preferences', async () => {

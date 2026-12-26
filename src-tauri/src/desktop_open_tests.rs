@@ -16,12 +16,16 @@ fn browser_links_use_the_platform_handler_and_one_url_argument() {
 }
 
 #[test]
-fn accessibility_opens_only_the_fixed_settings_pane() {
-    let command = accessibility_settings_command();
-    let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
-    assert_eq!(command.get_program(), OsStr::new("/usr/bin/open"));
-    assert_eq!(command.get_args().collect::<Vec<_>>(), [OsStr::new(pane)]);
-    assert!(url_command(Platform::Macos, pane).is_err());
+fn macos_permissions_open_only_the_fixed_settings_panes() {
+    for (command, name) in [
+        (accessibility_settings_command(), "Accessibility"),
+        (screen_recording_settings_command(), "ScreenCapture"),
+    ] {
+        let pane = format!("x-apple.systempreferences:com.apple.preference.security?Privacy_{name}");
+        assert_eq!(command.get_program(), OsStr::new("/usr/bin/open"));
+        assert_eq!(command.get_args().collect::<Vec<_>>(), [OsStr::new(&pane)]);
+        assert!(url_command(Platform::Macos, &pane).is_err());
+    }
 }
 
 #[test]

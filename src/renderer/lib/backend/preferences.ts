@@ -13,7 +13,7 @@ let writes: Promise<void> = Promise.resolve();
 function merge(older: UiPreferences, newer: UiPreferences): UiPreferences {
   // scrollPositions is a complete bounded history; merge it by replacement so evicted keys stay gone.
   const result = { ...older, ...newer };
-  for (const key of ['studio', 'playback', 'songColumnWidths'] as const) {
+  for (const key of ['studio', 'playback', 'songColumnWidths', 'macosPermissions'] as const) {
     if (older[key] && newer[key]) Object.assign(result, { [key]: { ...older[key], ...newer[key] } });
   }
   return result;

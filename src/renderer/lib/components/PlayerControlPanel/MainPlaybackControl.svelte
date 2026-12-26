@@ -213,8 +213,11 @@
       <button
         class="ctrl-btn icon-only listen-btn"
         class:active={playbackStore.isListenMode}
+        disabled={playbackStore.listenModeLocked}
+        aria-pressed={playbackStore.isListenMode}
+        aria-label={t('player.listenMode')}
         onclick={toggleListenMode}
-        title={playbackStore.isListenMode ? t('player.listenModeActive') : t('player.listenModeInactive')}
+        title={playbackStore.listenModeLocked ? t('accessibility.locked') : playbackStore.isListenMode ? t('player.listenModeActive') : t('player.listenModeInactive')}
       >
         <FluentIcon name="Headphones" size={16} filled={playbackStore.isListenMode} />
       </button>
@@ -308,7 +311,7 @@
     cursor: not-allowed;
   }
 
-  .listen-btn.active {
+  .listen-btn.active:not(:disabled) {
     color: var(--accent-color, var(--accent, #1DB954));
     opacity: 0.85;
   }

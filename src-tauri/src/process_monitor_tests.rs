@@ -56,14 +56,17 @@ fn prefers_focused_instance_and_clears_exited_processes() {
     assert!(!status_for_target(&target, None, &[], &windows).is_running);
 }
 #[test]
-fn bundled_roblox_detects_the_player_without_a_window_title() {
+fn bundled_roblox_requires_its_own_title_only_when_title_access_is_available() {
     let roblox: GameProcessTarget =
         serde_json::from_str(include_str!("../resources/defaults/Games/Roblox/game.json")).unwrap();
     let player = [process(
         7,
         &["/Applications/Roblox.app/Contents/MacOS/RobloxPlayer"],
     )];
+    assert_eq!(roblox.window_names, ["Roblox"]);
     let mut windows = WindowSnapshot::default();
+    assert!(!status_for_target(&roblox, None, &player, &windows).is_running);
+    windows.title_access_denied = true;
     let status = status_for_target(&roblox, None, &player, &windows);
     assert!(status.is_running);
     assert!(!status.is_focused);
@@ -71,8 +74,45 @@ fn bundled_roblox_detects_the_player_without_a_window_title() {
 
     windows.foreground_pid = Some(7);
     assert!(status_for_target(&roblox, None, &player, &windows).is_focused);
+    windows.title_access_denied = false;
+    windows.windows.push(GameWindow { pid: 7, title: "Roblox".into() });
+    assert!(status_for_target(&roblox, None, &player, &windows).is_focused);
     let studio = process(8, &["RobloxStudio"]);
     assert!(!status_for_target(&roblox, None, &[studio], &windows).is_running);
+}
+#[test]
+fn denied_title_access_uses_process_names_and_preserves_focus_until_access_returns() {
+    let roblox = target(&["Roblox Game Client"], &["Roblox"]);
+    let processes = [
+        process(3, &["RobloxStudio"]),
+        process(7, &["RobloxPlayer"]),
+        process(9, &["RobloxPlayer"]),
+    ];
+    let mut windows = WindowSnapshot {
+        foreground_pid: Some(9),
+        title_access_denied: true,
+        ..Default::default()
+    };
+    let status = status_for_target(&roblox, None, &processes, &windows);
+    assert!(status.is_running && status.is_focused);
+    assert_eq!(status.pid, Some(9));
+    assert!(!status_for_target(&roblox, None, &processes[..1], &windows).is_running);
+
+    windows.foreground_pid = Some(3);
+    let status = status_for_target(&roblox, None, &processes, &windows);
+    assert!(status.is_running && !status.is_focused);
+    assert_eq!(status.pid, Some(7));
+
+    windows.title_access_denied = false;
+    assert!(!status_for_target(&roblox, None, &processes, &windows).is_running);
+    windows.windows.push(GameWindow {
+        pid: 9,
+        title: "Roblox".into(),
+    });
+    assert_eq!(
+        status_for_target(&roblox, None, &processes, &windows).pid,
+        Some(9)
+    );
 }
 #[test]
 fn titles_disambiguate_generic_launchers_and_cannot_match_other_processes() {

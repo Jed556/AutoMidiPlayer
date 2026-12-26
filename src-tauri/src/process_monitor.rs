@@ -21,8 +21,11 @@ mod platform {
     }
 }
 pub use platform::focus_window_by_pid;
+#[cfg(target_os = "macos")]
+pub(crate) use platform::{foreground_pid, request_screen_recording, screen_recording_granted};
 
 /// Native live input does not depend on renderer process-status subscriptions.
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn foreground_pid() -> Option<u32> { platform::snapshot().foreground_pid }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,6 +62,8 @@ pub struct GameStatusPayload {
 #[derive(Default)]
 struct WindowSnapshot {
     foreground_pid: Option<u32>,
+    // An empty window list alone must never disable a profile's title check.
+    title_access_denied: bool,
     windows: Vec<GameWindow>,
 }
 struct GameWindow {
@@ -142,6 +147,9 @@ impl ProcessMonitor {
                 }
             })
             .collect();
+        #[cfg(target_os = "macos")]
+        let windows = platform::snapshot(&self.targets);
+        #[cfg(not(target_os = "macos"))]
         let windows = platform::snapshot();
         self.targets
             .iter()
@@ -222,7 +230,8 @@ fn status_for_target(
         .iter()
         .filter(|process| {
             process.names.iter().any(|name| names.contains(name))
-                && (titles.is_empty()
+                && (windows.title_access_denied
+                    || titles.is_empty()
                     || windows.windows.iter().any(|window| {
                         window.pid == process.pid
                             && titles.contains(&window.title.trim().to_lowercase())

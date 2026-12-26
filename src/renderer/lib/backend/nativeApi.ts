@@ -123,6 +123,9 @@ export function createAppApi(): AppWindowApi {
       cancelScreenColorPick: () => invokeTauri<void>('System', 'eyedropper_finish', { rgb: null, failed: false }),
       macosAccessibilityGranted: () => invokeTauri<boolean>('System', 'macos_accessibility_granted', undefined),
       openMacosAccessibilitySettings: () => invokeTauri<void>('System', 'open_macos_accessibility_settings', undefined),
+      macosScreenRecordingGranted: () => invokeTauri<boolean>('System', 'macos_screen_recording_granted', undefined),
+      requestMacosScreenRecording: () => invokeTauri<boolean>('System', 'request_macos_screen_recording', undefined),
+      openMacosScreenRecordingSettings: () => invokeTauri<void>('System', 'open_macos_screen_recording_settings', undefined),
     },
     midiInput: {
       getState: () => invokeTauri<MidiInputState>('MidiInput', 'get_midi_input_state', undefined),

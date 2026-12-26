@@ -3,6 +3,7 @@
   "displayName": "Roblox",
   "shortName": "Roblox",
   "processNames": ["RobloxPlayerBeta", "RobloxPlayer", "Roblox Game Client"],
+  "windowNames": ["Roblox"],
   "icon": "icon.png",
   "defaultInstrument": "Piano (61 Key)",
   "defaultLayout": "QWERTY_61Keys"

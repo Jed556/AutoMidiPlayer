@@ -9,7 +9,7 @@
   interface Props {
     title?: string;
     subtitle?: string;
-    icon?: string;
+    icon?: string | Snippet;
     iconColor?: string;
     showCloseButton?: boolean;
     showBackButton?: boolean;
@@ -51,28 +51,32 @@
 
 <div class="content-dialog {className}" class:large-dialog={size === 'large'}>
   <div class="dialog-header">
-    {#if header}
-      {@render header()}
-    {:else}
-      <div class="title-wrap">
-        {#if showBackButton && onBack}
-          <Button variant="ghost" size="icon" icon="ChevronLeft" iconSize={16} onclick={onBack} ariaLabel={t('dialogs.back')} />
-        {/if}
-        {#if icon}
-          <div class="icon-wrap" style={iconColor ? `color: ${iconColor}` : undefined}>
+    <div class="title-wrap">
+      {#if showBackButton && onBack}
+        <Button variant="ghost" size="icon" icon="ChevronLeft" iconSize={16} onclick={onBack} ariaLabel={t('dialogs.back')} />
+      {/if}
+      {#if icon}
+        <div class="icon-wrap" style={iconColor ? `color: ${iconColor}` : undefined}>
+          {#if typeof icon === 'string'}
             <FluentIcon name={icon} size={size === 'large' ? 20 : 16} />
-          </div>
-        {/if}
-        <div class="title-col">
+          {:else}
+            {@render icon()}
+          {/if}
+        </div>
+      {/if}
+      <div class="title-col">
+        {#if header}
+          {@render header()}
+        {:else}
           {#if title}
             <span class="hdr-title">{title}</span>
           {/if}
           {#if subtitle}
             <span class="hdr-subtitle">{subtitle}</span>
           {/if}
-        </div>
+        {/if}
       </div>
-    {/if}
+    </div>
 
     <div class="top-right-wrap">
       {#if topRight}
@@ -161,10 +165,17 @@
   }
 
   .title-col {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
     min-width: 0;
+    /* Center from the first line's cap height to the last line's baseline. */
+    text-box: trim-both cap alphabetic;
+  }
+
+  .hdr-title, .hdr-subtitle {
+    display: block;
+  }
+
+  .hdr-title + .hdr-subtitle {
+    margin-top: 2px;
   }
 
   .hdr-title {

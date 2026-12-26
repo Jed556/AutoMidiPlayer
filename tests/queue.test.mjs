@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { compileModule } from 'svelte/compiler';
 import { PlaybackPositionGate } from '../src/renderer/lib/utils/playbackPosition.ts';
-import { isAccessibilityError } from '../src/renderer/lib/utils/accessibility.ts';
+import { isAccessibilityError, permissionAlertKey, readMacosPermissions } from '../src/renderer/lib/utils/accessibility.ts';
 import * as libraryOrdering from '../src/renderer/lib/utils/libraryOrdering.ts';
 import * as music from '../src/renderer/lib/utils/musicConstants.ts';
 import * as sessionPreferences from '../src/renderer/lib/utils/sessionPreferences.ts';
@@ -35,6 +35,7 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
   const settingsStore = {
     settings: {
       autoCorrectThreshold: 21,
+      alerts: { ...sharedDefaults.DEFAULT_APP_SETTINGS.alerts },
       doNotRepeatPlayedSongs: sharedDefaults.DEFAULT_APP_SETTINGS.doNotRepeatPlayedSongs,
     },
   };
@@ -78,8 +79,8 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
     '../utils/libraryOrdering.js': libraryOrdering,
     '../ui/notificationCenter.svelte': { notificationCenter: new Proxy({}, { get: (_, method) => (...args) => notifications.push([method, ...args]) }) },
     '../utils/playbackPosition.js': { PlaybackPositionGate },
-    '../utils/accessibility.js': { isAccessibilityError },
-    './uiStore.svelte.js': { uiStore: { init: async () => {}, studio: { ...sharedDefaults.DEFAULT_UI_PREFERENCES.studio } } },
+    '../utils/accessibility.js': { isAccessibilityError, permissionAlertKey, readMacosPermissions },
+    './uiStore.svelte.js': { uiStore: { init: async () => {}, clearPermissionDialog() {}, studio: { ...sharedDefaults.DEFAULT_UI_PREFERENCES.studio } } },
     './gameStore.svelte.js': { gameStore },
     './libraryStore.svelte.js': { libraryStore },
     './settingsStore.svelte.js': { settingsStore },
@@ -99,7 +100,7 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
 }
 const ids = songs => songs.map(s => s.id);
 
-test('macOS asks before focusing the game, checks again on retry and leaves Listen Mode alone', async () => {
+test('missed macOS denial toasts, locks Listen Mode and never resumes game input on grant', async () => {
   const h = await createPlayer();
   h.settingsStore.isMacOS = true;
   h.player.isListenMode = false;
@@ -112,14 +113,220 @@ test('macOS asks before focusing the game, checks again on retry and leaves List
   assert.equal(await h.player.play(h.songs[0]), false);
   assert.deepEqual(steps, ['check', 'dialog']);
   assert.ok(!h.playbackCalls.some(([name]) => name === 'play'));
-  assert.deepEqual(h.notifications, []);
+  assert.equal(h.notifications[0][1], 'accessibility.noPermission');
+  assert.equal(h.player.isListenMode, true);
+  assert.equal(h.player.listenModeLocked, true);
+  assert.ok(h.playbackCalls.some(([name, value]) => name === 'setListenMode' && value === true));
   granted = true;
-  assert.equal(await h.player.play(h.songs[0]), true);
-  assert.deepEqual(steps, ['check', 'dialog', 'check', 'focus']);
-  h.player.isListenMode = true;
-  granted = false;
+  await h.player.refreshMacosPermissions('focus');
+  assert.equal(h.player.listenModeLocked, false);
+  assert.equal(h.player.isListenMode, true);
   assert.equal(await h.player.play(h.songs[1]), true);
-  assert.equal(steps.length, 4);
+  assert.deepEqual(steps, ['check', 'dialog', 'check']);
+  assert.ok(h.preferenceWrites.some(p => p.macosPermissions?.accessibility));
+  granted = false;
+  assert.equal(await h.player.setListenMode(false), false);
+  assert.equal(h.player.listenModeLocked, true);
+  assert.equal(h.player.isListenMode, true);
+  assert.equal(h.notifications.length, 2);
+  assert.ok(!h.playbackCalls.some(([name, value]) => name === 'setListenMode' && value === false));
+});
+
+test('macOS offers window title access before focus and still plays after skipping it', async () => {
+  const h = await createPlayer();
+  h.settingsStore.isMacOS = true;
+  h.player.isListenMode = false;
+  h.gameStore.activeGame = { id: 'HPMA', isRunning: true, windowNames: ['Harry Potter: Magic Awakened'] };
+  const steps = [];
+  h.api.system = {
+    macosAccessibilityGranted: async () => true,
+    macosScreenRecordingGranted: async () => { steps.push('preflight'); return false; },
+    requestMacosScreenRecording: () => assert.fail('playback must not prompt macOS directly'),
+  };
+  h.uiStore.requestAccessibility = data => {
+    assert.equal(data.screenRecording, true);
+    steps.push('offer');
+  };
+  h.gameStore.focusActiveGame = async () => steps.push('focus');
+  assert.equal(await h.player.play(h.songs[0]), false);
+  assert.deepEqual(steps, ['preflight', 'offer']);
+  assert.ok(!h.playbackCalls.some(([name]) => name === 'play'));
+  assert.equal(await h.player.play(h.songs[0]), true);
+  assert.deepEqual(steps, ['preflight', 'offer', 'preflight', 'focus']);
+});
+
+test('macOS remembers prior grants and prioritizes lost Accessibility over Screen Recording', async () => {
+  const h = await createPlayer();
+  h.settingsStore.isMacOS = true;
+  h.gameStore.activeGame = { isRunning: true, windowNames: ['Roblox'] };
+  let allowed = false;
+  let screen = false;
+  h.api.system = {
+    macosAccessibilityGranted: async () => allowed,
+    macosScreenRecordingGranted: async () => screen,
+  };
+  const dialogs = [];
+  h.uiStore.requestAccessibility = data => dialogs.push(data);
+  h.settingsStore.settings.alerts.macosAccessibility = false;
+  await h.player.restoreSession({ playback: { isListenMode: false }, macosPermissions: { accessibility: true } });
+  assert.deepEqual(dialogs, [{ screenRecording: false, lost: true }]);
+  assert.equal(h.player.listenModeLocked, true);
+  assert.equal(h.player.isListenMode, true);
+  assert.deepEqual(h.notifications, []);
+  assert.ok(!h.playbackCalls.some(([name, value]) => name === 'setListenMode' && value === false));
+  await h.player.refreshMacosPermissions('focus');
+  assert.equal(dialogs.length, 1);
+  allowed = true;
+  h.settingsStore.settings.alerts.macosAccessibilityLost = false;
+  h.uiStore.activeDialog = 'accessibility';
+  await h.player.refreshMacosPermissions('focus');
+  assert.deepEqual(dialogs[1], { screenRecording: true, lost: false });
+  h.uiStore.activeDialog = null;
+  screen = true;
+  await h.player.refreshMacosPermissions('focus');
+  assert.ok(h.preferenceWrites.some(p => p.macosPermissions?.screenRecording));
+  screen = false;
+  await h.player.refreshMacosPermissions('focus');
+  assert.deepEqual(dialogs[2], { screenRecording: true, lost: true });
+  allowed = false;
+  await h.player.refreshMacosPermissions('focus');
+  assert.equal(h.player.listenModeLocked, true);
+  assert.equal(dialogs.length, 3);
+});
+
+test('muting all permission reminders does not authorize input or block process-only playback', async () => {
+  const h = await createPlayer();
+  h.settingsStore.isMacOS = true;
+  h.settingsStore.settings.alerts = { macosAccessibility: false, macosAccessibilityLost: false, macosScreenRecording: false };
+  h.uiStore.requestAccessibility = () => assert.fail('muted');
+  h.gameStore.activeGame = { isRunning: true, windowNames: ['Roblox'] };
+  h.gameStore.focusActiveGame = async () => true;
+  h.api.system = { macosAccessibilityGranted: async () => false, macosScreenRecordingGranted: async () => false };
+  await h.player.restoreSession({ playback: { isListenMode: false } });
+  assert.ok(h.player.listenModeLocked && h.player.isListenMode);
+  h.api.system.macosAccessibilityGranted = async () => true;
+  await h.player.refreshMacosPermissions('focus');
+  assert.equal(await h.player.setListenMode(false), true);
+  assert.equal(await h.player.play(h.songs[0]), true);
+  await h.player.handleAccessibilityFailure();
+  await h.player.handleAccessibilityFailure();
+  assert.equal(h.notifications.filter(n => n[1] === 'accessibility.noPermission').length, 1);
+  assert.ok(h.player.listenModeLocked && h.player.isListenMode);
+});
+
+test('re-enabling a muted Accessibility reminder works before restarting AMP', async () => {
+  const h = await createPlayer();
+  h.settingsStore.isMacOS = true;
+  h.settingsStore.setPermissionAlert = async (key, value) => {
+    h.settingsStore.settings.alerts[key] = value;
+    return true;
+  };
+  const dialogs = [];
+  h.uiStore.requestAccessibility = data => dialogs.push(data);
+  h.api.system = { macosAccessibilityGranted: async () => false };
+  await h.player.refreshMacosPermissions('startup');
+  await h.player.setPermissionReminder('macosAccessibility', false);
+  await h.player.refreshMacosPermissions('focus');
+  assert.equal(dialogs.length, 1);
+  await h.player.setPermissionReminder('macosAccessibility', true);
+  await h.player.refreshMacosPermissions('focus');
+  assert.equal(dialogs.length, 2);
+  assert.equal(h.player.listenModeLocked, true);
+});
+
+test('the lost Accessibility switch only silences revocations and leaves the lock and toast active', async () => {
+  const h = await createPlayer();
+  h.settingsStore.isMacOS = true;
+  h.settingsStore.setPermissionAlert = async (key, value) => {
+    h.settingsStore.settings.alerts[key] = value;
+    return true;
+  };
+  const dialogs = [];
+  h.uiStore.requestAccessibility = data => dialogs.push(data);
+  let granted = false;
+  h.api.system = { macosAccessibilityGranted: async () => granted };
+  await h.player.setPermissionReminder('macosAccessibilityLost', false);
+  await h.player.refreshMacosPermissions('startup');
+  assert.deepEqual(dialogs, [{ screenRecording: false, lost: false }]);
+  granted = true;
+  await h.player.refreshMacosPermissions('focus');
+  granted = false;
+  await h.player.handleAccessibilityFailure();
+  assert.equal(dialogs.length, 1);
+  assert.ok(h.player.listenModeLocked && h.player.isListenMode);
+  assert.equal(h.notifications[0][1], 'accessibility.noPermission');
+  await h.player.setPermissionReminder('macosAccessibilityLost', true);
+  await h.player.refreshMacosPermissions('focus');
+  assert.deepEqual(dialogs[1], { screenRecording: false, lost: true });
+  await h.player.setPermissionReminder('macosAccessibility', false);
+  await h.player.setPermissionReminder('macosAccessibility', true);
+  await h.player.refreshMacosPermissions('focus');
+  assert.equal(dialogs.length, 2);
+  granted = true;
+  await h.player.refreshMacosPermissions('focus');
+  granted = false;
+  await h.player.refreshMacosPermissions('focus');
+  assert.deepEqual(dialogs[2], { screenRecording: false, lost: true });
+});
+
+test('a queued screen reminder survives focus until granted while editing', async () => {
+  const h = await createPlayer();
+  h.settingsStore.isMacOS = true;
+  h.gameStore.activeGame = { isRunning: true, windowNames: ['Roblox'] };
+  let screen = false;
+  h.api.system = { macosAccessibilityGranted: async () => true, macosScreenRecordingGranted: async () => screen };
+  h.uiStore.activeDialog = 'edit';
+  h.uiStore.requestAccessibility = data => { h.uiStore.permissionPrompt = data; };
+  h.uiStore.clearPermissionDialog = () => { h.uiStore.permissionPrompt = null; };
+  await h.player.refreshMacosPermissions('play');
+  await h.player.refreshMacosPermissions('focus');
+  assert.deepEqual(h.uiStore.permissionPrompt, { screenRecording: true, lost: false });
+  screen = true;
+  await h.player.refreshMacosPermissions('focus');
+  assert.equal(h.uiStore.permissionPrompt, null);
+  assert.equal(h.uiStore.activeDialog, 'edit');
+});
+
+test('macOS can deny a mode switch after preflight and still keep Listen Mode enabled', async () => {
+  const h = await createPlayer({ playback: { setListenMode: async value => value } });
+  h.settingsStore.isMacOS = true;
+  h.settingsStore.settings.alerts.macosAccessibilityLost = false;
+  h.api.system = { macosAccessibilityGranted: async () => true };
+  await h.player.toggleListenMode();
+  assert.ok(h.player.listenModeLocked && h.player.isListenMode);
+  assert.deepEqual(h.playbackCalls.filter(([name]) => name === 'setListenMode'), [
+    ['setListenMode', false], ['setListenMode', true],
+  ]);
+  assert.equal(h.notifications[0][1], 'accessibility.noPermission');
+});
+
+test('leaving Listen Mode mid-song offers title access and never focuses a stale game', async () => {
+  const h = await createPlayer();
+  h.settingsStore.isMacOS = true;
+  h.gameStore.activeGame = { id: 'Roblox', isRunning: true, windowNames: ['Roblox'] };
+  const steps = [];
+  let finish;
+  h.api.system = {
+    macosAccessibilityGranted: async () => true,
+    macosScreenRecordingGranted: () => new Promise(resolve => { finish = resolve; }),
+  };
+  h.uiStore.requestAccessibility = data => steps.push(data.screenRecording);
+  h.gameStore.focusActiveGame = () => assert.fail('must not focus during a permission check');
+  assert.equal(await h.player.play(h.songs[0]), true);
+  assert.equal(finish, undefined);
+  const toggle = h.player.toggleListenMode();
+  while (!finish) await Promise.resolve();
+  finish(false);
+  await toggle;
+  assert.deepEqual(steps, [true]);
+
+  finish = undefined;
+  const pending = h.player.play(h.songs[0]);
+  while (!finish) await Promise.resolve();
+  h.gameStore.activeGame = { id: 'Sky', isRunning: true };
+  finish(true);
+  assert.equal(await pending, false);
+  assert.equal(steps.length, 1);
 });
 
 test('stopping while a macOS permission check is pending cannot open a stale dialog', async () => {

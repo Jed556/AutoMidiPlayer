@@ -67,7 +67,7 @@
 
   // Navigation sections list for TOC
   const showDebug = import.meta.env.DEV;
-  const TOC_ITEMS = [
+  const ALL_TOC_ITEMS = [
     { id: 'section-player', icon: 'PlayCircle', labelKey: 'settings.player' },
     { id: 'section-audio', icon: 'Headphones', labelKey: 'settings.audio' },
     { id: 'section-hotkeys', icon: 'Keyboard', labelKey: 'settings.hotkeys' },
@@ -82,12 +82,14 @@
     { id: 'section-alerts', icon: 'Warning', labelKey: 'settings.alerts' }
   ];
   if (showDebug) {
-    TOC_ITEMS.push({
+    ALL_TOC_ITEMS.push({
       id: 'section-debug',
       get icon() { return settingsStore.settings.debugModeEnabled ? 'LockOpen' : 'LockClosed'; },
       labelKey: 'settings.debug'
     });
   }
+
+  const TOC_ITEMS = $derived(ALL_TOC_ITEMS.filter(item => item.id !== 'section-alerts' || settingsStore.isMacOS));
 
   let synthModeOptions = $derived([
     { value: 'adapted', label: t('settings.synthModeGamePreview') },
@@ -1475,26 +1477,41 @@
         </div>
       </section>
 
-      <!-- 10. Alerts Section -->
-      <section id="section-alerts" class="settings-card">
-        <div class="card-header">
-          <div class="header-text">
-            <h3 class="card-title">{t('settings.alerts')}</h3>
-            <span class="card-subtext"><WrappingText text={t('settings.alertsSubtext')} /></span>
+      {#if settingsStore.isMacOS}
+        <!-- 10. Alerts Section -->
+        <section id="section-alerts" class="settings-card">
+          <div class="card-header">
+            <div class="header-text">
+              <h3 class="card-title">{t('settings.alerts')}</h3>
+              <span class="card-subtext"><WrappingText text={t('settings.alertsSubtext')} /></span>
+            </div>
           </div>
-        </div>
 
-        <div class="card-body">
-          <div class="switch-row">
-            <ToggleSwitch
-              label={t('settings.notifyAccountRisk')}
-              title={t('settings.notifyAccountRiskTooltip')}
-              checked={settingsStore.settings.notifyAccountRisk}
-              onchange={(v) => settingsStore.update('notifyAccountRisk', v)}
-            />
+          <div class="card-body">
+            <div class="switch-row">
+              <ToggleSwitch
+                label={t('settings.accessibilityAlert')}
+                checked={settingsStore.settings.alerts.macosAccessibility}
+                onchange={(v) => playbackStore.setPermissionReminder('macosAccessibility', v)}
+              />
+            </div>
+            <div class="switch-row">
+              <ToggleSwitch
+                label={t('settings.accessibilityLostAlert')}
+                checked={settingsStore.settings.alerts.macosAccessibilityLost}
+                onchange={(v) => playbackStore.setPermissionReminder('macosAccessibilityLost', v)}
+              />
+            </div>
+            <div class="switch-row">
+              <ToggleSwitch
+                label={t('settings.screenRecordingAlert')}
+                checked={settingsStore.settings.alerts.macosScreenRecording}
+                onchange={(v) => playbackStore.setPermissionReminder('macosScreenRecording', v)}
+              />
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      {/if}
 
       {#if showDebug}
         <!-- 11. Debug Section -->

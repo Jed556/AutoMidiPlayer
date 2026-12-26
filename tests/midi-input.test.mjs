@@ -6,7 +6,7 @@ import { compileModule } from 'svelte/compiler';
 import { isAccessibilityError } from '../src/renderer/lib/utils/accessibility.ts';
 
 let harness = 0;
-async function store({ isMacOS = false, system, requestAccessibility } = {}) {
+async function store({ isMacOS = false, system, handleAccessibilityFailure } = {}) {
   let listener;
   let calls = [];
   const state = { ports: [{ id: 'opaque-device-id', name: 'Keyboard' }], selectedPortId: null,
@@ -27,7 +27,7 @@ async function store({ isMacOS = false, system, requestAccessibility } = {}) {
     '../backend': { api: { midiInput, system } },
     '../utils/accessibility.js': { isAccessibilityError },
     './settingsStore.svelte.js': { settingsStore: { isMacOS } },
-    './uiStore.svelte.js': { uiStore: { requestAccessibility } },
+    './playbackStore.svelte.js': { playbackStore: { handleAccessibilityFailure } },
     '../ui/notificationCenter.svelte': { notificationCenter: { error: (...args) => notifications.push(args) } },
     '../i18n': { t: key => key },
   };
@@ -42,11 +42,11 @@ async function store({ isMacOS = false, system, requestAccessibility } = {}) {
     read: value => resolveRead(value), emit: value => listener(value) };
 }
 
-test('macOS MIDI permission errors use a dialog once per attempt and do not hide device errors', async () => {
+test('macOS MIDI permission errors lock playback once per attempt and do not hide device errors', async () => {
   const detail = 'Accessibility permission required';
-  let dialogs = 0;
+  let failures = 0;
   const system = { getSnapshot: async () => ({ keyboard: { state: 'permissionRequired', backend: 'enigoMacos', detail } }) };
-  const h = await store({ isMacOS: true, system, requestAccessibility: () => dialogs++ });
+  const h = await store({ isMacOS: true, system, handleAccessibilityFailure: () => failures++ });
   const init = h.store.init();
   h.read({ ...h.state, listenMode: false });
   await init;
@@ -54,14 +54,14 @@ test('macOS MIDI permission errors use a dialog once per attempt and do not hide
   await h.store.start();
   h.emit({ ...h.store.state, error: detail });
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(dialogs, 1);
+  assert.equal(failures, 1);
   assert.deepEqual(h.notifications, []);
   await h.store.start();
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(dialogs, 2);
+  assert.equal(failures, 2);
   h.emit({ ...h.store.state, error: 'Device disconnected' });
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(dialogs, 2);
+  assert.equal(failures, 2);
   assert.equal(h.notifications.at(-1)[1], 'Device disconnected');
 });
 

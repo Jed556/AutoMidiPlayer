@@ -1,7 +1,7 @@
 import { DEFAULT_APP_SETTINGS, DEFAULT_UI_PREFERENCES } from '../../../shared/defaults/settings.js';
 import { loadUiPreferences, saveUiPreferences, flushUiPreferences } from '../backend/preferences.js';
 import { normalizePlayback } from '../utils/sessionPreferences.js';
-import type { UiPreferences } from '../../../shared/types/settings.js';
+import type { AppSettings, MacosPermissionState, UiPreferences } from '../../../shared/types/settings.js';
 import type { MidiFile, MidiTrack, TransposeMode, KeyChangeMarker } from '../../../shared/types/midi.js';
 import type { PlaybackStatus } from '../../../shared/types/playback.js';
 import type { MediaControlAction } from '../../../shared/types/mediaControls.js';
@@ -12,7 +12,7 @@ import { getKeyNoteName, getMarkerNoteDisplay, formatSignedOffset } from '../uti
 import { sortLibrarySongs } from '../utils/libraryOrdering.js';
 import { notificationCenter } from '../ui/notificationCenter.svelte';
 import { PlaybackPositionGate } from '../utils/playbackPosition.js';
-import { isAccessibilityError } from '../utils/accessibility.js';
+import { isAccessibilityError, permissionAlertKey, readMacosPermissions } from '../utils/accessibility.js';
 import { uiStore } from './uiStore.svelte.js';
 import { gameStore } from './gameStore.svelte.js';
 import { libraryStore } from './libraryStore.svelte.js';
@@ -52,6 +52,10 @@ class PlaybackStore {
   autoplaySourcePlaylistId = $state<string | null>(DEFAULT_UI_PREFERENCES.playback.autoplaySourcePlaylistId);
   loopMode = $state<'off' | 'all' | 'single'>(DEFAULT_UI_PREFERENCES.playback.loopMode);
   isListenMode = $state<boolean>(DEFAULT_UI_PREFERENCES.playback.isListenMode);
+  listenModeLocked = $state(false);
+  private permissionHistory: MacosPermissionState = {};
+  private permissionRevision = 0;
+  private permissionOffered = new Set<keyof AppSettings['alerts']>();
   synthMode = $state<'adapted' | 'raw'>(DEFAULT_UI_PREFERENCES.playback.synthMode);
   trackVolumes = $state<Record<number, number>>({});
   soundFontId = $state<string>('default');
@@ -421,7 +425,7 @@ class PlaybackStore {
       if (typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)) {
         import('@tauri-apps/api/event').then(async ({ listen }) => {
           const unsubs = await Promise.all([
-            listen('playback:accessibility_required', () => uiStore.requestAccessibility()),
+            listen('playback:accessibility_required', () => void this.handleAccessibilityFailure()),
             listen<RawLoadedMidiFile>('playback:song_loaded', (event) => {
               if (event.payload) {
                 const loadedSong = loadedMidiToMidiFile(event.payload);
@@ -505,6 +509,10 @@ class PlaybackStore {
     this.pedals.enabled = preferences.pedalsEnabled ?? DEFAULT_UI_PREFERENCES.pedalsEnabled;
     this.volume = saved.volume;
     this.isListenMode = saved.isListenMode;
+    if (settingsStore.isMacOS) {
+      this.permissionHistory = { ...preferences.macosPermissions };
+      await this.refreshMacosPermissions('startup');
+    }
     this.synthMode = saved.synthMode;
     this.soundFontGapFilling = saved.soundFontGapFilling;
     this.soundFontOrder = saved.soundFontOrder;
@@ -549,7 +557,7 @@ class PlaybackStore {
     this.status = 'Stopped';
     await Promise.all([
       api.playback.setVolume(Math.round(this.volume * 100)),
-      api.playback.setListenMode(this.isListenMode),
+      this.syncListenMode(this.isListenMode),
       api.playback.setSynthMode(this.synthMode),
       this.syncNoteTiming(),
       this.syncNoteProcessing(),
@@ -959,15 +967,122 @@ class PlaybackStore {
   }
 
 
+  private rememberGrant(permission: keyof MacosPermissionState) {
+    // The next denial after a grant is a loss, even within the same session.
+    this.permissionOffered.delete(permissionAlertKey(permission, true));
+    if (this.permissionHistory[permission]) return;
+    this.permissionHistory[permission] = true;
+    saveUiPreferences({ macosPermissions: { [permission]: true } });
+  }
+
+  async setPermissionReminder(key: keyof AppSettings['alerts'], enabled: boolean) {
+    const saved = await settingsStore.setPermissionAlert(key, enabled);
+    // Re-enabling a reminder in Settings should work at the next check, even in this session.
+    if (saved && enabled) this.permissionOffered.delete(key);
+  }
+
+  private offerPermission(permission: keyof MacosPermissionState) {
+    const lost = !!this.permissionHistory[permission];
+    const key = permissionAlertKey(permission, lost);
+    if (this.permissionOffered.has(key) || settingsStore.settings.alerts[key] === false) return false;
+    this.permissionOffered.add(key);
+    uiStore.requestAccessibility({ screenRecording: permission === 'screenRecording', lost });
+    return true;
+  }
+
+  private async lockListenMode(missed: boolean, restoring = false) {
+    const notify = missed && !this.listenModeLocked;
+    const wasInGame = !this.isListenMode;
+    this.listenModeLocked = true;
+    this.isListenMode = true;
+    if (notify) notificationCenter.warning(t('accessibility.noPermission'), t('accessibility.listenOnly'));
+    if ((wasInGame || notify) && !restoring) {
+      this.playRequestRevision++;
+      try {
+        await api.playback.setListenMode(true);
+      } catch (error) {
+        notificationCenter.error(t('player.playbackUnavailable'), String(error));
+      }
+    }
+  }
+
+  /** Late keyboard/MIDI errors override any permission query already in flight. */
+  async handleAccessibilityFailure() {
+    if (!settingsStore.isMacOS) return;
+    ++this.permissionRevision;
+    const locked = this.lockListenMode(true);
+    this.offerPermission('accessibility');
+    await locked;
+  }
+
+  async refreshMacosPermissions(
+    reason: 'startup' | 'focus' | 'play' | 'toggle' | 'requested',
+    playRequest?: number,
+  ): Promise<boolean> {
+    if (!settingsStore.isMacOS) return true;
+    const revision = ++this.permissionRevision;
+    const game = gameStore.activeGame;
+    const usesTitles = !!game?.isRunning && !!game.windowNames?.some(title => title.trim());
+    const restoring = reason === 'startup';
+    const stale = () => revision !== this.permissionRevision || (playRequest !== undefined &&
+      (playRequest !== this.playRequestRevision || this.isListenMode || game !== gameStore.activeGame || !game?.isRunning));
+    let access: MacosPermissionState;
+    try {
+      access = await readMacosPermissions(api.system, reason !== 'toggle' && (usesTitles || !!uiStore.permissionPrompt));
+    } catch (error) {
+      if (stale()) return false;
+      notificationCenter.error(t('accessibility.checkFailed'), String(error));
+      await this.lockListenMode(false, restoring);
+      return false;
+    }
+    if (stale()) return false;
+
+    if (access.screenRecording) this.rememberGrant('screenRecording');
+    if (!access.accessibility) {
+      const locked = this.lockListenMode(reason === 'play' || reason === 'toggle', restoring);
+      this.offerPermission('accessibility');
+      await locked;
+      return false;
+    }
+
+    this.listenModeLocked = false;
+    this.rememberGrant('accessibility');
+    if (reason === 'toggle') return true;
+    if (usesTitles && access.screenRecording === false) {
+      // A queued prompt must survive focus checks while an unrelated editor is open.
+      if (uiStore.permissionPrompt?.screenRecording) return false;
+      // Only introduce this optional permission during game playback or after Accessibility.
+      if ((reason === 'play' || uiStore.activeDialog === 'accessibility' || this.permissionHistory.screenRecording)
+        && this.offerPermission('screenRecording')) return false;
+    }
+    uiStore.clearPermissionDialog();
+    return true;
+  }
+
+  private async syncListenMode(enabled: boolean) {
+    const applied = await api.playback.setListenMode(enabled);
+    if (settingsStore.isMacOS && !enabled && !applied) {
+      await this.handleAccessibilityFailure();
+      return false;
+    }
+    return true;
+  }
+
   async setListenMode(enabled: boolean) {
-    if (this.isListenMode === enabled) return;
+    if (this.isListenMode === enabled) return true;
     if (settingsStore.isWindows) {
       this.isListenMode = enabled;
       await api.playback.setListenMode(this.isListenMode);
-      return;
+      return true;
     }
-    await api.playback.setListenMode(enabled);
+    if (!enabled && settingsStore.isMacOS && !await this.refreshMacosPermissions('toggle')) return false;
+    if (!await this.syncListenMode(enabled)) return false;
+    if (!enabled && this.listenModeLocked) {
+      await this.syncListenMode(true);
+      return false;
+    }
     this.isListenMode = enabled;
+    return true;
   }
 
   async toggleListenMode() {
@@ -979,7 +1094,7 @@ class PlaybackStore {
     if (!target && this.isPlaying) {
       const isGameRunning = gameStore.activeGame?.isRunning ?? false;
       if (!isGameRunning && !gameStore.activeGame?.requiresManualFocus) {
-        await this.setListenMode(false);
+        if (!await this.setListenMode(false)) return;
         await this.pause();
         const gameName = gameStore.activeGame?.displayName || 'Game';
         notificationCenter.info(
@@ -990,7 +1105,7 @@ class PlaybackStore {
       }
     }
 
-    await this.setListenMode(target);
+    if (!await this.setListenMode(target)) return;
 
     if (!settingsStore.isWindows && !target && wasPlaying) {
       await this.play();
@@ -1398,17 +1513,7 @@ class PlaybackStore {
       } else {
         // Ask while AMP is still in front. Granting access never starts a song.
         if (settingsStore.isMacOS) {
-          try {
-            const granted = await api.system.macosAccessibilityGranted();
-            if (playRequest !== this.playRequestRevision || this.isListenMode) return false;
-            if (!granted) {
-              uiStore.requestAccessibility();
-              return false;
-            }
-          } catch (error) {
-            if (playRequest === this.playRequestRevision) notificationCenter.error(t('accessibility.checkFailed'), String(error));
-            return false;
-          }
+          if (uiStore.activeDialog === 'accessibility' || !await this.refreshMacosPermissions('play', playRequest)) return false;
         }
         await gameStore.focusActiveGame();
       }
@@ -1542,7 +1647,7 @@ class PlaybackStore {
       if (this.status === 'Playing') this.status = previousStatus;
       restoreSourceState();
       if (settingsStore.isMacOS && !this.isListenMode && await isAccessibilityError(api.system, error)) {
-        if (playRequest === this.playRequestRevision) uiStore.requestAccessibility();
+        if (playRequest === this.playRequestRevision) await this.handleAccessibilityFailure();
       } else if (!String(error).includes('cancelled')) notificationCenter.error('Unable to start playback', String(error));
       return false;
     }

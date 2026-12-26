@@ -53,7 +53,11 @@ On **Wayland**, game output requires permission through the desktop's Remote Des
 
 On **macOS**, the app isn't notarized, so the first launch is blocked by Gatekeeper. Open it once, then click **Open Anyway** in **System Settings → Privacy & Security** (or run `xattr -cr "/Applications/Auto MIDI Player.app"`). If game keys stop working after an update, re-enable AMP under **Privacy & Security → Accessibility**. See [First launch on macOS][wiki-macos-first-launch].
 
-When game playback needs Accessibility permission, choose **Open System Settings** in AMP and turn on **Auto MIDI Player** under **Privacy & Security → Accessibility**. If it isn’t listed, click **+** to add the app. Return to AMP and start playback again. You can also choose **Cancel** and use Listen Mode without granting access.
+**Accessibility** lets AMP send keystrokes to your game. AMP checks access at startup and when you return to the app. Without access, Listen Mode stays on and its button is disabled. Choose **Open System Settings** and turn on **Auto MIDI Player** under **Privacy & Security → Accessibility**. If it isn’t listed, click **+** to add it. Return to AMP and turn off Listen Mode when you're ready to play in-game.
+
+**Screen Recording is optional.** Once Accessibility is enabled, AMP offers this permission for running games that specify window titles (`windowNames`), including Roblox. Choose **Request Access** to match both the process and window title, or **Use process name** to continue without title matching. Press **Play** again when you're ready. Without access, AMP may confuse games that share a launcher. Game detection reads window metadata without capturing screen images.
+
+Under **Settings → Alerts**, you can control the initial **Accessibility permission** reminder separately from **Accessibility permission lost**, which appears if AMP loses access you previously granted. **Screen Recording permission** controls both reminders for window titles. Checking **Never show this again** turns off the corresponding switch. Manage access in **System Settings → Privacy & Security** under **Accessibility** or **Screen & System Audio Recording**.
 
 AMP uses the active macOS keyboard layout for game keys. If AMP reports a missing key, choose a macOS input source that matches the layout selected in AMP. Both default Roblox piano layouts use QWERTY.
 

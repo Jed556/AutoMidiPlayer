@@ -66,14 +66,10 @@
 {/snippet}
 
 <ContentDialog>
+  {#snippet icon()}<FluentIcon name="HeartPulse" size={22} />{/snippet}
   {#snippet header()}
-    <div class="heading">
-      <FluentIcon name="HeartPulse" size={22} />
-      <div>
-        <h2 id="source-health-title" bind:this={title} tabindex="-1">{t('sourceHealth.title', { name: source.name })}</h2>
-        {#if source.origin}<span>{source.origin}</span>{/if}
-      </div>
-    </div>
+    <h2 id="source-health-title" bind:this={title} tabindex="-1">{t('sourceHealth.title', { name: source.name })}</h2>
+    {#if source.origin}<span class="origin">{source.origin}</span>{/if}
   {/snippet}
   {#snippet topRight()}
     <Button variant="ghost" size="icon" icon="ArrowClockwise" iconSize={16}
@@ -121,11 +117,9 @@
 </ContentDialog>
 
 <style>
-  .heading { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--accent); }
-  .heading div { min-width: 0; }
-  h2, .heading span { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  h2, .origin { margin: 0; overflow-x: clip; white-space: nowrap; text-overflow: ellipsis; }
   h2 { color: var(--text-primary); font-size: 14px; line-height: 1.4; font-weight: 600; outline: none; }
-  .heading span, dt { display: block; font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
+  .origin, dt { display: block; font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
   .report { font-variant-numeric: tabular-nums; font-size: 13px; line-height: 1.4; }
   .status {
     display: flex; gap: 9px; align-items: center; padding: 11px 12px;

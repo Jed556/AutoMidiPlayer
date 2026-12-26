@@ -755,6 +755,11 @@ fn detect_key_signatures(file_path: String, state: State<AppState>) -> Result<Ve
 // Phase 4: Audio Synthesizer & Listen Mode commands
 #[tauri::command]
 fn set_listen_mode(enabled: bool, state: State<AppState>) -> Result<bool, String> {
+    // Permission can be revoked between renderer preflight and this command.
+    #[cfg(target_os = "macos")]
+    let denied = !enabled && !amp_core::input::simulator::accessibility_granted();
+    #[cfg(target_os = "macos")]
+    let enabled = enabled || denied;
     cancel_pending_playback(&state);
     #[cfg(not(windows))]
     if !enabled {
@@ -776,6 +781,8 @@ fn set_listen_mode(enabled: bool, state: State<AppState>) -> Result<bool, String
     if let Some(ev) = metric_event {
         telemetry::track_playback_started(&ev);
     }
+    #[cfg(target_os = "macos")]
+    if denied { return Ok(false); }
     Ok(true)
 }
 
@@ -3001,6 +3008,12 @@ pub fn run() {
             desktop_open::macos_accessibility_granted,
             #[cfg(target_os = "macos")]
             desktop_open::open_macos_accessibility_settings,
+            #[cfg(target_os = "macos")]
+            desktop_open::macos_screen_recording_granted,
+            #[cfg(target_os = "macos")]
+            desktop_open::request_macos_screen_recording,
+            #[cfg(target_os = "macos")]
+            desktop_open::open_macos_screen_recording_settings,
             system_info::get_system_snapshot,
             eyedropper::pick_screen_color,
             eyedropper::eyedropper_prepare,

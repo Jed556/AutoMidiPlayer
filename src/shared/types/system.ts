@@ -29,4 +29,7 @@ export interface SystemApi {
   cancelScreenColorPick(): Promise<void>;
   macosAccessibilityGranted(): Promise<boolean>;
   openMacosAccessibilitySettings(): Promise<void>;
+  macosScreenRecordingGranted(): Promise<boolean>;
+  requestMacosScreenRecording(): Promise<boolean>;
+  openMacosScreenRecordingSettings(): Promise<void>;
 }

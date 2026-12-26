@@ -4,7 +4,7 @@ import { notificationCenter } from '../ui/notificationCenter.svelte';
 import { t } from '../i18n';
 import { isAccessibilityError } from '../utils/accessibility.js';
 import { settingsStore } from './settingsStore.svelte.js';
-import { uiStore } from './uiStore.svelte.js';
+import { playbackStore } from './playbackStore.svelte.js';
 
 /** The connection belongs to the native runtime, never to a mounted view. */
 export class MidiInputStore {
@@ -37,7 +37,7 @@ export class MidiInputStore {
 
   private async notifyError(message: string, listenMode: boolean) {
     if (settingsStore.isMacOS && !listenMode && await isAccessibilityError(api.system, message)) {
-      if (this.state.error === message) uiStore.requestAccessibility();
+      if (this.state.error === message) await playbackStore.handleAccessibilityFailure();
       return;
     }
     notificationCenter.error(t('instrument.midiInput'), message);

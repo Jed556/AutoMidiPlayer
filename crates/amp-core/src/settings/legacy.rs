@@ -184,7 +184,6 @@ pub fn map(
         ("AutoDownloadUpdates", "autoDownloadUpdates"),
         ("IncludeBetaUpdates", "includeBetaUpdates"),
         ("TelemetryOptIn", "telemetryOptIn"),
-        ("NotifyAccountRisk", "notifyAccountRisk"),
         ("DebugModeEnabled", "debugModeEnabled"),
         ("LogPlayedNotes", "logPlayedNotes"),
         ("PageCaching", "pageCaching"),

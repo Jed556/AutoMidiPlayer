@@ -32,16 +32,10 @@ pub(super) async fn pick(app: &tauri::AppHandle) -> Result<Option<[f64; 3]>, Str
     rx.await.map_err(|_| "Color sampler closed")?
 }
 
-#[link(name = "CoreGraphics", kind = "framework")]
-extern "C" {
-    fn CGPreflightScreenCaptureAccess() -> bool;
-    fn CGRequestScreenCaptureAccess() -> bool;
-}
-
 pub(super) fn capture(monitors: &[Monitor]) -> Result<Vec<Frame>, String> {
     // Without authorization macOS can return a misleading desktop that
     // omits other apps. Only request access on the explicit eyedropper action.
-    if !unsafe { CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() } {
+    if !crate::process_monitor::request_screen_recording() {
         return Err("Screen Recording permission required".into());
     }
     let dir = tempfile::Builder::new()

@@ -177,6 +177,59 @@ fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success(
 }
 
 #[test]
+fn macos_permission_history_is_session_state_and_alert_choices_are_settings() {
+    let profile = Profile::new();
+    let db = profile.database();
+    // A previous version only offered the initial permission reminders.
+    write_json_atomic(
+        &profile.path(),
+        &json!({"alerts":{"macosAccessibility":false,"macosScreenRecording":true}}),
+    )
+    .unwrap();
+    let store = profile.open(&db).unwrap();
+    let original = store.get().unwrap();
+    assert_eq!(original["alerts"]["macosAccessibility"], false);
+    assert_eq!(original["alerts"]["macosAccessibilityLost"], true);
+    assert_eq!(original["alerts"]["macosScreenRecording"], true);
+    assert!(original["ui"].get("macosPermissions").is_none());
+
+    store
+        .update(&json!({"ui":{"macosPermissions":{"accessibility":true}}}))
+        .unwrap();
+    store
+        .update(&json!({"ui":{"macosPermissions":{"screenRecording":false}}}))
+        .unwrap();
+    let grants = json!({"accessibility":true,"screenRecording":false});
+    let state = profile.read("state.json");
+    assert_eq!(state["ui"]["macosPermissions"], grants);
+    assert!(state.get("alerts").is_none());
+
+    store
+        .update(&json!({"alerts":{"macosAccessibilityLost":false}}))
+        .unwrap();
+    store
+        .update(&json!({"alerts":{"macosAccessibility":true}}))
+        .unwrap();
+    let settings = profile.read("settings.json");
+    assert_eq!(settings["alerts"]["macosAccessibility"], true);
+    assert_eq!(settings["alerts"]["macosAccessibilityLost"], false);
+    assert_eq!(settings["alerts"]["macosScreenRecording"], true);
+    assert!(settings["ui"].get("macosPermissions").is_none());
+    assert_eq!(profile.read("state.json"), state);
+
+    drop(store);
+    let reopened = profile.open(&db).unwrap();
+    let restored = reopened.get().unwrap();
+    assert_eq!(restored["ui"]["macosPermissions"], grants);
+    assert_eq!(restored["alerts"], settings["alerts"]);
+    reopened.reset().unwrap();
+    let reset = reopened.get().unwrap();
+    assert_eq!(reset["alerts"], SettingsStore::defaults()["alerts"]);
+    assert_eq!(reset["alerts"]["macosAccessibilityLost"], true);
+    assert_eq!(reset["ui"]["macosPermissions"], grants);
+}
+
+#[test]
 fn split_profile_keeps_audio_and_pedals_across_launch_edits_and_reset() {
     let profile = Profile::new();
     let db = profile.database();

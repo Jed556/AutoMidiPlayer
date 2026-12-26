@@ -132,7 +132,11 @@
   "autoDownloadUpdates": false,
   "includeBetaUpdates": false,
   "telemetryOptIn": false,
-  "notifyAccountRisk": true,
+  "alerts": {
+    "macosAccessibility": true,
+    "macosAccessibilityLost": true,
+    "macosScreenRecording": true
+  },
   "debugModeEnabled": false,
   "crashLogVerbosity": 1,
   "logPlayedNotes": false,

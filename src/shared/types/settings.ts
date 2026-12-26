@@ -41,7 +41,14 @@ export interface AccentSettings {
   useCustomAccentColor: boolean;
 }
 
+/** Previously granted access in state.json. Always check macOS for live authorization. */
+export interface MacosPermissionState {
+  accessibility?: boolean;
+  screenRecording?: boolean;
+}
+
 export interface UiPreferences extends Partial<AccentSettings> {
+  macosPermissions?: MacosPermissionState;
   lastViewedPage?: string;
   selectedPlaylistId?: string;
   songsSortMode?: 'custom' | 'title' | 'artist' | 'dateAdded' | 'duration';
@@ -143,7 +150,11 @@ export interface AppSettings {
   autoDownloadUpdates: boolean;
   includeBetaUpdates: boolean;
   telemetryOptIn: boolean;
-  notifyAccountRisk: boolean;
+  alerts: {
+    macosAccessibility: boolean;
+    macosAccessibilityLost: boolean;
+    macosScreenRecording: boolean;
+  };
   debugModeEnabled: boolean;
   crashLogVerbosity: number;
   logPlayedNotes: boolean;
