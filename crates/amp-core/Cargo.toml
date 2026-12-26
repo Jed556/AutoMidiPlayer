@@ -30,7 +30,7 @@ chrono = "0.4"
 walkdir = "3.1"
 notify = "9.0"
 regex = "1.11"
-quick-xml = "0.42"
+quick-xml = "0.43"
 flate2 = "1.1"
 
 [target.'cfg(windows)'.dependencies]
