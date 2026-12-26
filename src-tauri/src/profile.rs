@@ -118,16 +118,24 @@ mod tests {
             );
             assert!(launch == SettingsStore::read_for_launch(&path).unwrap());
             let prefs: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-            let fields = [
+            let ui_fields = [
                 "locale",
                 "animationTiming",
                 "accentColor",
                 "customAccentColor",
                 "useCustomAccentColor",
             ];
-            assert_eq!(prefs["ui"].as_object().unwrap().len(), fields.len());
-            for field in fields {
+            let style_fields = ["theme", "smoothScrolling", "reducePianoRollEffects"];
+            assert_eq!(
+                prefs["ui"].as_object().unwrap().len(),
+                ui_fields.len() + style_fields.len()
+            );
+            for field in ui_fields {
                 assert!(prefs["ui"][field] == launch["ui"][field]);
+                assert!(prefs.get(field).is_none());
+            }
+            for field in style_fields {
+                assert_eq!(prefs["ui"][field], launch[field]);
                 assert!(prefs.get(field).is_none());
             }
             for field in [
@@ -143,6 +151,8 @@ mod tests {
                 );
             }
             assert!(prefs["input"]["pedalsEnabled"] == launch["ui"]["pedalsEnabled"]);
+            assert_eq!(prefs["input"]["midiInputPortId"], launch["midiInputPortId"]);
+            assert_eq!(prefs["shortcuts"]["bindings"], launch["hotkeys"]);
             if !songs.is_empty() || !shuffled.is_empty() {
                 db.verify_storage_order(&songs, &shuffled).unwrap();
             }
@@ -224,7 +234,9 @@ mod tests {
         assert!(marker["finishedAt"].is_string());
         assert_eq!(read("state.json")["ui"]["playback"]["loopMode"], "single");
         assert_eq!(read("settings.json")["audio"]["volume"], 0.6);
+        assert_eq!(read("settings.json")["ui"]["theme"], "Light");
         store.update(&json!({"theme":"System"})).unwrap();
+        assert_eq!(read("settings.json")["ui"]["theme"], "System");
         drop(store);
         let next = load().unwrap();
         assert_eq!(next.get().unwrap()["theme"], "System");

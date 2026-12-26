@@ -188,6 +188,81 @@ fn database_preferences_move_to_json_and_existing_json_wins_over_both_sources() 
 }
 
 #[test]
+fn grouped_preferences_win_over_flat_copies_and_keep_session_data_separate() {
+    let f = Fixture::new();
+    let path = f.root.join("settings.json");
+    let session = json!({
+        "scrollPositions": {"settings:content": {"x": 0, "y": 5209}},
+        "selectedPlaylistId": "favorites", "songsSortDirection": "desc", "songsSortMode": "artist",
+        "studio": {"sidebarTab": "settings", "zoomX": 95, "zoomY": 11, "displayMode": "Transpose",
+                   "isLockedToPlayhead": false}, "studioSidebarCollapsed": true
+    });
+    let mut mixed = json!({
+        "hotkeysEnabled": true, "hotkeys": [{"action": "PlayPause"}],
+        "shortcuts": {"enabled": false, "bindings": []},
+        "repressGapMs": 75, "player": {"repressGapMs": 0, "futureOption": 42},
+        "midiFolder": "old", "locations": {"midiFolder": ""},
+        "theme": "Light", "accentColor": "#FFFFFF", "futureSection": {"flag": true},
+        "ui": {"theme": "System", "accentColor": "#314159", "customAccentColor": "#314159",
+               "useCustomAccentColor": true}
+    });
+    for (key, value) in session.as_object().unwrap() {
+        mixed["ui"][key] = value.clone();
+    }
+    let bytes = serde_json::to_vec(&mixed).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    let launch = SettingsStore::read_for_launch(&path).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert!(!f.root.join("state.json").exists());
+    assert_eq!(launch["hotkeysEnabled"], false);
+    assert_eq!(launch["hotkeys"], json!([]));
+    assert_eq!(launch["repressGapMs"], 0);
+    assert_eq!(launch["midiFolder"], "");
+    assert_eq!(launch["theme"], "System");
+
+    let db = f.db();
+    let store = f.open(&db).unwrap();
+    assert_eq!(store.get().unwrap(), launch);
+    let state: Value =
+        serde_json::from_slice(&fs::read(f.root.join("state.json")).unwrap()).unwrap();
+    let prefs: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for (key, value) in session.as_object().unwrap() {
+        assert_eq!(&state["ui"][key], value, "{key}");
+        assert!(prefs["ui"].get(key).is_none(), "{key}");
+    }
+    for key in ["accentColor", "customAccentColor", "useCustomAccentColor"] {
+        assert_eq!(prefs["ui"][key], mixed["ui"][key]);
+        assert!(state["ui"].get(key).is_none());
+        assert!(prefs.get(key).is_none());
+    }
+    for key in [
+        "hotkeysEnabled",
+        "hotkeys",
+        "repressGapMs",
+        "midiFolder",
+        "theme",
+    ] {
+        assert!(prefs.get(key).is_none(), "{key}");
+    }
+    store
+        .update(&json!({"gameLocations":{"a":"first"}}))
+        .unwrap();
+    store
+        .update(&json!({"locations":{"gameLocations":{"b":"second"}}}))
+        .unwrap();
+    store.update(&json!({"defaultSpeed": 1.5})).unwrap();
+    let edited: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(edited["songDefaults"]["speed"], 1.5);
+    assert_eq!(
+        edited["locations"]["gameLocations"],
+        json!({"a":"first","b":"second"})
+    );
+    assert_eq!(edited["player"]["futureOption"], 42);
+    assert_eq!(edited["futureSection"], mixed["futureSection"]);
+    assert_eq!(f.open(&db).unwrap().get().unwrap(), store.get().unwrap());
+}
+
+#[test]
 fn cleanup_only_removes_verified_renderer_preferences() {
     let f = Fixture::new();
     let db = f.db();
@@ -362,14 +437,37 @@ fn missing_legacy_settings_use_app_defaults_and_are_written_to_json() {
     assert_eq!(settings["keyPressDelayMs"], 50);
     let saved: Value =
         serde_json::from_slice(&fs::read(f.root.join("settings.json")).unwrap()).unwrap();
-    for key in defaults.as_object().unwrap().keys() {
-        if key == "onboardingCompleted" {
-            assert!(saved.get(key).is_none());
-            continue;
-        }
-        assert!(saved.get(key).is_some(), "Missing persisted default: {key}");
-    }
-    assert_eq!(saved["repressGapMs"], 20);
+    let sections = [
+        "player",
+        "audio",
+        "input",
+        "shortcuts",
+        "songDefaults",
+        "midiSources",
+        "ui",
+        "system",
+        "updates",
+        "locations",
+        "storage",
+        "crashReporting",
+        "alerts",
+        "debug",
+    ];
+    let contents = fs::read_to_string(f.root.join("settings.json")).unwrap();
+    let ordered: Vec<_> = contents
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("  \"")?
+                .split_once('"')
+                .map(|(key, _)| key)
+        })
+        .collect();
+    assert_eq!(ordered, sections);
+    assert_eq!(saved.as_object().unwrap().len(), sections.len());
+    assert_eq!(saved["player"]["repressGapMs"], 20);
+    assert_eq!(saved["songDefaults"]["holdNotes"], false);
+    assert_eq!(saved["shortcuts"]["bindings"], defaults["hotkeys"]);
+    assert_eq!(saved["midiSources"], defaults["midiSources"]);
     store.update(&json!({"repressGapMs": 75})).unwrap();
     assert_eq!(f.open(&db).unwrap().get().unwrap()["repressGapMs"], 75);
 }

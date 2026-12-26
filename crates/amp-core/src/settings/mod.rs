@@ -2,6 +2,7 @@ pub mod legacy;
 pub mod defaults;
 pub mod soundfonts;
 mod profile;
+mod sections;
 pub use profile::write_json_atomic;
 use profile::Files;
 
@@ -214,13 +215,14 @@ impl SettingsStore {
         {
             return Err("Settings must be an object without reserved keys".into());
         }
+        // Normalize before merging so a partial section patch (such as one
+        // game's location) keeps the other entries in the runtime map.
+        profile::validate(patch)?;
+        let mut patch = patch.clone();
+        profile::restore_preferences(&mut patch);
         let mut current = self.document.lock().map_err(|e| e.to_string())?;
         let mut next = current.clone();
-        merge(&mut next, patch);
-        if patch.get("audio").is_some() || patch.get("input").is_some() {
-            profile::validate(&next)?;
-            profile::restore_preferences(&mut next);
-        }
+        merge(&mut next, &patch);
         self.persist(&current, &next)?;
         *current = next;
         Ok(())

@@ -57,7 +57,7 @@ fn mixed_profile() -> Value {
 
 #[test]
 fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success() {
-    for phase in 0..=7 {
+    for phase in 0..=8 {
         let profile = Profile::new();
         let db = profile.database();
         let sql = Connection::open(db.path()).unwrap();
@@ -75,7 +75,7 @@ fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success(
             let original = Files::load(&path).unwrap();
             let mut document = SettingsStore::defaults();
             super::merge(&mut document, &mixed_profile());
-            if phase >= 6 {
+            if matches!(phase, 6 | 7) {
                 // An interrupted build from before the custom accent picker.
                 let ui = document["ui"].as_object_mut().unwrap();
                 ui.remove("accentColor");
@@ -99,7 +99,12 @@ fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success(
                     .as_object_mut()
                     .unwrap()
                     .remove("shuffledSongIds");
-                let expected = Files::split(&document).unwrap();
+                let expected = if phase == 8 {
+                    // The grouped files were installed before the journal was retired.
+                    Files::split(&document).unwrap()
+                } else {
+                    Files::split_flat(&document).unwrap()
+                };
                 write_json_atomic(&state, &expected.state).unwrap();
                 if phase >= 4 {
                     let mut settings = serde_json::to_value(expected).unwrap()["settings"].take();
@@ -125,7 +130,7 @@ fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success(
         assert!(!journal.exists());
         let prefs = profile.read("settings.json");
         let session = profile.read("state.json");
-        if phase >= 6 {
+        if matches!(phase, 6 | 7) {
             assert_eq!(prefs["ui"]["accentColor"], "#123456");
             assert!(prefs.get("accentColor").is_none());
         }
@@ -133,7 +138,7 @@ fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success(
         assert_eq!(prefs["audio"]["synthMode"], "raw");
         assert_eq!(prefs["audio"]["soundFontId"], "custom");
         assert_eq!(prefs["ui"]["locale"], "zh-CN");
-        assert_eq!(prefs["midiInputPortId"], "port");
+        assert_eq!(prefs["input"]["midiInputPortId"], "port");
         assert!(prefs["ui"].get("lastViewedPage").is_none());
         assert!(prefs["ui"].get("playback").is_none());
         assert!(prefs["ui"].get("pedalsEnabled").is_none());
@@ -260,10 +265,22 @@ fn split_profile_keeps_audio_and_pedals_across_launch_edits_and_reset() {
         prefs["ui"],
         json!({"locale":"zh-CN","animationTiming":0.1,
             "accentColor":SettingsStore::defaults()["ui"]["accentColor"],
-            "customAccentColor":null,"useCustomAccentColor":false})
+            "customAccentColor":null,"useCustomAccentColor":false,
+            "theme":"Dark", "smoothScrolling":true, "reducePianoRollEffects":false})
     );
-    assert_eq!(prefs["audio"], audio);
-    assert_eq!(prefs["input"], json!({"pedalsEnabled":false}));
+    let mut expected_audio = audio;
+    for key in [
+        "customSoundFontPaths",
+        "gamePreviewFollowNoteTiming",
+        "volumeNormalization",
+    ] {
+        expected_audio[key] = launch[key].clone();
+    }
+    assert_eq!(prefs["audio"], expected_audio);
+    assert_eq!(
+        prefs["input"],
+        json!({"pedalsEnabled":false,"midiInputPortId":null})
+    );
     let compact = prefs.to_string();
     fs::write(&path, &compact).unwrap();
     assert_eq!(SettingsStore::read_for_launch(&path).unwrap(), launch);
@@ -275,7 +292,10 @@ fn split_profile_keeps_audio_and_pedals_across_launch_edits_and_reset() {
         .unwrap();
     let changed = profile.read("settings.json");
     assert_eq!(changed["audio"]["volume"], 0.33);
-    assert_eq!(changed["audio"]["soundFontOrder"], audio["soundFontOrder"]);
+    assert_eq!(
+        changed["audio"]["soundFontOrder"],
+        expected_audio["soundFontOrder"]
+    );
     assert_eq!(changed["input"]["pedalsEnabled"], true);
     assert_eq!(changed["ui"], prefs["ui"]);
     let next = profile.open(&db).unwrap();
@@ -318,7 +338,8 @@ fn accents_live_in_ui_preferences_and_survive_switching_and_reopening() {
         prefs["ui"],
         json!({
             "accentColor":"#0078D4", "customAccentColor":"#314159", "useCustomAccentColor":false,
-            "locale":"zh-CN", "animationTiming":0.15
+            "locale":"zh-CN", "animationTiming":0.15,
+            "theme":"Dark", "smoothScrolling":true, "reducePianoRollEffects":false
         })
     );
     for field in ["accentColor", "customAccentColor", "useCustomAccentColor"] {
@@ -367,7 +388,10 @@ fn mixed_layout_prefers_each_new_setting_and_retains_unknown_fields() {
     assert_eq!(prefs["audio"]["soundFontOrder"], json!([]));
     assert_eq!(prefs["audio"]["soundFontId"], "piano");
     assert_eq!(prefs["audio"]["other"], 42);
-    assert_eq!(prefs["input"], json!({"pedalsEnabled":false,"other":17}));
+    assert_eq!(
+        prefs["input"],
+        json!({"pedalsEnabled":false,"midiInputPortId":null,"other":17})
+    );
     assert_eq!(profile.open(&db).unwrap().get().unwrap(), launch);
     store
         .update(&json!({"audio":{"volume":0.42},"input":{"pedalsEnabled":true}}))
@@ -388,6 +412,8 @@ fn invalid_inputs_never_overwrite_preferences_or_create_a_recovery_loop() {
         json!({"ui":{"playback":[]}}),
         json!({"audio":null,"ui":{"playback":{"volume":0.5}}}),
         json!({"input":[],"ui":{"pedalsEnabled":false}}),
+        json!({"shortcuts":[], "hotkeysEnabled":false}),
+        json!({"songDefaults":false, "defaultSpeed":2}),
     ] {
         write_json_atomic(&path, &bad).unwrap();
         assert!(profile.open(&db).is_err());

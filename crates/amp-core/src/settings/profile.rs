@@ -1,5 +1,5 @@
 //! The renderer sees one document. Only this boundary decides which file owns each field.
-use super::{merge, LibraryDatabase};
+use super::{merge, sections, LibraryDatabase};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{fs, io::Write, path::Path};
@@ -56,7 +56,8 @@ pub(super) fn validate(value: &Value) -> Result<(), String> {
     if !value.is_object() {
         return Err("Expected a JSON object".into());
     }
-    for key in ["/ui", "/ui/playback", "/audio", "/input", "/_migrations"] {
+    sections::validate(value)?;
+    for key in ["/ui/playback", "/_migrations"] {
         if value.pointer(key).is_some_and(|v| !v.is_object()) {
             return Err(format!("Expected an object at {key}"));
         }
@@ -78,6 +79,7 @@ pub(super) fn validate(value: &Value) -> Result<(), String> {
 /// profile, each explicit new value wins, including false, zero and empty lists.
 /// Leave unknown fields in their original section for future versions.
 pub(super) fn restore_preferences(document: &mut Value) {
+    sections::flatten(document);
     restore_accents(document);
     restore_audio_and_input(document);
 }
@@ -141,6 +143,13 @@ impl Files {
     }
 
     pub(super) fn split(document: &Value) -> Result<Self, String> {
+        let mut files = Self::split_flat(document)?;
+        sections::group(&mut files.settings);
+        Ok(files)
+    }
+
+    // Also used to recognize the exact output of an interrupted pre-section upgrade.
+    pub(super) fn split_flat(document: &Value) -> Result<Self, String> {
         validate(document)?;
         if document.pointer("/ui/librarySongOrder").is_some()
             || document.pointer("/ui/playback/shuffledSongIds").is_some()
@@ -192,12 +201,12 @@ impl Files {
     pub(super) fn save_changes(&self, path: &Path, next: &Self) -> Result<(), String> {
         let preferences_changed = self.settings != next.settings;
         if preferences_changed {
-            write_json_atomic(path, &next.settings)?;
+            write_json_atomic(path, &sections::Ordered(&next.settings))?;
         }
         if self.state != next.state {
             if let Err(error) = write_json_atomic(&path.with_file_name(STATE), &next.state) {
                 if preferences_changed {
-                    write_json_atomic(path, &self.settings)?;
+                    write_json_atomic(path, &sections::Ordered(&self.settings))?;
                 }
                 return Err(error);
             }
@@ -235,7 +244,7 @@ impl Upgrade {
         // A journal written before accents moved into ui may already have
         // installed its old settings file. Reconstruct it from the journal.
         let prior = if ACCENT_FIELDS.iter().any(|key| document.get(key).is_some()) {
-            let settings = Files::split(&document)?.settings;
+            let settings = Files::split_flat(&document)?.settings;
             restore_accents(&mut document);
             for key in ACCENT_FIELDS {
                 if document["ui"].get(key).is_none() {
@@ -253,7 +262,10 @@ impl Upgrade {
         let current = Files::load(path)?;
         // A previous build may have installed its split settings just before
         // interruption. Accept only that exact layout, never unrelated edits.
-        let mut previous_settings = prior.unwrap_or_else(|| expected.settings.clone());
+        let mut previous_settings = match prior {
+            Some(previous) => previous,
+            None => Files::split_flat(&document)?.settings,
+        };
         let installed = current.settings == previous_settings;
         restore_audio_and_input(&mut previous_settings);
         if (current.settings != self.original.settings
@@ -277,7 +289,7 @@ impl Upgrade {
             write_json_atomic(&path.with_file_name(STATE), &expected.state)?;
         }
         if current.settings != expected.settings {
-            write_json_atomic(path, &expected.settings)?;
+            write_json_atomic(path, &sections::Ordered(&expected.settings))?;
         }
         if Files::load(path)? != expected {
             return Err("Could not verify migrated settings and session state".into());
