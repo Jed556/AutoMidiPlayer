@@ -46,31 +46,52 @@ impl LibraryDatabase {
     }
 
     pub fn get_file_issues(&self) -> Result<Vec<LibraryFileIssue>, String> {
-        let states = self.file_states()?;
-        let mut known: HashSet<_> = states.iter().map(|issue| issue.path.clone()).collect();
         let songs = self.get_all_songs().map_err(|e| e.to_string())?;
+        Ok(Self::file_issues_for(&songs, &self.blocking_file_states()?))
+    }
+
+    fn blocking_file_states(&self) -> Result<Vec<LibraryFileIssue>, String> {
+        let mut states = self.file_states()?;
+        // A file restored since the last scan is already playable.
+        states.retain(|issue| issue.kind != FileIssueKind::Missing || !Path::new(&issue.path).is_file());
+        Ok(states)
+    }
+
+    fn file_issues_for(songs: &[SongRecord], states: &[LibraryFileIssue]) -> Vec<LibraryFileIssue> {
+        let mut known: HashSet<_> = states.iter().map(|issue| issue.path.as_str()).collect();
         let mut seen = HashSet::new();
-        let mut issues: Vec<_> = states.into_iter().filter_map(|issue| {
-            let exists = Path::new(&issue.path).is_file();
-            if exists { return (issue.kind != FileIssueKind::Missing).then_some(issue); }
+        let mut issues: Vec<_> = states.iter().filter_map(|issue| {
+            if issue.kind != FileIssueKind::Missing && Path::new(&issue.path).is_file() {
+                return Some(issue.clone());
+            }
             if issue.kind == FileIssueKind::Excluded { return None; }
             songs.iter().find(|song| song.path == issue.path)
                 .map(|song| LibraryFileIssue::for_song(song, FileIssueKind::Missing))
         }).filter(|issue| seen.insert(issue.path.clone())).collect();
         for song in songs {
             // Legacy databases may contain multiple Songs rows pointing to the same missing path.
-            if song.is_missing && known.insert(song.path.clone()) && seen.insert(song.path.clone()) {
-                issues.push(LibraryFileIssue::for_song(&song, FileIssueKind::Missing));
+            if song.is_missing && known.insert(song.path.as_str()) && seen.insert(song.path.clone()) {
+                issues.push(LibraryFileIssue::for_song(song, FileIssueKind::Missing));
             }
         }
-        Ok(issues)
+        issues
+    }
+
+    fn filter_available(mut songs: Vec<SongRecord>, states: Vec<LibraryFileIssue>) -> Vec<SongRecord> {
+        let blocked: HashSet<_> = states.into_iter().map(|issue| issue.path).collect();
+        songs.retain(|song| !song.is_missing && !blocked.contains(&song.path));
+        songs
     }
 
     pub fn available_songs(&self, songs: Vec<SongRecord>) -> Result<Vec<SongRecord>, String> {
-        let blocked: HashSet<_> = self.file_states()?.into_iter()
-            .filter(|issue| issue.kind != FileIssueKind::Missing || !Path::new(&issue.path).is_file())
-            .map(|issue| issue.path).collect();
-        Ok(songs.into_iter().filter(|song| !song.is_missing && !blocked.contains(&song.path)).collect())
+        Ok(Self::filter_available(songs, self.blocking_file_states()?))
+    }
+
+    /// Build both lists from the same rows and file checks during a library reload.
+    pub fn available_songs_with_issues(&self, songs: Vec<SongRecord>) -> Result<(Vec<SongRecord>, Vec<LibraryFileIssue>), String> {
+        let states = self.blocking_file_states()?;
+        let issues = Self::file_issues_for(&songs, &states);
+        Ok((Self::filter_available(songs, states), issues))
     }
 
     pub fn set_file_issue(&self, issue: &LibraryFileIssue) -> Result<(), String> {

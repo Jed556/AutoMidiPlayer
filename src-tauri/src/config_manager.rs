@@ -46,12 +46,14 @@ pub struct ConfigSnapshot {
 }
 
 impl ConfigManager {
-    pub fn new() -> Self {
-        let base_dir = get_appdata_dir();
+    /// The startup gate has already synchronized bundled files. A user can
+    /// change them while onboarding or reviewing updates, so recheck after a wait.
+    /// The caller registers the file watcher before the initial reload.
+    pub fn prepare_for_startup(base_dir: PathBuf, recheck_defaults: bool) -> Self {
         let games_dir = base_dir.join("Games");
         let layouts_dir = base_dir.join("KeyboardLayouts");
 
-        let mut mgr = Self {
+        let mgr = Self {
             base_dir,
             games_dir,
             layouts_dir,
@@ -61,8 +63,9 @@ impl ConfigManager {
             loaded: false,
         };
 
-        mgr.extract_defaults_if_missing();
-        mgr.reload();
+        if recheck_defaults {
+            mgr.extract_defaults_if_missing();
+        }
         mgr
     }
 

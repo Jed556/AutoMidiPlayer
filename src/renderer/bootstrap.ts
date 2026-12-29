@@ -10,11 +10,7 @@ export async function mountApplication() {
     target: document.getElementById('app')!,
   });
 
-  // Keep the first splash until its Svelte replacement has rendered and decoded.
+  // The controls and progress listener take over the existing HTML splash.
   await tick();
-  const logo = document.querySelector<HTMLImageElement>('.startup-logo');
-  if (logo) await logo.decode().catch(() => {});
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  document.getElementById('boot-screen')?.remove();
   return app;
 }

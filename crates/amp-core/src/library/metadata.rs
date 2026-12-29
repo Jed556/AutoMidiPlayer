@@ -4,7 +4,7 @@ use std::path::Path;
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use regex::Regex;
-use crate::midi::parser::parse_midi_file;
+use crate::midi::parser::parse_song_source;
 
 pub struct ExtractedMetadata {
     pub title: String,
@@ -31,7 +31,16 @@ pub(crate) fn compute_reader_hash(file: &mut impl Read) -> Result<String, std::i
         }
         hasher.update(&buffer[..count]);
     }
-    Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(digest_hex(&hasher.finalize()))
+}
+
+fn digest_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(&mut text, "{byte:02x}").unwrap();
+    }
+    text
 }
 
 /// Strips common noise tags from a song title or artist string
@@ -59,21 +68,26 @@ pub(super) fn filename_details(path: &Path) -> (String, Option<String>) {
 
 /// Hybrid filename & embedded MIDI metadata extractor
 pub fn extract_metadata(path: &Path) -> Result<ExtractedMetadata, String> {
-    extract_for_import(path, true)
+    extract_for_import(path, true, true, None)
 }
 
-pub(super) fn extract_for_import(path: &Path, resolve_filename: bool) -> Result<ExtractedMetadata, String> {
-    let hash = compute_file_hash(path).map_err(|e| format!("Failed to hash file {}: {}", path.display(), e))?;
-    let modified = path.metadata().and_then(|meta| meta.modified())
+pub(super) fn extract_for_import(
+    path: &Path,
+    resolve_filename: bool,
+    detect_key: bool,
+    previous_hash: Option<&str>,
+) -> Result<ExtractedMetadata, String> {
+    let (parsed, bytes, metadata) = parse_song_source(path)
+        .map_err(|e| format!("Failed to parse song {}: {}", path.display(), e))?;
+    let hash = digest_hex(&Sha256::digest(&bytes));
+    drop(bytes);
+    let modified = metadata.modified()
         .map_err(|e| format!("Failed to read file date for {}: {}", path.display(), e))?;
     let (mut title, mut artist) = if resolve_filename {
         filename_details(path)
     } else {
         (String::new(), None)
     };
-
-    // Parse MIDI or Guitar Pro song file
-    let parsed = parse_midi_file(path).map_err(|e| format!("Failed to parse song {}: {}", path.display(), e))?;
 
     let duration_ms = (parsed.duration_us / 1000) as i64;
     let native_bpm = parsed.bpm;
@@ -118,8 +132,12 @@ pub(super) fn extract_for_import(path: &Path, resolve_filename: bool) -> Result<
         }
     }
 
-    let key_markers = crate::midi::detect::detect_key_changes(&parsed);
-    let detected_key_offset = key_markers.first().map(|m| m.key_offset);
+    let unchanged = previous_hash.is_some_and(|previous| previous.eq_ignore_ascii_case(&hash));
+    let detected_key_offset = if detect_key && !unchanged {
+        crate::midi::detect::detect_key_changes(&parsed).first().map(|m| m.key_offset)
+    } else {
+        None
+    };
 
     Ok(ExtractedMetadata {
         title,

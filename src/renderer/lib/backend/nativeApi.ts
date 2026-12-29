@@ -1,5 +1,5 @@
 import { DEFAULT_APP_SETTINGS } from '../../../shared/defaults/settings.js';
-import type { AppWindowApi, PedalState, ChordWheelState, KeyPageState, ArrangementState, SongSettingsContext, StorageUsage, LegacyDataStatus, LegacyMigrationResult } from '$shared/types/ipc.js';
+import type { AppWindowApi, PedalState, ChordWheelState, KeyPageState, ArrangementState, SongSettingsContext, LibraryFileIssue, StorageUsage, LegacyDataStatus, LegacyMigrationResult } from '$shared/types/ipc.js';
 import type { GameStatus, GameConfigState, ConfigIssue, KeyboardLayoutConfig, DefaultConfigUpdates } from '$shared/types/games.js';
 import type { MidiFile } from '$shared/types/midi.js';
 import type { ScreenColorResult, SystemSnapshot } from '$shared/types/system.js';
@@ -294,6 +294,11 @@ export function createAppApi(): AppWindowApi {
 
     songs: {
       setSettingsContext: (context) => { songSettingsContext = context ? { ...context } : null; },
+      getSnapshot: async () => {
+        const { songs, fileIssues } = await invokeTauri<{ songs: RawSongRecord[]; fileIssues: LibraryFileIssue[] }>(
+          'Songs', 'get_library_snapshot', { context: songSettingsContext });
+        return { songs: await mapSongs(songs), fileIssues };
+      },
       getSongs,
       reorderLibrary: songIds => invokeTauri<boolean>('Songs', 'reorder_library', { songIds }),
       readMidiFile: async (path) => loadedMidiToMidiFile(
@@ -348,12 +353,13 @@ export function createAppApi(): AppWindowApi {
         const records = await invokeTauri<RawSongRecord[]>('Songs', 'import_midi_files', { paths: selectedPaths });
         return mapSongs(records);
       },
-      scanFolder: async (folderPath) => {
+      scanFolder: async (folderPath, { includeSongs = true } = {}) => {
         if (!folderPath?.trim()) {
           throw new Error('Choose a MIDI library folder in Settings before scanning.');
         }
         await invokeTauri('Songs', 'scan_library_folder', { folderPath });
-        return getSongs();
+        // Startup and library refresh load the resolved songs themselves.
+        return includeSongs ? getSongs() : [];
       },
       watchFolder: (folderPath) => invokeTauri<boolean>('Songs', 'watch_library_folder', { folderPath }),
     },

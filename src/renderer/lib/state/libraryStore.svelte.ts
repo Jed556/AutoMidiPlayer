@@ -74,8 +74,8 @@ class LibraryStore {
   async reload() {
     const reloadId = ++this.reloadId;
     try {
-      const [fetchedSongs, fetchedPlaylists, fileIssues] = await Promise.all([
-        api.songs.getSongs(), api.playlists.getPlaylists(), api.songs.getFileIssues(),
+      const [{ songs: fetchedSongs, fileIssues }, fetchedPlaylists] = await Promise.all([
+        api.songs.getSnapshot(), api.playlists.getPlaylists(),
       ]);
       if (reloadId !== this.reloadId) return;
 
@@ -132,7 +132,7 @@ class LibraryStore {
   async scanFolder(folderPath?: string) {
     this.isScanning = true;
     try {
-      await api.songs.scanFolder(folderPath);
+      await api.songs.scanFolder(folderPath, { includeSongs: false });
       await this.reload();
     } catch (e) {
       console.error('[LibraryState] scanFolder error:', e);

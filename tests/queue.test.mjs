@@ -517,6 +517,79 @@ test('an artwork refresh updates all song copies without disturbing playback', a
   assert.equal(player.activeSong.coverArtUrl, 'asset://cover');
 });
 
+test('a replacement file refreshes the resolved base key without retuning playback or saving new overrides', async () => {
+  const { player, songs, songSettingsWrites } = await createPlayer();
+  const original = { ...songs[0], fileHash: 'original', baseKey: 4, baseKeyOffset: 4, keyOffset: 3 };
+  player.loadSong(original);
+  player.queue = [{ ...original }];
+  const updated = { ...original, fileHash: 'new', baseKey: -2, baseKeyOffset: -2, keyOffset: 0 };
+  player.refreshLibraryMetadata([{ ...updated, fileHash: 'original' }]);
+  assert.equal(player.baseKeyOffset, 4);
+  player.refreshLibraryMetadata([updated]);
+  assert.equal(player.baseKeyOffset, -2);
+  assert.equal(player.activeSong.baseKey, -2);
+  assert.equal(player.activeSong.keyOffset, 3);
+  for (const status of ['Playing', 'Paused']) {
+    player.status = status;
+    player.refreshLibraryMetadata([{ ...updated, fileHash: status, baseKey: 1, baseKeyOffset: 1 }]);
+    assert.equal(player.baseKeyOffset, -2);
+    assert.equal(player.activeSong.baseKey, -2);
+    assert.equal(player.queue[0].baseKeyOffset, 1);
+    assert.equal(player.queue[0].keyOffset, 3);
+  }
+  assert.deepEqual(songSettingsWrites, []);
+});
+
+test('replaying a replaced song reads the new file and key after playback ends, including after a pause', async () => {
+  let reportState;
+  const reads = [];
+  const { player, songs, playbackCalls } = await createPlayer({
+    native: true,
+    preferences: { playback: { isListenMode: true } },
+    playback: { onStateChanged: callback => { reportState = callback; } },
+    readMidi: path => new Promise(resolve => reads.push({ path, resolve })),
+  });
+  await player.initialize();
+  const original = { ...parsedMidi(songs[0]), fileHash: 'before', baseKey: 2, baseKeyOffset: 2 };
+  const updated = { ...original, fileHash: 'after', baseKey: -3, baseKeyOffset: -3 };
+  const loads = () => playbackCalls.filter(([name]) => name === 'loadMidiFile').length;
+  await player.play(original);
+  const count = loads();
+  player.refreshLibraryMetadata([updated]);
+  await player.pause();
+  player.refreshLibraryMetadata([updated]);
+  await player.play();
+  assert.equal(loads(), count);
+  assert.equal(reads.length, 0);
+  assert.equal(player.baseKeyOffset, 2);
+  reportState('Stopped');
+  await player.play();
+  assert.equal(loads(), count + 1);
+  assert.equal(player.baseKeyOffset, -3);
+  await player.stop();
+  player.refreshLibraryMetadata([original]);
+  await player.play();
+  assert.equal(loads(), count + 2);
+  assert.equal(player.baseKeyOffset, 2);
+  assert.deepEqual(reads.map(read => read.path), [original.filePath, original.filePath]);
+  reads[1].resolve(parsedMidi(original, 68));
+  await new Promise(resolve => setImmediate(resolve));
+  reads[0].resolve(parsedMidi(updated, 72));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(player.activeSong.notes[0].noteNumber, 68, 'an older read must not replace the current notes');
+});
+
+test('replacing a stopped song does not overwrite an unsaved instrument key', async () => {
+  const { player, songs, songSettingsWrites } = await createPlayer();
+  const original = { ...songs[0], fileHash: 'original', baseKey: 4, baseKeyOffset: 4 };
+  player.loadSong(original);
+  player.setBaseKeyOffset(3);
+  player.refreshLibraryMetadata([{ ...original, fileHash: 'updated', baseKey: -2, baseKeyOffset: -2 }]);
+  await player.flushPendingSongSettings();
+  assert.equal(player.baseKeyOffset, 3);
+  assert.equal(songSettingsWrites.at(-1)[1].baseKey, 3);
+});
+
 test('adding a marker preserves the snapped note boundary through native sync and saving', async () => {
   const { player, songs, playbackCalls, songSettingsWrites } = await createPlayer();
   const onsets = [1001, 1004.9, 1005, 1008.384, 105348.384];

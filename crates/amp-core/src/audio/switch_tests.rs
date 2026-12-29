@@ -97,7 +97,7 @@ fn chord_preview_matches_steel_string_guitar_and_leaves_the_midi_voice_intact() 
 fn capture_preview() -> (AudioSynth, Receiver<AudioCommand>) {
     let (cmd_tx, cmd_rx) = unbounded();
     let synth = AudioSynth {
-        loader: Arc::new(FontLoader::new(cmd_tx.clone(), SAMPLE_RATE)),
+        loader: Arc::new(FontLoader::new(cmd_tx.clone(), SAMPLE_RATE, None)),
         cmd_tx,
         source: 0,
         ownership: Arc::default(),
@@ -240,7 +240,7 @@ fn discovery_preview_matches_library_stereo_levels_across_chunks() {
     let (library, tx) = engine(font("GeneralUser GS.sf2"));
     let library = Arc::new(Mutex::new(library));
     let synth = AudioSynth {
-        loader: Arc::new(FontLoader::new(tx.clone(), SAMPLE_RATE)),
+        loader: Arc::new(FontLoader::new(tx.clone(), SAMPLE_RATE, None)),
         cmd_tx: tx.clone(), source: 0, ownership: Arc::default(), output_status: Arc::default(),
         preview_engine: Arc::downgrade(&library),
     };
@@ -266,7 +266,7 @@ fn discovery_preview_matches_library_stereo_levels_across_chunks() {
 #[test]
 fn song_resets_and_preview_expiration_preserve_physical_midi_voices() {
     let (tx, rx) = unbounded();
-    let song = AudioSynth { loader: Arc::new(FontLoader::new(tx.clone(), SAMPLE_RATE)),
+    let song = AudioSynth { loader: Arc::new(FontLoader::new(tx.clone(), SAMPLE_RATE, None)),
         cmd_tx: tx, source: 0, ownership: Arc::default(), preview_engine: Default::default(), output_status: Arc::default() };
     let live = song.for_source(1);
     let preview = song.for_source(2);
@@ -284,7 +284,7 @@ fn song_resets_and_preview_expiration_preserve_physical_midi_voices() {
 #[test]
 fn channel_resets_preserve_another_sources_notes_and_pedals() {
     let (tx, rx) = unbounded();
-    let song = AudioSynth { loader: Arc::new(FontLoader::new(tx.clone(), SAMPLE_RATE)),
+    let song = AudioSynth { loader: Arc::new(FontLoader::new(tx.clone(), SAMPLE_RATE, None)),
         cmd_tx: tx, source: 0, ownership: Arc::default(), preview_engine: Default::default(), output_status: Arc::default() };
     let live = song.for_source(1);
     live.note_on(0, 60, 100);
@@ -308,7 +308,7 @@ fn clearing_deleted_soundfonts_silences_active_and_retiring_stacks_and_allows_re
     render(&mut audio);
     audio.replace_fonts(stack(sf.clone()));
     assert!(!audio.retiring.is_empty());
-    let loader = Arc::new(FontLoader::new(tx.clone(), SAMPLE_RATE));
+    let loader = Arc::new(FontLoader::new(tx.clone(), SAMPLE_RATE, None));
     let synth = AudioSynth { loader, cmd_tx: tx, source: 0, ownership: Arc::default(), preview_engine: Default::default(), output_status: Arc::default() };
     let pending = synth.loader.submit(FontInput::Fonts(vec![sf.clone()])).unwrap();
     synth.clear_soundfonts();
@@ -332,7 +332,7 @@ fn preview_taps_stay_short_when_midi_sustain_arrives_after_playback_starts() {
     let sf = font("Roland GM.sf2");
     for (mode, follow_timing) in [(SynthMode::Adapted, true), (SynthMode::Adapted, false), (SynthMode::Raw, true)] {
         let (mut audio, cmd_tx) = engine(sf.clone());
-        let synth = AudioSynth { loader: Arc::new(FontLoader::new(cmd_tx.clone(), SAMPLE_RATE)), cmd_tx, source: 0, ownership: Arc::default(), preview_engine: Default::default(), output_status: Arc::default() };
+        let synth = AudioSynth { loader: Arc::new(FontLoader::new(cmd_tx.clone(), SAMPLE_RATE, None)), cmd_tx, source: 0, ownership: Arc::default(), preview_engine: Default::default(), output_status: Arc::default() };
         let event = |time_us, note, is_note_on| TimedNoteEvent {
             time_us, note, is_note_on, channel: 0, track_index: 0,
             velocity: if is_note_on { 90 } else { 0 },
@@ -415,7 +415,7 @@ fn rapid_track_muting_sends_note_off_only_after_the_last_shared_synth_owner() {
     for mode in [SynthMode::Adapted, SynthMode::Raw] {
         // Capture synth commands without opening an audio device or sending keys.
         let (cmd_tx, cmd_rx) = unbounded();
-        let synth = AudioSynth { loader: Arc::new(FontLoader::new(cmd_tx.clone(), SAMPLE_RATE)), cmd_tx, source: 0, ownership: Arc::default(), preview_engine: Default::default(), output_status: Arc::default() };
+        let synth = AudioSynth { loader: Arc::new(FontLoader::new(cmd_tx.clone(), SAMPLE_RATE, None)), cmd_tx, source: 0, ownership: Arc::default(), preview_engine: Default::default(), output_status: Arc::default() };
         let event = |time_us, track_index, is_note_on| TimedNoteEvent {
             time_us, track_index, channel: 0, note: 60, velocity: if is_note_on { 90 } else { 0 }, is_note_on,
         };
@@ -742,10 +742,46 @@ fn await_handoff(
 }
 
 #[test]
+fn initial_bank_is_reused_in_saved_order_only_for_the_first_restore() {
+    let banks = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../src-tauri/resources/soundfonts");
+    let default = banks.join("GeneralUser GS.sf2");
+    let (font, startup) = StartupFont::open(default.clone()).unwrap();
+    let (mut engine, tx) = engine(font.clone());
+    let loader = FontLoader::new(tx, SAMPLE_RATE, Some(startup));
+
+    let restore = loader
+        .submit(FontInput::Paths(vec![banks.join("Roland GM.sf2"), default.clone()]))
+        .unwrap();
+    await_handoff(&mut engine, &restore).unwrap();
+    let stack = &engine.synth.as_ref().unwrap().fonts;
+    assert_eq!(stack.len(), 2);
+    assert!(!Arc::ptr_eq(&stack[0], &font));
+    assert!(Arc::ptr_eq(&stack[1], &font));
+
+    let reload = loader.submit(FontInput::Paths(vec![default])).unwrap();
+    await_handoff(&mut engine, &reload).unwrap();
+    assert!(!Arc::ptr_eq(&engine.synth.as_ref().unwrap().fonts[0], &font));
+}
+
+#[test]
+fn cancelled_restore_does_not_reuse_the_initial_bank() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../src-tauri/resources/soundfonts/Roland GM.sf2");
+    let (font, startup) = StartupFont::open(path.clone()).unwrap();
+    let (mut engine, tx) = engine(font.clone());
+    let loader = FontLoader::new(tx, SAMPLE_RATE, Some(startup));
+    loader.cancel_pending();
+    let reload = loader.submit(FontInput::Paths(vec![path])).unwrap();
+    await_handoff(&mut engine, &reload).unwrap();
+    assert!(!Arc::ptr_eq(&engine.synth.as_ref().unwrap().fonts[0], &font));
+}
+
+#[test]
 fn preparation_is_background_acknowledged_latest_wins_and_failure_keeps_playback() {
     let sf = font("Roland GM.sf2");
     let (mut engine, tx) = engine(sf.clone());
-    let loader = FontLoader::new(tx.clone(), SAMPLE_RATE);
+    let loader = FontLoader::new(tx.clone(), SAMPLE_RATE, None);
     send(
         &tx,
         AudioCommand::NoteOn {
@@ -1027,7 +1063,7 @@ fn song_reset_with_active_live_voice_resets_channel_tuning_and_program_without_c
 
     let ownership = Arc::new(Mutex::new(AudioOwnership::default()));
     let song = AudioSynth {
-        loader: Arc::new(FontLoader::new(tx.clone(), SAMPLE_RATE)),
+        loader: Arc::new(FontLoader::new(tx.clone(), SAMPLE_RATE, None)),
         cmd_tx: tx,
         source: 0,
         ownership,

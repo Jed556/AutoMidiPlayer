@@ -3,6 +3,7 @@ use super::config_scan::ConfigIssue;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -107,9 +108,11 @@ fn digest(bytes: &[u8]) -> String {
 
 fn json_revision(bytes: &[u8]) -> Result<String, String> {
     let value: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    Ok(digest(
-        &serde_json::to_vec(&value).map_err(|e| e.to_string())?,
-    ))
+    document_revision(&value)
+}
+
+fn document_revision(value: &Value) -> Result<String, String> {
+    Ok(digest(&serde_json::to_vec(value).map_err(|e| e.to_string())?))
 }
 
 fn relative(path: &Path) -> String {
@@ -293,6 +296,7 @@ fn kind(path: &Path) -> Option<(&'static str, String)> {
 
 struct Existing {
     path: PathBuf,
+    kind: (&'static str, String),
     document: Option<Value>,
     contents: Vec<u8>,
     modified_ms: u64,
@@ -310,9 +314,7 @@ fn modified_ms(path: &Path) -> u64 {
 fn duplicate_configs(files: &[Existing]) -> Vec<DuplicateConfig> {
     let mut groups: BTreeMap<String, Vec<&Existing>> = BTreeMap::new();
     for file in files {
-        let Some((category, scope)) = kind(&file.path) else {
-            continue;
-        };
+        let (category, ref scope) = file.kind;
         let Some(document) = &file.document else {
             continue;
         };
@@ -381,7 +383,7 @@ fn duplicate_configs(files: &[Existing]) -> Vec<DuplicateConfig> {
             Some(DuplicateConfig {
                 id: format!("duplicate/{id}"),
                 config_id,
-                kind: kind(&files[0].path).unwrap().0.into(),
+                kind: files[0].kind.0.into(),
                 keep: convert(files[0]),
                 older_files: files[1..].iter().map(|file| convert(file)).collect(),
                 token,
@@ -392,25 +394,34 @@ fn duplicate_configs(files: &[Existing]) -> Vec<DuplicateConfig> {
 
 fn existing_json(root: &Path) -> Result<Vec<Existing>, String> {
     let mut files = Vec::new();
+    let base = root.canonicalize().map_err(|e| e.to_string())?;
     for folder in ["Games", "KeyboardLayouts"] {
         let directory = contained_path(root, Path::new(folder))?;
         if !directory.exists() {
             continue;
         }
-        for entry in WalkDir::new(directory).sort_by_file_name() {
+        for entry in WalkDir::new(directory).follow_links(false).sort_by_file_name() {
             let entry = entry.map_err(|e| e.to_string())?;
-            let path = entry.path().strip_prefix(root).map_err(|e| e.to_string())?;
-            if kind(path).is_none() || entry.file_type().is_dir() {
+            if entry.file_type().is_dir() {
                 continue;
             }
-            let full = contained_path(root, path)?;
+            let full = entry.path();
+            let path = full.strip_prefix(root).map_err(|e| e.to_string())?;
+            let Some(kind) = kind(path) else { continue; };
+            // WalkDir never descends through links. For an ordinary read, one
+            // exact canonical match checks the complete path. Recheck every
+            // component for aliases, links and all write destinations.
+            if entry.path_is_symlink() || full.canonicalize().map_err(|e| e.to_string())? != base.join(path) {
+                contained_path(root, path)?;
+            }
             let bytes =
-                fs::read(&full).map_err(|e| format!("Cannot read {}: {e}", full.display()))?;
+                fs::read(full).map_err(|e| format!("Cannot read {}: {e}", full.display()))?;
             files.push(Existing {
                 path: path.to_path_buf(),
+                kind,
                 document: serde_json::from_slice(&bytes).ok(),
                 contents: bytes,
-                modified_ms: modified_ms(&full),
+                modified_ms: modified_ms(full),
             });
         }
     }
@@ -437,11 +448,11 @@ fn aliases(path: &Path, document: &Value) -> HashSet<String> {
     .collect()
 }
 
-fn destination(
+fn matching_config<'a>(
     file: &BundledDefault<'_>,
     document: &Value,
-    files: &[Existing],
-) -> Result<PathBuf, String> {
+    files: &'a [Existing],
+) -> Result<Option<&'a Existing>, String> {
     let scope = kind(file.path).ok_or("Unsupported bundled configuration path")?;
     let mut candidates: Vec<_> = files
         .iter()
@@ -449,7 +460,7 @@ fn destination(
             if other.path == file.path {
                 return true;
             }
-            if kind(&other.path).as_ref() != Some(&scope) {
+            if other.kind != scope {
                 return false;
             }
             let Some(value) = &other.document else {
@@ -472,10 +483,10 @@ fn destination(
             .then_with(|| a.path.cmp(&b.path))
     });
     match candidates.as_slice() {
-        [] => Ok(file.path.to_path_buf()),
-        [existing] => Ok(existing.path.clone()),
+        [] => Ok(None),
+        [existing] => Ok(Some(existing)),
         [newest, ..] if field(document, "id").is_some_and(|id| candidates.iter()
-            .all(|file| file.document.as_ref().and_then(|doc| field(doc, "id")) == Some(id.clone()))) => Ok(newest.path.clone()),
+            .all(|file| file.document.as_ref().and_then(|doc| field(doc, "id")) == Some(id.clone()))) => Ok(Some(newest)),
         _ => Err(format!("Multiple existing files conflict with {}. Resolve the duplicate IDs or names before updating defaults.", file.path.display())),
     }
 }
@@ -502,9 +513,9 @@ pub fn sync_defaults(
         .filter(|file| kind(file.path).is_some_and(|(kind, _)| kind == "game"))
         .filter_map(|file| {
             let document = serde_json::from_slice::<Value>(file.contents).ok()?;
-            let target = destination(file, &document, &existing).ok()?;
+            let target = matching_config(file, &document, &existing).ok().flatten()?;
             let source_parent = file.path.parent()?;
-            let target_parent = target.parent()?;
+            let target_parent = target.path.parent()?;
             (source_parent != target_parent)
                 .then(|| (source_parent.to_path_buf(), target_parent.to_path_buf()))
         })
@@ -531,7 +542,7 @@ pub fn sync_defaults(
             path: &mapped_path,
             contents: file.contents,
         };
-        let Some((category, _)) = kind(file.path) else {
+        let Some(file_kind) = kind(file.path) else {
             // Icons and other bundled assets are copied only when absent.
             let path = contained_path(root, file.path)?;
             if !path.exists() {
@@ -539,37 +550,50 @@ pub fn sync_defaults(
             }
             continue;
         };
+        let category = file_kind.0;
         let document: Value = serde_json::from_slice(file.contents)
             .map_err(|e| format!("Invalid bundled {id}: {e}"))?;
-        let revision = json_revision(file.contents)?;
-        let destination = match destination(file, &document, &existing) {
-            Ok(path) => path,
+        let revision = document_revision(&document)?;
+        // Compare the exact bytes already read and path-checked by existing_json.
+        // Never use this snapshot for a write. New and reviewed destinations
+        // are checked against the filesystem immediately before use.
+        let (destination, current) = match matching_config(file, &document, &existing) {
+            Ok(Some(found)) => (found.path.as_path(), Cow::Borrowed(found.contents.as_slice())),
+            Ok(None) => {
+                let path = contained_path(root, file.path)?;
+                if !path.exists() {
+                    write_new(&path, file.contents).map_err(|e| format!("Cannot add {id}: {e}"))?;
+                    existing.push(Existing {
+                        path: file.path.to_path_buf(),
+                        kind: file_kind,
+                        document: Some(document),
+                        contents: file.contents.to_vec(),
+                        modified_ms: modified_ms(&path),
+                    });
+                    report.added_files.push(id.clone());
+                    manifest.insert(id, reviewed(revision.clone(), revision));
+                    continue;
+                }
+                // A file can appear between the scan and installation.
+                let bytes = fs::read(&path).map_err(|e| format!("Cannot read {id}: {e}"))?;
+                (file.path, Cow::Owned(bytes))
+            }
             Err(message) => {
                 report.issues.push(ConfigIssue { path: id, message });
                 continue;
             }
         };
-        let path = contained_path(root, &destination)?;
-        if !path.exists() {
-            write_new(&path, file.contents).map_err(|e| format!("Cannot add {id}: {e}"))?;
-            existing.push(Existing {
-                path: destination,
-                document: Some(document),
-                contents: file.contents.to_vec(),
-                modified_ms: modified_ms(&path),
-            });
-            report.added_files.push(id.clone());
+        if current.as_ref() == file.contents {
             manifest.insert(id, reviewed(revision.clone(), revision));
             continue;
         }
-        let current = fs::read(&path).map_err(|e| format!("Cannot read {id}: {e}"))?;
         let local = local_revision(&current);
         if local == revision {
             manifest.insert(id, reviewed(revision.clone(), revision));
         } else if !matches!(manifest.get(&id), Some(ReviewedDefault::Current { bundled, local: previous })
             if bundled == &revision && previous == &local)
         {
-            let target = relative(&destination);
+            let target = relative(destination);
             report.conflicts.push(DefaultConfigConflict {
                 token: consent_token(&id, &target, &current, file.contents),
                 id,

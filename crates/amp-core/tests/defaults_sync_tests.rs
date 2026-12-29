@@ -602,6 +602,18 @@ fn changing_a_duplicate_during_review_or_failing_backup_prevents_its_deletion() 
 
 #[cfg(unix)]
 #[test]
+fn existing_configuration_files_cannot_redirect_reads_through_links() {
+    let profile = Profile::new();
+    profile.write("local.json", LOCAL);
+    fs::create_dir_all(profile.0.join("KeyboardLayouts")).unwrap();
+    std::os::unix::fs::symlink(profile.0.join("local.json"), profile.0.join(LAYOUT_PATH)).unwrap();
+    let error = sync_defaults(&profile.0, &[bundled(LAYOUT_PATH, NEW)]).unwrap_err();
+    assert!(error.contains("symlink"), "{error}");
+    assert_eq!(profile.read("local.json"), LOCAL);
+}
+
+#[cfg(unix)]
+#[test]
 fn symlinked_configuration_directories_are_never_written_through() {
     let profile = Profile::new();
     let outside = Profile::new();

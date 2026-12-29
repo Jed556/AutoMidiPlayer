@@ -244,6 +244,9 @@ async function nativeHarness({ openDialog } = {}) {
       invokeTauri: async (_scope, command, args) => {
         calls.push([command, args]);
         if (command === 'get_library_songs') return [{ id: 'new-song' }];
+        if (command === 'get_library_snapshot') return {
+          songs: [{ id: 'a' }], fileIssues: [{ path: 'missing.mid', kind: 'missing' }],
+        };
         if (command === 'discovery_catalog') return { data: { items: [], nextCursor: null }, stale: false };
         return true;
       },
@@ -390,6 +393,16 @@ test('song serialization preserves merge settings and note processing reaches th
   }]);
 });
 
+test('one native request loads the current instrument’s songs and file issues together', async () => {
+  const { api, calls } = await nativeHarness();
+  const context = { gameId: 'game-a', instrumentId: 'lyre' };
+  api.songs.setSettingsContext(context);
+  const snapshot = await api.songs.getSnapshot();
+  assert.deepEqual(calls, [['get_library_snapshot', { context }]]);
+  assert.deepEqual(snapshot.songs, [{ id: 'a' }]);
+  assert.deepEqual(snapshot.fileIssues, [{ path: 'missing.mid', kind: 'missing' }]);
+});
+
 test('manual refresh scans the folder before reading songs, even with auto scan disabled', async () => {
   const { api, calls } = await nativeHarness();
   const songs = await api.songs.scanFolder('C:/MIDIs');
@@ -398,6 +411,12 @@ test('manual refresh scans the folder before reading songs, even with auto scan 
     ['get_library_songs', { context: null }],
   ]);
   assert.deepEqual(songs, [{ id: 'new-song' }]);
+});
+
+test('a scan followed by library initialization skips the redundant song list request', async () => {
+  const { api, calls } = await nativeHarness();
+  await api.songs.scanFolder('C:/MIDIs', { includeSongs: false });
+  assert.deepEqual(calls, [['scan_library_folder', { folderPath: 'C:/MIDIs' }]]);
 });
 
 test('refresh with an unset folder reports the problem instead of returning cached songs', async () => {
@@ -442,8 +461,7 @@ async function storeHarness() {
   const toasts = [];
   const api = {
     songs: {
-      getSongs: async () => songs,
-      getFileIssues: async () => issues,
+      getSnapshot: async () => ({ songs, fileIssues: issues }),
       excludeSongs: async ids => {
         calls.push(['exclude', ids]);
         for (const song of songs.filter(song => ids.includes(song.id))) {
@@ -570,7 +588,9 @@ test('library and queue writes pass their own positions to the correct native co
 test('library reorder reloads database ranks only after successful persistence', async () => {
   const h = await storeHarness();
   let ranked = false;
-  h.api.songs.getSongs = async () => [{ id: 'a', sortOrder: ranked ? 1 : null }, { id: 'b', sortOrder: ranked ? 0 : null }];
+  h.api.songs.getSnapshot = async () => ({
+    songs: [{ id: 'a', sortOrder: ranked ? 1 : null }, { id: 'b', sortOrder: ranked ? 0 : null }], fileIssues: [],
+  });
   h.api.songs.reorderLibrary = async ids => {
     assert.deepEqual(ids, ['b', 'a']);
     ranked = true;
@@ -610,7 +630,7 @@ test('Liked Songs batch helpers deduplicate, skip duplicates, preserve order, an
   let liked = [catalog[0]];
   let reloadCount = 0;
 
-  h.api.songs.getSongs = async () => catalog;
+  h.api.songs.getSnapshot = async () => ({ songs: catalog, fileIssues: [] });
   h.api.playlists.getPlaylists = async () => [{ id: 'liked-songs', title: 'Liked Songs' }];
   h.api.playlists.getPlaylistSongs = async (playlistId) => {
     reloadCount++;
@@ -841,7 +861,7 @@ test('libraryStore.importFiles adds imported songs to both All Songs and the tar
     'pl-custom': [],
   };
 
-  h.api.songs.getSongs = async () => allSongs.map(song => ({ ...song }));
+  h.api.songs.getSnapshot = async () => ({ songs: allSongs.map(song => ({ ...song })), fileIssues: [] });
   h.api.playlists.getPlaylists = async () => [
     { id: 'liked-songs', title: 'Liked Songs', songCount: playlistSongsMap['liked-songs'].length },
     { id: 'pl-custom', title: 'Custom Mix', songCount: playlistSongsMap['pl-custom'].length },

@@ -61,8 +61,9 @@
 
   async function initializeRuntime() {
     telemetry.init();
-    const updateCheck = settingsStore.settings.autoCheckUpdates
-      ? updateStore.checkForUpdates(false) : Promise.resolve();
+    // The update store owns network failures and notifications. A slow release
+    // check must not hold the splash open once local startup is finished.
+    if (settingsStore.settings.autoCheckUpdates) void updateStore.checkForUpdates(false);
     await playbackStore.initialize(status => {
       startupStatus = status;
       void logger.info(`Startup stage: ${status}`, 'startup');
@@ -71,7 +72,6 @@
     startupStatus = 'startup.view';
     await loadView(currentTab);
     if (updateStore.isCheckingUpdate) startupStatus = 'startup.updates';
-    await updateCheck;
     await api.updates.complete().catch(error => console.warn('Could not clear update resume state:', error));
     startupReady = true;
   }

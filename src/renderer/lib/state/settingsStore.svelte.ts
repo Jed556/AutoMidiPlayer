@@ -436,7 +436,7 @@ class SettingsStore {
     // Serialize folder changes so a slow scan cannot leave an older watcher active.
     this.folderSync = this.folderSync.then(async () => {
       await api.songs.watchFolder(folder || null);
-      if (folder) await api.songs.scanFolder(folder);
+      if (folder) await api.songs.scanFolder(folder, { includeSongs: false });
     }).catch((error) => {
       console.error('[SettingsStore] Failed to monitor MIDI folder:', error);
       notificationCenter.error(t('common.error'), String(error));

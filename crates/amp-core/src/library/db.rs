@@ -873,6 +873,29 @@ impl LibraryDatabase {
         conn.commit()
     }
 
+    /// Only update file-derived fields. A global settings save would also
+    /// clear the user's game and instrument overrides.
+    pub(super) fn refresh_song_file(
+        &self,
+        song: &mut SongRecord,
+        meta: &super::metadata::ExtractedMetadata,
+    ) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        song.base_key = conn.query_row(
+            "UPDATE Songs SET FileHash = ?1, CachedDurationMs = ?2, CachedNativeBpm = ?3,
+                BaseKey = CASE WHEN FileHash <> '' AND FileHash COLLATE NOCASE <> ?1
+                               THEN COALESCE(?4, BaseKey) ELSE BaseKey END
+             WHERE Id = ?5 RETURNING BaseKey",
+            params![meta.file_hash, meta.duration_ms, meta.native_bpm, meta.detected_key_offset, song.id],
+            |row| row.get(0),
+        )?;
+        song.file_hash = Some(meta.file_hash.clone());
+        song.cached_duration_ms = Some(meta.duration_ms);
+        song.cached_native_bpm = Some(meta.native_bpm);
+        song.is_missing = false;
+        Ok(())
+    }
+
     /// Relink a moved file without replacing its song ID or cascading saved settings.
     pub fn update_song_path(&self, id: &str, path: &str) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();

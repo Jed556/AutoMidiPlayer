@@ -516,8 +516,15 @@ test('reset discards pending overlap switches before saving defaults', async () 
 
 test('startup watches the saved MIDI folder before scanning changes made while the app was closed', async () => {
   const h = await harness({ midiFolder: 'C:/Music', autoScanMidiFolder: true });
+  let scanOptions;
+  const scan = h.api.songs.scanFolder;
+  h.api.songs.scanFolder = (path, options) => {
+    scanOptions = options;
+    return scan(path);
+  };
   await h.store.init();
   assert.deepEqual(h.folderCalls, [['watch', 'C:/Music'], ['scan', 'C:/Music']]);
+  assert.deepEqual(scanOptions, { includeSongs: false });
   const disabled = await harness({ midiFolder: 'C:/Music', autoScanMidiFolder: false });
   await disabled.store.init();
   assert.deepEqual(disabled.folderCalls, [['watch', null]]);

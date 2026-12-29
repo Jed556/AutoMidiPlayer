@@ -99,6 +99,7 @@ class PlaybackStore {
   private autoplaySeq = 0;
   private _songFinishTimer: any = null;
   private _currentLoadedPath: string | null = null;
+  private pendingReplacement: { song: MidiFile; previousKey: number } | null = null;
   private _engineSettingsSynced = false;
   private _enginePositionSynced = false;
   private _transitioningPlayRequest: number | null = null;
@@ -421,6 +422,7 @@ class PlaybackStore {
       this.registerListener(api.playback.onStateChanged((status) => {
         if (status === 'Stopped' && this._transitioningPlayRequest === this.playRequestRevision) return;
         this.status = status;
+        if (status === 'Stopped') this.applyPendingReplacement();
       }));
 
       if (typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)) {
@@ -625,6 +627,7 @@ class PlaybackStore {
 
   private clearActiveSongState() {
     this.activeSong = null;
+    this.pendingReplacement = null;
     uiStore.studioFitSongId = null;
     this._currentLoadedPath = null;
     this._engineSettingsSynced = false;
@@ -726,6 +729,8 @@ class PlaybackStore {
 
   loadSong(song: MidiFile, { restoreViewport = false } = {}) {
     if (this.isChangingSongContext) return;
+    const replaced = this.pendingReplacement?.song.id === song.id;
+    this.applyPendingReplacement(false);
     void this.flushSongSettings().catch(error => notificationCenter.error('Unable to save song settings', String(error)));
     this.loadedSongContext = gameStore.songSettingsContext;
     this.cancelSongFinish();
@@ -740,7 +745,7 @@ class PlaybackStore {
       if (!restoreViewport) uiStore.studio.zoomX = DEFAULT_UI_PREFERENCES.studio.zoomX;
       uiStore.studioFitSongId = restoreViewport ? null : song.id;
     }
-    if (!this.activeSong.notes.length && previousSong?.id === song.id && previousSong.filePath === song.filePath) {
+    if (!replaced && !this.activeSong.notes.length && previousSong?.id === song.id && previousSong.filePath === song.filePath) {
       this.applySongNotes(previousSong);
     }
     this.applyTrackSettings(this.activeSong);
@@ -802,16 +807,18 @@ class PlaybackStore {
     song.bpm = song.bpmOverride ?? song.nativeBpm;
   }
 
-  private async loadSongNotes() {
+  private async loadSongNotes(replaced = false) {
     const song = this.activeSong;
-    if (!isTauri || !song?.filePath || song.isMissing || song.notes.length || song.tracks.some(track => track.notes?.length)) return;
+    if (!isTauri || !song?.filePath || song.isMissing) return;
+    if (!replaced && (song.notes.length || song.tracks.some(track => track.notes?.length))) return;
+    const hash = song.fileHash;
     try {
       const parsed = await api.songs.readMidiFile(song.filePath);
-      // A slower read for a previous selection must not replace the current song.
-      if (this.activeSong !== song) return;
+      // Discard reads for a previous selection or revision of the same file.
+      if (this.activeSong !== song || song.fileHash !== hash) return;
       this.applySongNotes(parsed);
     } catch (error) {
-      if (this.activeSong === song) notificationCenter.error('Unable to load song notes', String(error));
+      if (this.activeSong === song && song.fileHash === hash) notificationCenter.error('Unable to load song notes', String(error));
     }
   }
 
@@ -1576,12 +1583,12 @@ class PlaybackStore {
     };
 
     const isNewSong = !this.activeSong || this.activeSong.id !== targetSong.id;
-    const isPathLoaded = this._currentLoadedPath === targetSong.filePath;
 
     if (song || isNewSong) {
       this.cancelSeekAnim();
       this.loadSong(targetSong);
     }
+    const isPathLoaded = this._currentLoadedPath === targetSong.filePath;
 
     if (targetSource === 'queue') {
       // A song play adds only that song. Playlist play explicitly replaces the queue.
@@ -1749,6 +1756,7 @@ class PlaybackStore {
     this.cancelSongFinish();
     this.cancelSeekAnim();
     this.status = 'Stopped';
+    this.applyPendingReplacement();
     this.currentTimeSeconds = 0;
     this.activeNotes = [];
     this.instrumentVisualListeners.forEach(listener => listener());
@@ -2215,14 +2223,41 @@ class PlaybackStore {
     await task;
   }
 
-  // Artwork and catalog changes must not reset notes, settings, position, or queue order.
+  // Keep the currently playing version through Pause/Resume. The next fresh
+  // play must reload the changed bytes even when the path is identical.
+  private applyPendingReplacement(refreshNotes = true) {
+    const change = this.pendingReplacement;
+    if (!change) return;
+    this.pendingReplacement = null;
+    const active = this.activeSong;
+    if (!active || active.id !== change.song.id) return;
+    if (this._currentLoadedPath === active.filePath) this._currentLoadedPath = null;
+    if (!this.pendingSongSave && !this.isChangingSongContext && this.baseKeyOffset === change.previousKey) {
+      active.baseKey = change.song.baseKey;
+      active.baseKeyOffset = change.song.baseKeyOffset;
+      this.baseKeyOffset = change.song.baseKeyOffset;
+    }
+    if (refreshNotes) void this.loadSongNotes(true);
+  }
+
+  // Artwork and catalog changes alone must not reset notes, settings, position, or queue order.
   refreshLibraryMetadata(songs: MidiFile[]) {
     const byId = new Map(songs.map(song => [song.id, song]));
     const update = (entry: MidiFile) => {
       const song = byId.get(entry.id);
       if (!song || song === entry) return;
       const { title, artist, album, coverArtUrl, coverArtPath, fileHash, provenance } = song;
+      const replaced = fileHash && entry.fileHash && fileHash !== entry.fileHash;
       Object.assign(entry, { title, artist, album, coverArtUrl, coverArtPath, fileHash, provenance });
+      if (!replaced) return;
+      // The library has already applied any game and instrument overrides.
+      if (entry === this.activeSong) {
+        this.pendingReplacement = { song, previousKey: this.baseKeyOffset };
+        if (this.status === 'Stopped') this.applyPendingReplacement();
+      } else {
+        entry.baseKey = song.baseKey;
+        entry.baseKeyOffset = song.baseKeyOffset;
+      }
     };
     if (this.activeSong) update(this.activeSong);
     this.queue.forEach(update);

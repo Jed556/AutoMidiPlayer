@@ -49,6 +49,8 @@ See the [Support wiki page][wiki-support] for details on supported games, instru
 5. Turn on **Listen Mode** to hear the song through your speakers first. Adjust the key, transpose, speed, and note settings as needed.
 6. To play in-game, open the game's instrument, turn Listen Mode off, and press **Play**. AMP tries to focus the selected game on Windows, macOS, and X11; losing game focus pauses playback.
 
+When automatic checks are enabled in **Settings → Updates**, AMP checks for new releases in the background at launch. You can use AMP while it checks. If a new version is available, click the download arrow in the upper-right corner to review it.
+
 On **Wayland**, game output requires permission through the desktop's Remote Desktop portal, independently of physical MIDI input. After allowing keyboard access, switch to the game within 30 seconds; song playback waits until AMP loses focus. It sends keys to the focused app and cannot identify the game. Global hotkeys use the desktop's Global Shortcuts portal and show the desktop-approved bindings in Settings. Desktops without either portal report the unavailable feature. See [Getting Started][wiki-getting-started] for platform permissions and troubleshooting.
 
 On **macOS**, the app isn't notarized, so the first launch is blocked by Gatekeeper. Open it once, then click **Open Anyway** in **System Settings → Privacy & Security** (or run `xattr -cr "/Applications/Auto MIDI Player.app"`). If game keys stop working after an update, re-enable AMP under **Privacy & Security → Accessibility**. See [First launch on macOS][wiki-macos-first-launch].
@@ -117,6 +119,7 @@ Live input works with Listen Mode or game output, including note velocity and su
 
 * Import MIDI and Guitar Pro files (or drag and drop them in), scan a library folder, and sort by title, artist, duration, or date added.
 * **Date Added** uses the file's last modified date when a song first enters your library. Rescanning, reimporting, or editing the song keeps that date.
+* **Auto Detect Base Key** checks new songs and updates the main key when you replace a file and scan or import it again. If AMP can't detect a new key, it keeps the saved one. Renaming a file leaves the key alone. Your game and instrument settings stay in place.
 * In **Edit Song Metadata**, click the cover to preview a PNG, JPEG, WebP, or GIF. **Save Changes** copies it to the `Album Art` folder and applies it to that song across all games and instruments. Use the trash button and save to clear a cover and recycle the copy when no other song uses it. Removing the image outside AMP hides it until you restore it at the same path.
 * **Last edited by** tracks changes to the title, artist, album, and cover. Playback and instrument settings leave it unchanged. **File source** shows the add-on name for a Discover download. A metadata match alone leaves the file source blank.
 * Under **Settings → New Song Defaults → Song Details**, both automatic options start enabled. Filename resolution reads `Title - Artist` on import. Discover can fill or improve each field independently, leaving your edits and deliberately cleared covers in place.

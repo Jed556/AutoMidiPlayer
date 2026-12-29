@@ -16,11 +16,15 @@
         place-items: center;
         background: var(--card-bg, #1f1f1f);
       }
-      #boot-screen img {
+      #boot-screen[hidden] { display: none; }
+      /* The same image stays mounted as the interface takes over the splash. */
+      #splash-logo {
         width: 88px;
         height: 88px;
         filter: grayscale(1);
         opacity: 0.65;
+        will-change: opacity;
+        pointer-events: none;
         animation: boot-pulse 1800ms cubic-bezier(0.45, 0, 0.55, 1) infinite;
         animation-duration: 1800ms !important;
       }
@@ -89,12 +93,12 @@
         50% { opacity: 0.9; }
       }
       @media (prefers-reduced-motion: reduce) {
-        #boot-screen img { animation: none; }
+        #splash-logo { animation: none; will-change: auto; }
       }
     </style>
   </head>
   <body>
-    <div id="boot-screen" data-tauri-drag-region>
+    <div id="boot-screen" class="startup-screen" data-tauri-drag-region>
       <div id="boot-window-controls">
         <button type="button" data-window-action="minimize" aria-label="Minimize">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="2" rx="1" fill="currentColor" /></svg>
@@ -107,7 +111,7 @@
           <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2L10 10M10 2L2 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
         </button>
       </div>
-      <img src="./logo-fill.svg" alt="Auto MIDI Player" draggable="false" />
+      <img id="splash-logo" src="./logo-fill.svg" alt="Auto MIDI Player" draggable="false" />
       <div id="boot-status">
         <p id="boot-status-text" role="status" aria-live="polite">Initializing application…</p>
         <div id="boot-progress" role="progressbar" aria-label="Initializing application" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">

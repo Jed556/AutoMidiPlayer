@@ -83,13 +83,35 @@ fn unique_temp_dir(prefix: &str) -> PathBuf {
 }
 
 fn pedal_test_manager() -> ConfigManager {
-    let root = unique_temp_dir("amp_pedal_edit");
-    let mut manager = ConfigManager { base_dir: root.clone(), games_dir: root.join("Games"),
-        layouts_dir: root.join("KeyboardLayouts"), games: Vec::new(), layouts: HashMap::new(),
-        issues: Vec::new(), loaded: false };
-    manager.extract_defaults_if_missing();
+    let mut manager = ConfigManager::prepare_for_startup(unique_temp_dir("amp_pedal_edit"), true);
     manager.reload();
     manager
+}
+
+#[test]
+fn startup_reads_current_layouts_and_only_reinstalls_defaults_after_a_wait() {
+    let profile = tempfile::tempdir().unwrap();
+    let root = profile.path();
+    let layouts = root.join("KeyboardLayouts");
+    fs::create_dir(&layouts).unwrap();
+    let layout = layouts.join("QWERTY_61Keys.json");
+    let source = DEFAULTS_DIR.get_file("KeyboardLayouts/QWERTY_61Keys.json").unwrap();
+    let mut local: serde_json::Value = serde_json::from_slice(source.contents()).unwrap();
+    local["sustainKey"] = serde_json::json!("Enter");
+    let edited = serde_json::to_vec(&local).unwrap();
+    fs::write(&layout, &edited).unwrap();
+
+    let mut immediate = ConfigManager::prepare_for_startup(root.to_owned(), false);
+    immediate.reload();
+    assert_eq!(immediate.layouts["qwerty_61keys"].sustain_key.as_deref(), Some("Enter"));
+    assert!(!root.join("configuration.json").exists());
+    assert!(!layouts.join("QWERTY_88Keys.json").exists());
+
+    let mut deferred = ConfigManager::prepare_for_startup(root.to_owned(), true);
+    deferred.reload();
+    assert!(deferred.layouts.contains_key("qwerty_88keys"));
+    assert!(root.join("configuration.json").is_file());
+    assert_eq!(fs::read(layout).unwrap(), edited);
 }
 
 #[test]

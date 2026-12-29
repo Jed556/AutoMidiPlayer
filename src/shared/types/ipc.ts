@@ -143,6 +143,7 @@ export interface SongFileAnalysis {
 
 export interface SongsApi {
   setSettingsContext: (context: SongSettingsContext | null) => void;
+  getSnapshot: () => Promise<{ songs: MidiFile[]; fileIssues: LibraryFileIssue[] }>;
   getSongs: () => Promise<MidiFile[]>;
   reorderLibrary: (songIds: string[]) => Promise<boolean>;
   getSongById: (id: string) => Promise<MidiFile | null>;
@@ -159,7 +160,7 @@ export interface SongsApi {
   getFileIssues: () => Promise<LibraryFileIssue[]>;
   resolveFileIssue: (path: string, action: FileIssueAction) => Promise<boolean>;
   importFiles: (filePaths?: string[]) => Promise<MidiFile[]>;
-  scanFolder: (folderPath?: string) => Promise<MidiFile[]>;
+  scanFolder: (folderPath?: string, options?: { includeSongs?: boolean }) => Promise<MidiFile[]>;
   watchFolder: (folderPath: string | null) => Promise<boolean>;
 }
 

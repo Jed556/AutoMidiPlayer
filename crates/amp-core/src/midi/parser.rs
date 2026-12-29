@@ -97,24 +97,27 @@ pub struct ParsedMidi {
 }
 
 pub fn parse_midi_file<P: AsRef<Path>>(path: P) -> Result<ParsedMidi, MidiError> {
-    let path_ref = path.as_ref();
-    if is_guitar_pro_path(path_ref) {
-        return super::guitar_pro::parse_guitar_pro_file(path_ref);
+    Ok(parse_song_source(path.as_ref())?.0)
+}
+
+/// Expose the bytes to the library so its hash and parsed data always describe
+/// the same file, even when another application replaces it during a scan.
+pub(crate) fn parse_song_source(path: &Path) -> Result<(ParsedMidi, Vec<u8>, std::fs::Metadata), MidiError> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let metadata = file.metadata()?;
+    let guitar_pro = is_guitar_pro_path(path);
+    if guitar_pro {
+        super::guitar_pro::check_input_size(metadata.len())?;
     }
-    let meta = std::fs::metadata(path_ref)?;
-    let bytes = std::fs::read(path_ref)?;
-    if super::guitar_pro::is_guitar_pro_bytes(&bytes) {
-        if meta.len() > super::guitar_pro::MAX_INPUT_BYTES as u64 {
-            return Err(MidiError::GuitarPro(
-                "Guitar Pro file exceeds the 64 MB size limit".into(),
-            ));
-        }
-        return super::guitar_pro::parse_guitar_pro_bytes(
-            &bytes,
-            path_ref.file_stem().and_then(|s| s.to_str()),
-        );
-    }
-    parse_midi_bytes(&bytes)
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    let parsed = if guitar_pro || super::guitar_pro::is_guitar_pro_bytes(&bytes) {
+        super::guitar_pro::parse_guitar_pro_bytes(&bytes, path.file_stem().and_then(|s| s.to_str()))?
+    } else {
+        parse_midi_bytes(&bytes)?
+    };
+    Ok((parsed, bytes, metadata))
 }
 
 fn push_note_off(

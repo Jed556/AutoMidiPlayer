@@ -35,6 +35,10 @@ impl Drop for TestDirectory {
 }
 
 fn write_midi(path: &Path, pitch: u8) {
+    write_midi_with_key(path, pitch, None);
+}
+
+fn write_midi_with_key(path: &Path, pitch: u8, sharps: Option<i8>) {
     let mut smf = Smf::new(Header::new(Format::SingleTrack, Timing::Metrical(480.into())));
     smf.tracks.push(vec![
         TrackEvent { delta: 0.into(), kind: TrackEventKind::Midi {
@@ -45,6 +49,11 @@ fn write_midi(path: &Path, pitch: u8) {
         } },
         TrackEvent { delta: 0.into(), kind: TrackEventKind::Meta(MetaMessage::EndOfTrack) },
     ]);
+    if let Some(sharps) = sharps {
+        smf.tracks[0].insert(0, TrackEvent {
+            delta: 0.into(), kind: TrackEventKind::Meta(MetaMessage::KeySignature(sharps, false)),
+        });
+    }
     let mut bytes = Vec::new();
     smf.write(&mut bytes).unwrap();
     std::fs::write(path, bytes).unwrap();
@@ -77,6 +86,118 @@ fn filename_resolution_controls_only_new_details_and_records_their_origin() {
         let reopened = temp.db().get_song_by_id(&song.id).unwrap().unwrap();
         assert_eq!(reopened.title, song.title);
         assert_eq!(reopened.provenance, song.provenance);
+    }
+}
+
+#[test]
+fn unchanged_rescans_refresh_stale_timing_and_preserve_user_edits() {
+    let temp = TestDirectory::new();
+    let db = temp.db();
+    let folder = temp.folder("Music");
+    let path = folder.join("rescan.mid");
+    write_midi(&path, 62);
+    let defaults = amp_core::SongDefaults { auto_detect_base_key: true, ..Default::default() };
+    assert_eq!(scan_folder(&db, &folder, Some(&defaults)).unwrap().added, 1);
+    let mut song = db.get_all_songs().unwrap().remove(0);
+    let original_timing = (song.cached_duration_ms, song.cached_native_bpm);
+    song.cached_duration_ms = Some(-1);
+    song.cached_native_bpm = Some(7.0);
+    song.title = Some("Edited title".into());
+    db.upsert_song(&song).unwrap();
+    let edits: SongSettingsUpdate = serde_json::from_value(serde_json::json!({
+        "key": song.key, "baseKey": 5, "transpose": song.transpose,
+    })).unwrap();
+    db.update_song_settings(&song.id, &edits).unwrap();
+    assert_eq!(db.get_song_by_id(&song.id).unwrap().unwrap().base_key, Some(5));
+
+    let repaired = scan_folder(&db, &folder, Some(&defaults)).unwrap();
+    assert_eq!((repaired.updated, repaired.skipped), (1, 0));
+    let unchanged = scan_folder(&db, &folder, Some(&defaults)).unwrap();
+    assert_eq!((unchanged.updated, unchanged.skipped), (0, 1));
+    let restored = db.get_song_by_id(&song.id).unwrap().unwrap();
+    assert_eq!((restored.cached_duration_ms, restored.cached_native_bpm), original_timing);
+    assert_eq!(restored.title, song.title);
+    assert_eq!(restored.base_key, Some(5));
+    assert_eq!(restored.file_hash, song.file_hash);
+
+    // A missing or differently formatted old fingerprint is not a file edit.
+    for previous in [None, Some(String::new()), song.file_hash.as_ref().map(|s| s.to_uppercase())] {
+        let mut legacy = restored.clone();
+        legacy.file_hash = previous;
+        db.upsert_song(&legacy).unwrap();
+        scan_folder(&db, &folder, Some(&defaults)).unwrap();
+        let checked = db.get_song_by_id(&song.id).unwrap().unwrap();
+        assert_eq!(checked.file_hash, song.file_hash);
+        assert_eq!(checked.base_key, Some(5));
+    }
+}
+
+#[test]
+fn changed_files_refresh_only_the_main_key_when_enabled() {
+    for via_scan in [true, false] {
+        for auto_detect_base_key in [true, false] {
+            let temp = TestDirectory::new();
+            let db = temp.db();
+            let folder = temp.folder("music");
+            let path = folder.join("song.mid");
+            let defaults = amp_core::SongDefaults { auto_detect_base_key, ..Default::default() };
+            write_midi_with_key(&path, 60, Some(0));
+            let old_file = std::fs::metadata(&path).unwrap();
+            let song = import_files(&db, std::slice::from_ref(&path), Some(&defaults)).unwrap().remove(0);
+            let settings = |base_key: i32| -> SongSettingsUpdate {
+                serde_json::from_value(serde_json::json!({
+                    "key": 3, "baseKey": base_key, "transpose": 1, "keyChanges": "[]", "speed": 1.25,
+                })).unwrap()
+            };
+            db.update_song_settings(&song.id, &settings(4)).unwrap();
+            db.update_song_settings_scoped(&song.id, &settings(5), &SongSettingsScope::Game {
+                game_id: "game".into(),
+            }).unwrap();
+            db.update_song_settings_scoped(&song.id, &settings(-1), &SongSettingsScope::Instrument {
+                game_id: "game".into(), instrument_id: "lyre".into(),
+            }).unwrap();
+            let refresh = || {
+                if via_scan {
+                    scan_folder(&db, &folder, Some(&defaults)).unwrap();
+                    db.get_song_by_id(&song.id).unwrap().unwrap()
+                } else {
+                    import_files(&db, std::slice::from_ref(&path), Some(&defaults)).unwrap().remove(0)
+                }
+            };
+            // Rewriting the same bytes must keep a manually chosen main key.
+            write_midi_with_key(&path, 60, Some(0));
+            assert_eq!(refresh().base_key, Some(4));
+
+            // Same length and timestamp, but the replacement is in D major.
+            write_midi_with_key(&path, 62, Some(2));
+            std::fs::File::options().write(true).open(&path).unwrap()
+                .set_modified(old_file.modified().unwrap()).unwrap();
+            assert_eq!(std::fs::metadata(&path).unwrap().len(), old_file.len());
+            let replaced = refresh();
+            let expected = Some(if auto_detect_base_key { -2 } else { 4 });
+            assert_eq!(replaced.id, song.id);
+            assert_ne!(replaced.file_hash, song.file_hash);
+            assert_eq!(replaced.base_key, expected);
+            let saved = temp.db().get_song_by_id(&song.id).unwrap().unwrap();
+            assert_eq!(saved.base_key, expected);
+            assert_eq!((saved.key, saved.transpose, saved.speed), (3, 1, Some(1.25)));
+            assert_eq!(saved.key_changes.as_deref(), Some("[]"));
+            for (instrument, key) in [("flute", 5), ("lyre", -1)] {
+                let context = SongSettingsContext { game_id: "game".into(), instrument_id: instrument.into() };
+                let resolved = db.resolve_song_settings(vec![saved.clone()], Some(&context)).unwrap();
+                assert_eq!(resolved[0].base_key, Some(key));
+            }
+
+            // A valid file with no key information cannot supply a replacement.
+            let mut empty = Smf::new(Header::new(Format::SingleTrack, Timing::Metrical(480.into())));
+            empty.tracks.push(vec![TrackEvent {
+                delta: 0.into(), kind: TrackEventKind::Meta(MetaMessage::EndOfTrack),
+            }]);
+            empty.save(&path).unwrap();
+            let unknown = refresh();
+            assert_ne!(unknown.file_hash, replaced.file_hash);
+            assert_eq!(unknown.base_key, expected);
+        }
     }
 }
 
@@ -161,16 +282,7 @@ fn imports_and_folder_scans_leave_marker_creation_to_studio() {
             let temp = TestDirectory::new();
             let folder = temp.folder("songs");
             let path = folder.join("song.mid");
-            write_midi(&path, 62);
-            let bytes = std::fs::read(&path).unwrap();
-            let mut midi = Smf::parse(&bytes).unwrap();
-            midi.tracks[0].insert(0, TrackEvent {
-                delta: 0.into(),
-                kind: TrackEventKind::Meta(MetaMessage::KeySignature(2, false)),
-            });
-            let mut bytes_with_key = Vec::new();
-            midi.write(&mut bytes_with_key).unwrap();
-            std::fs::write(&path, bytes_with_key).unwrap();
+            write_midi_with_key(&path, 62, Some(2));
             let db = temp.db();
             let defaults = amp_core::library::SongDefaults {
                 auto_detect_base_key,
@@ -254,6 +366,33 @@ fn scanning_a_legacy_database_without_a_unique_path_preserves_existing_song_refe
     assert_eq!(scan_folder(&db, &folder, None).unwrap().added, 0);
     std::fs::remove_file(renamed).unwrap();
     assert_eq!(scan_folder(&db, &folder, None).unwrap().removed, 1);
+}
+
+#[test]
+fn library_snapshot_reuses_one_song_list_for_availability_and_missing_files() {
+    let temp = TestDirectory::new();
+    let folder = temp.folder("songs");
+    let db = temp.db();
+    let present = folder.join("present.mid");
+    let absent = folder.join("absent.mid");
+    write_midi(&present, 60);
+    write_midi(&absent, 72);
+    scan_folder(&db, &folder, None).unwrap();
+    std::fs::remove_file(&absent).unwrap();
+    scan_folder(&db, &folder, None).unwrap();
+
+    let (songs, issues) = db.available_songs_with_issues(db.get_all_songs().unwrap()).unwrap();
+    assert_eq!(songs.len(), 1);
+    assert_eq!(songs[0].path, present.to_string_lossy());
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].kind, FileIssueKind::Missing);
+    assert_eq!(issues[0].path, absent.to_string_lossy());
+
+    // A restored file is usable even before the next folder scan.
+    write_midi(&absent, 72);
+    let (songs, issues) = db.available_songs_with_issues(db.get_all_songs().unwrap()).unwrap();
+    assert_eq!(songs.len(), 2);
+    assert!(issues.is_empty());
 }
 
 #[test]

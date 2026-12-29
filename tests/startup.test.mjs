@@ -4,6 +4,67 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { compile } from 'svelte/compiler';
 
+function runtimeHarness(autoCheckUpdates) {
+  const app = readFileSync(new URL('../src/renderer/App.svelte', import.meta.url), 'utf8');
+  const start = app.indexOf('  async function initializeRuntime()');
+  const initialize = stripTypeScriptTypes(app.slice(start, app.indexOf('  async function finishSetup(', start)));
+  const calls = [];
+  const network = Promise.withResolvers();
+  const cleanup = Promise.withResolvers();
+  const updateStore = {
+    isCheckingUpdate: false,
+    async checkForUpdates(manual) {
+      calls.push(manual ? 'manual' : 'automatic');
+      this.isCheckingUpdate = true;
+      await network.promise;
+      this.isCheckingUpdate = false;
+    },
+  };
+  const controller = new Function('settingsStore', 'updateStore', 'api', 'calls', `
+    let startupStatus, startupReady = false;
+    const telemetry = { init() {} }, logger = { info() {} }, currentTab = 'converter';
+    const playbackStore = { initialize: async () => calls.push('playback') };
+    const midiInputStore = { init: async () => calls.push('midi') };
+    const loadView = async tab => calls.push(tab);
+    ${initialize}
+    return { initializeRuntime, ready: () => startupReady, status: () => startupStatus };
+  `)({ settings: { autoCheckUpdates } }, updateStore, {
+    updates: { complete() { calls.push('cleanup'); return cleanup.promise; } },
+  }, calls);
+  return { ...controller, calls, network, cleanup };
+}
+
+test('startup waits for local update cleanup and unlocks while the release check is pending', async () => {
+  const app = runtimeHarness(true);
+  const starting = app.initializeRuntime();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(app.calls, ['automatic', 'playback', 'midi', 'converter', 'cleanup']);
+  assert.equal(app.ready(), false);
+  assert.equal(app.status(), 'startup.updates');
+  app.cleanup.resolve();
+  await starting;
+  assert.equal(app.ready(), true);
+  app.network.resolve();
+});
+
+test('disabling automatic checks still completes a resumed update at launch', async () => {
+  const app = runtimeHarness(false);
+  app.cleanup.resolve();
+  await app.initializeRuntime();
+  assert.deepEqual(app.calls, ['playback', 'midi', 'converter', 'cleanup']);
+  assert.equal(app.ready(), true);
+  assert.equal(app.status(), 'startup.view');
+});
+
+test('a release check that already finished does not show a pending update stage', async () => {
+  const app = runtimeHarness(true);
+  app.network.resolve();
+  app.cleanup.resolve();
+  await app.initializeRuntime();
+  assert.equal(app.status(), 'startup.view');
+  assert.equal(app.ready(), true);
+});
+
 function setupHarness({ failCommit = false } = {}) {
   const app = readFileSync(new URL('../src/renderer/App.svelte', import.meta.url), 'utf8');
   const start = app.indexOf('  async function finishSetup(');
@@ -63,7 +124,10 @@ test('scoped splash animations complete startup and update transitions without h
   const component = readFileSync(new URL('../src/renderer/lib/components/Layout/StartupScreen.svelte', import.meta.url), 'utf8');
   const { css } = compile(component, { filename: 'StartupScreen.svelte', generate: 'client' });
   const names = [...css.code.matchAll(/@keyframes\s+([^\s{]+)/g)].map(match => match[1]);
-  const handler = component.match(/onanimationend=\{\(event\) => \{([\s\S]*?)\n  \}\}/)[1];
+  const handler = component.match(/function onFadeEnd\(event: AnimationEvent\) \{([\s\S]*?)\n  \}/)[1];
+  assert.match(component, /on\(splash, 'animationend', onFadeEnd\)/);
+  assert.match(css.code, /#boot-screen\.finished\s*\{\s*animation: \S+startup-out 320ms ease-in-out/);
+  assert.match(css.code, /#boot-screen\.entering:not\(\.finished\)\s*\{\s*animation: \S+startup-in 320ms ease-in-out/);
   const dispatch = new Function('event', 'finished', 'entering', 'onentered', 'onfinished', handler);
   const screen = {};
   let entered = 0;
@@ -80,6 +144,19 @@ test('scoped splash animations complete startup and update transitions without h
   dispatch({ target: {}, currentTarget: screen, animationName: names[0] }, true, false,
     () => entered++, () => finished++);
   assert.equal(finished, 1, 'Logo and text animations must not dismiss the screen');
+});
+
+test('one pulsing logo survives the handoff from the HTML splash to app controls', () => {
+  const read = path => readFileSync(new URL('../src/renderer/' + path, import.meta.url), 'utf8');
+  const html = read('index.html');
+  const component = read('lib/components/Layout/StartupScreen.svelte');
+  assert.equal((html + component).match(/<img\b[^>]*logo-fill\.svg/g)?.length, 1);
+  assert.match(html, /#splash-logo\s*\{[^}]*animation: boot-pulse 1800ms [^;]+ infinite;/);
+  assert.match(html, /prefers-reduced-motion: reduce[^{]*\{\s*#splash-logo\s*\{\s*animation: none;/);
+  assert.match(html, /#boot-screen\[hidden\] \{ display: none;/);
+  assert.match(component, /use:portal=\{splash\}/);
+  assert.doesNotMatch(read('bootstrap.ts'), /\.decode\(|\.remove\(/);
+  assert.doesNotMatch(component, /@keyframes .*pulse/);
 });
 
 function harness() {

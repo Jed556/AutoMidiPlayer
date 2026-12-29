@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { on } from 'svelte/events';
+  import { portal } from '../../actions/portal';
   import { startupProgress, frontendStartupProgress } from '../../backend/startupProgress';
   import { api } from '../../backend';
   import { t } from '../../i18n';
@@ -14,6 +16,8 @@
     onfinished: () => void;
   } = $props();
 
+  // Keep the original logo and its compositor animation alive through startup.
+  const splash = document.getElementById('boot-screen')!;
   let displayedProgress = $state(startupProgress.current);
   const unsubscribe = startupProgress.subscribe((value) => { displayedProgress = value; });
   onDestroy(unsubscribe);
@@ -23,12 +27,28 @@
     else startupProgress.advanceStartup(finished ? 100 : frontendStartupProgress[status] ?? 48);
   });
 
+  $effect(() => {
+    splash.classList.toggle('entering', entering);
+    splash.classList.toggle('finished', finished);
+  });
+
+  function onFadeEnd(event: AnimationEvent) {
+    if (event.target !== event.currentTarget) return;
+    // Svelte scopes keyframe names, so use the screen's current phase.
+    if (finished) onfinished();
+    else if (entering) onentered?.();
+  }
+
   let isMaximized = $state(false);
   let hoveredControl = $state<'minimize' | 'maximize' | 'close' | null>(null);
   let focusedControl = $state<'minimize' | 'maximize' | 'close' | null>(null);
   let minimizeTrigger = $state(0);
 
   onMount(() => {
+    splash.querySelector('#boot-window-controls')?.remove();
+    splash.querySelector('#boot-status')?.remove();
+    splash.hidden = false;
+    const stopFade = on(splash, 'animationend', onFadeEnd);
     let disposed = false;
     let revision = 0;
     async function syncMaximized() {
@@ -38,7 +58,13 @@
     }
     const stopListening = api.window.onResized(() => { void syncMaximized(); });
     void syncMaximized();
-    return () => { disposed = true; stopListening(); };
+    return () => {
+      disposed = true;
+      stopListening();
+      stopFade();
+      splash.hidden = true;
+      splash.classList.remove('entering', 'finished');
+    };
   });
 
   async function handleMinimize() {
@@ -56,18 +82,7 @@
   }
 </script>
 
-<div
-  class="startup-screen"
-  class:finished
-  class:entering
-  data-tauri-drag-region
-  onanimationend={(event) => {
-    if (event.target !== event.currentTarget) return;
-    // Svelte scopes keyframe names, so use the screen's current phase.
-    if (finished) onfinished();
-    else if (entering) onentered?.();
-  }}
->
+<div class="startup-controls" use:portal={splash} data-tauri-drag-region>
   <header class="titlebar" data-tauri-drag-region>
     <div class="titlebar-drag" data-tauri-drag-region></div>
     <div class="window-buttons">
@@ -125,7 +140,6 @@
   </header>
 
   <div class="startup-center" data-tauri-drag-region>
-    <img class="startup-logo" src="./logo-fill.svg" alt={t('titleBar.appName')} draggable="false" />
     <div class="startup-status" role="status" aria-live="polite" aria-atomic="true">
       {#key status}
         <p class="startup-text">{t(status)}</p>
@@ -145,13 +159,11 @@
 </div>
 
 <style>
-  .startup-screen {
-    position: fixed;
+  .startup-controls {
+    position: absolute;
     inset: 0;
-    z-index: 1000;
     display: flex;
     flex-direction: column;
-    background: var(--card-bg, #1f1f1f);
     color: var(--text-tertiary, rgba(255, 255, 255, 0.45));
   }
 
@@ -222,18 +234,6 @@
     -webkit-app-region: drag;
   }
 
-  .startup-logo,
-  :global(:root.no-animations) .startup-logo {
-    width: 88px;
-    height: 88px;
-    object-fit: contain;
-    filter: grayscale(1);
-    opacity: 0.65;
-    animation: startup-pulse 1800ms cubic-bezier(0.45, 0, 0.55, 1) infinite;
-    /* Startup timings also override the global "animations off" rule. */
-    animation-duration: 1800ms !important;
-  }
-
   .startup-status {
     position: absolute;
     top: calc(50% + 108px);
@@ -250,12 +250,12 @@
     animation-duration: 240ms !important;
   }
 
-  .startup-screen.finished {
+  :global(#boot-screen.finished) {
     animation: startup-out 320ms ease-in-out forwards;
     animation-duration: 320ms !important;
   }
 
-  .startup-screen.entering:not(.finished) {
+  :global(#boot-screen.entering:not(.finished)) {
     animation: startup-in 320ms ease-in-out both;
     animation-duration: 320ms !important;
   }
@@ -275,11 +275,6 @@
     transform-origin: left;
   }
 
-  @keyframes startup-pulse {
-    0%, 100% { opacity: 0.65; }
-    50% { opacity: 0.9; }
-  }
-
   @keyframes startup-text-in {
     from { opacity: 0; }
     to { opacity: 1; }
@@ -295,7 +290,4 @@
     to { opacity: 1; }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .startup-logo { animation: none; }
-  }
 </style>

@@ -105,9 +105,10 @@ pub fn scan_folder(
     // to announce each disappearance only once.
     let before: HashMap<_, _> = originals.iter().filter(|song| !blocked.contains(&song.path))
         .map(|song| (song.id.clone(), song.clone())).collect();
-    let known_paths: HashSet<_> = originals.iter().map(|song| song.path.clone()).collect();
+    let known_paths: HashMap<_, _> = originals.iter()
+        .map(|song| (song.path.as_str(), song.file_hash.as_deref())).collect();
     let mut entries = entries;
-    entries.sort_by_key(|path| (!known_paths.contains(path.to_string_lossy().as_ref()), path.clone()));
+    entries.sort_by_cached_key(|path| (!known_paths.contains_key(path.to_string_lossy().as_ref()), path.clone()));
     let mut canonical: HashMap<String, SongRecord> = HashMap::new();
     for song in &originals {
         if excluded.contains(&song.path) || previous.iter().any(|issue| issue.path == song.path
@@ -123,7 +124,15 @@ pub fn scan_folder(
     let extracted: Vec<(PathBuf, Result<crate::library::metadata::ExtractedMetadata, String>)> = entries
         .into_par_iter()
         .map(|path| {
-            let meta = extract_for_import(&path, default_settings.resolve_song_details_from_filename);
+            // Compare the actual contents before detecting a key. Still parse
+            // unchanged files so parser fixes can repair cached timing.
+            let previous_hash = known_paths.get(path.to_string_lossy().as_ref()).copied().flatten();
+            let meta = extract_for_import(
+                &path,
+                default_settings.resolve_song_details_from_filename,
+                default_settings.auto_detect_base_key,
+                previous_hash,
+            );
             (path, meta)
         })
         .collect();
@@ -149,45 +158,41 @@ pub fn scan_folder(
             }
         };
 
-        if let Some(existing) = canonical.get(&meta.file_hash).filter(|song| song.path != path_str
-            && Path::new(&song.path).is_file()) {
-            let mut issue = LibraryFileIssue::for_path(&path, FileIssueKind::Duplicate);
-            issue.song_id = Some(existing.id.clone());
-            issue.related_path = Some(existing.path.clone());
-            issues.insert(path_str, issue);
-            skipped += 1;
-            continue;
+        if let Some(existing) = canonical.get(&meta.file_hash) {
+            if existing.path == path_str {
+                // The initial query already contains this row. Re-read it only
+                // when we need to update its metadata and retain current edits.
+                if existing.cached_duration_ms == Some(meta.duration_ms)
+                    && existing.cached_native_bpm == Some(meta.native_bpm)
+                {
+                    skipped += 1;
+                    continue;
+                }
+            } else if Path::new(&existing.path).is_file() {
+                let mut issue = LibraryFileIssue::for_path(&path, FileIssueKind::Duplicate);
+                issue.song_id = Some(existing.id.clone());
+                issue.related_path = Some(existing.path.clone());
+                issues.insert(path_str, issue);
+                skipped += 1;
+                continue;
+            }
         }
 
         // Check if path already exists in database
-        if let Some(existing_by_path) = db.get_song_by_path(&path_str).map_err(|e| e.to_string())? {
-            // Check if file was modified (hash mismatch)
-            if existing_by_path.file_hash.as_deref() != Some(&meta.file_hash) {
-                canonical.retain(|_, song| song.id != existing_by_path.id);
-                let mut updated_song = existing_by_path;
-                updated_song.file_hash = Some(meta.file_hash.clone());
-                updated_song.cached_duration_ms = Some(meta.duration_ms);
-                updated_song.cached_native_bpm = Some(meta.native_bpm);
-                db.upsert_song(&updated_song).map_err(|e| e.to_string())?;
-                canonical.insert(meta.file_hash, updated_song);
+        if let Some(mut song) = db.get_song_by_path(&path_str).map_err(|e| e.to_string())? {
+            let changed = song.file_hash.as_deref() != Some(&meta.file_hash);
+            if changed {
+                canonical.retain(|_, entry| entry.id != song.id);
+            }
+            if changed || song.cached_duration_ms != Some(meta.duration_ms)
+                || song.cached_native_bpm != Some(meta.native_bpm)
+            {
+                db.refresh_song_file(&mut song, &meta).map_err(|e| e.to_string())?;
                 updated += 1;
             } else {
-                // Refresh derived metadata even when the file bytes are
-                // unchanged. Parser fixes must invalidate stale cached
-                // durations without requiring a file edit.
-                let mut refreshed = existing_by_path;
-                let metadata_changed = refreshed.cached_duration_ms != Some(meta.duration_ms)
-                    || refreshed.cached_native_bpm != Some(meta.native_bpm);
-                if metadata_changed {
-                    refreshed.cached_duration_ms = Some(meta.duration_ms);
-                    refreshed.cached_native_bpm = Some(meta.native_bpm);
-                    db.upsert_song(&refreshed).map_err(|e| e.to_string())?;
-                    updated += 1;
-                } else {
-                    skipped += 1;
-                }
-                canonical.insert(meta.file_hash, refreshed);
+                skipped += 1;
             }
+            canonical.insert(meta.file_hash, song);
             continue;
         }
 
@@ -198,9 +203,7 @@ pub fn scan_folder(
             db.clear_file_issue(&existing_by_hash.path)?;
             db.update_song_path(&existing_by_hash.id, &path_str).map_err(|e| e.to_string())?;
             existing_by_hash.path = path_str.clone();
-            existing_by_hash.cached_duration_ms = Some(meta.duration_ms);
-            existing_by_hash.cached_native_bpm = Some(meta.native_bpm);
-            db.upsert_song(&existing_by_hash).map_err(|e| e.to_string())?;
+            db.refresh_song_file(&mut existing_by_hash, &meta).map_err(|e| e.to_string())?;
             canonical.insert(existing_by_hash.file_hash.clone().unwrap(), existing_by_hash);
             updated += 1;
             continue;
@@ -218,17 +221,22 @@ pub fn scan_folder(
     if !folder.is_dir() {
         return Err(format!("Directory disappeared during scan: {}", folder.display()));
     }
-    for song in db.get_all_songs().map_err(|e| e.to_string())? {
+    // Replacing the issue list does not change song rows. Use the same post-scan
+    // snapshot for missing-file reconciliation and the availability summary.
+    let scanned = db.get_all_songs().map_err(|e| e.to_string())?;
+    for song in &scanned {
         let path = Path::new(&song.path);
-        if path.starts_with(folder) && !excluded.contains(&song.path) && matches!(path.try_exists(), Ok(false)) {
-            issues.insert(song.path.clone(), LibraryFileIssue::for_song(&song, FileIssueKind::Missing));
+        if song.is_missing && path.starts_with(folder) && !excluded.contains(&song.path)
+            && matches!(path.try_exists(), Ok(false))
+        {
+            issues.insert(song.path.clone(), LibraryFileIssue::for_song(song, FileIssueKind::Missing));
         }
     }
     let issues: Vec<_> = issues.into_values().collect();
     let new_conflicts = issues.iter().filter(|issue| matches!(issue.kind, FileIssueKind::Invalid | FileIssueKind::Duplicate)
         && !previous.iter().any(|old| old.path == issue.path && old.kind == issue.kind)).count();
     db.replace_scan_file_issues(folder, &issues)?;
-    let after = db.available_songs(db.get_all_songs().map_err(|e| e.to_string())?)?;
+    let after = db.available_songs(scanned)?;
     let after_ids: HashSet<_> = after.iter().map(|song| song.id.as_str()).collect();
     let added_files: Vec<_> = after.iter().filter(|song| Path::new(&song.path).starts_with(folder)
         && !before.contains_key(&song.id)).map(|song| song.title.clone().unwrap_or_else(|| song.path.clone())).collect();
@@ -261,7 +269,14 @@ pub fn import_files(
             continue;
         }
 
-        let meta = match extract_for_import(path, default_settings.resolve_song_details_from_filename) {
+        let path_str = path.to_string_lossy().to_string();
+        let existing_by_path = db.get_song_by_path(&path_str).map_err(|e| e.to_string())?;
+        let meta = match extract_for_import(
+            path,
+            default_settings.resolve_song_details_from_filename,
+            default_settings.auto_detect_base_key,
+            existing_by_path.as_ref().and_then(|song| song.file_hash.as_deref()),
+        ) {
             Ok(m) => m,
             Err(e) => {
                 log::warn!("Failed to extract metadata for {}: {}", path.display(), e);
@@ -272,7 +287,6 @@ pub fn import_files(
             }
         };
 
-        let path_str = path.to_string_lossy().to_string();
         if let Some(existing) = db.available_songs(db.get_all_songs().map_err(|e| e.to_string())?)?
             .into_iter().find(|song| song.file_hash.as_deref() == Some(&meta.file_hash) && song.path != path_str) {
             let mut issue = LibraryFileIssue::for_path(path, FileIssueKind::Duplicate);
@@ -284,12 +298,8 @@ pub fn import_files(
         let excluded: HashSet<_> = db.file_states()?.into_iter().filter(|issue| issue.kind == FileIssueKind::Excluded)
             .map(|issue| issue.path).collect();
 
-        let song = if let Some(mut existing) = db.get_song_by_path(&path_str).map_err(|e| e.to_string())? {
-            existing.file_hash = Some(meta.file_hash.clone());
-            existing.cached_duration_ms = Some(meta.duration_ms);
-            existing.cached_native_bpm = Some(meta.native_bpm);
-            existing.is_missing = false;
-            db.upsert_song(&existing).map_err(|e| e.to_string())?;
+        let song = if let Some(mut existing) = existing_by_path {
+            db.refresh_song_file(&mut existing, &meta).map_err(|e| e.to_string())?;
             existing
         } else if let Some(mut existing_by_hash) = db.get_song_by_hash(&meta.file_hash)
             .map_err(|e| e.to_string())?

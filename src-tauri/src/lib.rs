@@ -47,7 +47,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use amp_core::{
     parse_midi_file, KeyboardLayout, NoteKeyMapping, ParsedMidi, PlaybackEngine,
-    PlaybackStatus, PlayerEvent, TransposeMode, AudioDevice, AudioSynth, SynthMode, SoundFont, OverlapBehavior,
+    PlaybackStatus, PlayerEvent, TransposeMode, AudioDevice, AudioSynth, SynthMode, OverlapBehavior,
     LibraryDatabase, SongRecord, AlbumRecord, PlaylistRecord, SongSettingsUpdate, SongMetadataUpdate,
     SongDefaults, DirectoryWatcher, ScanSummary, scan_folder, import_files,
     LoadedGameBundle, KeyboardLayoutJson,
@@ -914,10 +914,6 @@ fn find_preset_soundfont(app: &AppHandle, name: &str) -> Option<PathBuf> {
     candidates.into_iter().find(|path| path.is_file())
 }
 
-fn find_default_soundfont(app: &AppHandle) -> Option<PathBuf> {
-    find_preset_soundfont(app, "default")
-}
-
 fn watch_soundfonts(app: &AppHandle, settings: &SettingsStore) -> Vec<DirectoryWatcher> {
     let mut roots = vec![
         PathBuf::from("resources/soundfonts"),
@@ -993,8 +989,20 @@ fn allow_song_cover_art(app: &AppHandle, songs: &[SongRecord]) {
 }
 
 // Library & Persistence commands
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LibrarySnapshot {
+    songs: Vec<SongRecord>,
+    file_issues: Vec<LibraryFileIssue>,
+}
+
 #[tauri::command]
 async fn get_library_songs(context: Option<SongSettingsContext>, state: State<'_, AppState>, app: AppHandle) -> Result<Vec<SongRecord>, String> {
+    Ok(get_library_snapshot(context, state, app).await?.songs)
+}
+
+#[tauri::command]
+async fn get_library_snapshot(context: Option<SongSettingsContext>, state: State<'_, AppState>, app: AppHandle) -> Result<LibrarySnapshot, String> {
     let db = Arc::clone(&state.db);
     let index = Arc::clone(&state.discovery_index);
     let preferences = Arc::clone(&state.settings);
@@ -1006,10 +1014,10 @@ async fn get_library_songs(context: Option<SongSettingsContext>, state: State<'_
             log::warn!("Discover matching failed: {error}");
         }
         watch_song_covers(&app, &songs);
-        let songs = db.available_songs(songs)?;
+        let (songs, file_issues) = db.available_songs_with_issues(songs)?;
         let resolved = db.resolve_song_settings(songs, context.as_ref()).map_err(|e| e.to_string())?;
         allow_song_cover_art(&app, &resolved);
-        Ok(resolved)
+        Ok(LibrarySnapshot { songs: resolved, file_issues })
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -1356,19 +1364,25 @@ async fn clear_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<()
 }
 
 #[tauri::command]
-fn scan_library_folder(
+async fn scan_library_folder(
     folder_path: String,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<ScanSummary, String> {
-    let _update = state.library_updates.lock().unwrap();
-    let folder = PathBuf::from(&folder_path);
-    let defaults = state.song_defaults.read().unwrap().clone();
-    let summary = scan_folder(&state.db, &folder, Some(&defaults))?;
-    let _ = app.emit("library:updated", ());
-    let _ = app.emit("queue:updated", ());
-    let _ = app.emit("library:scanned", &summary);
-    Ok(summary)
+    let db = Arc::clone(&state.db);
+    let updates = Arc::clone(&state.library_updates);
+    let defaults = Arc::clone(&state.song_defaults);
+    // File I/O and parsing can take seconds. Keep the window thread available
+    // for the splash, its controls and the rest of the WebView.
+    tauri::async_runtime::spawn_blocking(move || {
+        let _update = updates.lock().unwrap();
+        let defaults = defaults.read().unwrap().clone();
+        let summary = scan_folder(&db, Path::new(&folder_path), Some(&defaults))?;
+        let _ = app.emit("library:updated", ());
+        let _ = app.emit("queue:updated", ());
+        let _ = app.emit("library:scanned", &summary);
+        Ok(summary)
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2534,6 +2548,20 @@ struct StartupStatus {
 type StartupState = Arc<Mutex<StartupStatus>>;
 type RuntimeGate = Arc<(Mutex<bool>, Condvar)>;
 
+struct LaunchChecks {
+    completed: bool,
+    review_required: bool,
+}
+
+fn check_launch() -> Result<LaunchChecks, String> {
+    let settings = read_launch_settings()?;
+    let completed = settings.get("onboardingCompleted")
+        .and_then(serde_json::Value::as_bool).unwrap_or(false);
+    let review_required = config_manager::check_startup_defaults()
+        .map(|report| report.needs_review()).unwrap_or(true);
+    Ok(LaunchChecks { completed, review_required })
+}
+
 #[tauri::command]
 fn start_runtime(app: AppHandle, gate: State<RuntimeGate>) -> Result<(), String> {
     let (lock, wake) = gate.inner().as_ref();
@@ -2575,7 +2603,8 @@ pub fn run() {
         context
     };
 
-    tauri::Builder::default()
+    let (checks_tx, checks_rx) = std::sync::mpsc::sync_channel(1);
+    let app = tauri::Builder::default()
         .manage(deep_link::DeepLinkState::default())
         .manage(eyedropper::Picker::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -2585,7 +2614,7 @@ pub fn run() {
             }
             deep_link::handle_args(app, &args);
         }))
-        .setup(|app| {
+        .setup(move |app| {
             // Local logging is available even before setup; diagnostics wait.
             let _ = logging::init_logger(logging::ALL_STEPS_VERBOSITY, cfg!(debug_assertions));
             logging::log_startup(
@@ -2664,16 +2693,14 @@ pub fn run() {
             let app = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let launch_settings = read_launch_settings()?;
-                    let completed = launch_settings.get("onboardingCompleted")
-                        .and_then(serde_json::Value::as_bool).unwrap_or(false);
-                    // Check configurations before creating audio, DB, player, or process monitors.
-                    let review_required = config_manager::check_startup_defaults()
-                        .map(|report| report.needs_review()).unwrap_or(true);
+                    // Only this worker waits. The window can paint while the checks finish.
+                    let LaunchChecks { completed, review_required } = checks_rx.recv()
+                        .map_err(|_| "The launch checks stopped unexpectedly.")??;
                     startup.lock().unwrap().configuration_review_required = Some(review_required);
                     let (lock, wake) = &*runtime_gate;
                     let mut started = lock.lock().unwrap();
-                    if !completed || review_required {
+                    let deferred = !completed || review_required;
+                    if deferred {
                         {
                             let mut status = startup.lock().unwrap();
                             status.ready = true; // Preferences and window commands are available.
@@ -2691,16 +2718,13 @@ pub fn run() {
 
                     // Initialize Audio Device and load default SoundFont
                     set_startup_stage(&app, "Initializing audio\u{2026}");
-                    let default_sf_path = find_default_soundfont(&app);
-                    let default_sf = default_sf_path.and_then(|p| {
-                        std::fs::File::open(p).ok().and_then(|mut f| SoundFont::new(&mut f).ok().map(Arc::new))
-                    });
+                    let default_sf_path = find_preset_soundfont(&app, "default");
 
                     let (synth_tx, synth_rx) = std::sync::mpsc::channel();
                     std::thread::Builder::new()
                         .name("audio-device-thread".into())
                         .spawn(move || {
-                            let device = AudioDevice::new(default_sf);
+                            let device = AudioDevice::with_default_soundfont(default_sf_path);
                             if let Ok(dev) = device {
                                 let synth = dev.synth();
                                 let _ = synth_tx.send((Some(synth), None));
@@ -2817,7 +2841,40 @@ pub fn run() {
                         set_startup_stage(&app, "Migrating library database\u{2026}");
                     }).expect("Failed to initialize library database"));
                     set_startup_stage(&app, "Loading game configurations\u{2026}");
-                    let config_manager = Arc::new(Mutex::new(ConfigManager::new()));
+                    let config_manager = Arc::new(Mutex::new(ConfigManager::prepare_for_startup(
+                        config_manager::get_appdata_dir(), deferred,
+                    )));
+                    let process_monitor = Arc::new(Mutex::new(ProcessMonitor::new(Vec::new())));
+
+                    // Watch before reading the layouts so we catch edits during
+                    // startup without an unconditional second scan.
+                    let config_root = config_manager.lock().unwrap().watch_root().to_path_buf();
+                    let config_sources = Arc::new(Mutex::new(Vec::new()));
+                    let config_watcher = {
+                        let cm = Arc::clone(&config_manager);
+                        let pm = Arc::clone(&process_monitor);
+                        let handle = app.clone();
+                        let removal_cm = Arc::clone(&config_manager);
+                        let removal_pm = Arc::clone(&process_monitor);
+                        let removal_app = app.clone();
+                        let removal_engine = Arc::clone(&engine);
+                        let removal_sources = Arc::clone(&config_sources);
+                        let change_engine = Arc::clone(&engine);
+                        let change_sources = Arc::clone(&config_sources);
+                        DirectoryWatcher::watch_configs_with_removals(&config_root, move || {
+                            if stop_for_deleted_config(&removal_engine, &removal_sources) {
+                                if let Err(error) = reload_configs(&removal_app, &removal_cm, &removal_pm) {
+                                    log::warn!("Config deletion reload failed: {error}");
+                                }
+                            }
+                        }, move || {
+                            stop_for_deleted_config(&change_engine, &change_sources);
+                            if let Err(error) = reload_configs(&handle, &cm, &pm) {
+                                log::warn!("Config reload failed: {error}");
+                            }
+                        })
+                    };
+                    config_manager.lock().unwrap().reload();
                     set_startup_stage(&app, "Migrating application preferences\u{2026}");
                     let preferences = {
                         let cm = config_manager.lock().unwrap();
@@ -2863,16 +2920,15 @@ pub fn run() {
                         }
                     }
 
-                    // Build dynamic GameProcessTarget list from config_manager
-                    let initial_targets = {
-                        let cm = config_manager.lock().unwrap();
-                        cm.games.iter().map(GameProcessTarget::from).collect()
-                    };
-
                     set_startup_stage(&app, "Initializing game monitor\u{2026}");
-                    // Initialize ProcessMonitor and start background polling thread
-                    let process_monitor = Arc::new(Mutex::new(ProcessMonitor::new(initial_targets)));
-                    process_monitor.lock().unwrap().set_locations(&settings);
+                    {
+                        // Match reload_configs' lock order so a late startup
+                        // assignment cannot overwrite a newer watcher update.
+                        let cm = config_manager.lock().unwrap();
+                        let mut pm = process_monitor.lock().unwrap();
+                        pm.set_targets(cm.games.iter().map(GameProcessTarget::from).collect());
+                        pm.set_locations(&settings);
+                    }
                     let pm_clone = Arc::clone(&process_monitor);
                     let app_pm = app.clone();
 
@@ -2897,47 +2953,17 @@ pub fn run() {
                         })
                         .ok();
 
-                    let config_sources = Arc::new(Mutex::new(Vec::new()));
-                    let config_watcher = {
-                        let cm = Arc::clone(&config_manager);
-                        let pm = Arc::clone(&process_monitor);
-                        let handle = app.clone();
-                        let removal_cm = Arc::clone(&config_manager);
-                        let removal_pm = Arc::clone(&process_monitor);
-                        let removal_app = app.clone();
-                        let removal_engine = Arc::clone(&engine);
-                        let removal_sources = Arc::clone(&config_sources);
-                        let change_engine = Arc::clone(&engine);
-                        let change_sources = Arc::clone(&config_sources);
-                        let root = cm.lock().unwrap().watch_root().to_path_buf();
-                        match DirectoryWatcher::watch_configs_with_removals(&root, move || {
-                            if stop_for_deleted_config(&removal_engine, &removal_sources) {
-                                if let Err(error) = reload_configs(&removal_app, &removal_cm, &removal_pm) {
-                                    log::warn!("Config deletion reload failed: {error}");
-                                }
-                            }
-                        }, move || {
-                            stop_for_deleted_config(&change_engine, &change_sources);
-                            if let Err(error) = reload_configs(&handle, &cm, &pm) {
-                                log::warn!("Config reload failed: {error}");
-                            }
-                        }) {
-                            Ok(watcher) => Some(watcher),
-                            Err(error) => {
-                                log::warn!("Config watcher failed: {error}");
-                                config_manager.lock().unwrap().issues.push(amp_core::input::config_scan::ConfigIssue {
-                                    path: root.to_string_lossy().into_owned(),
-                                    message: format!("Live config updates unavailable: {error}"),
-                                });
-                                None
-                            }
+                    let config_watcher = match config_watcher {
+                        Ok(watcher) => Some(watcher),
+                        Err(error) => {
+                            log::warn!("Config watcher failed: {error}");
+                            config_manager.lock().unwrap().issues.push(amp_core::input::config_scan::ConfigIssue {
+                                path: config_root.to_string_lossy().into_owned(),
+                                message: format!("Live config updates unavailable: {error}"),
+                            });
+                            None
                         }
                     };
-
-                    // Cover changes between the initial scan and watcher registration.
-                    if config_watcher.is_some() {
-                        let _ = reload_configs(&app, &config_manager, &process_monitor);
-                    }
 
                     // Maintenance runs independently of the Settings view and reads current policy.
                     let storage_settings = Arc::clone(&preferences);
@@ -3102,6 +3128,7 @@ pub fn run() {
             reset_soundfont,
             // Phase 5 library commands
             get_library_songs,
+            get_library_snapshot,
             get_song_settings,
             scan_library_folder,
             discovery::discovery_sources,
@@ -3239,33 +3266,39 @@ pub fn run() {
             capture_telemetry_message,
         ])
         .build(context)
-        .expect("error while building tauri application")
-        .run(|app, event| {
-            #[cfg(target_os = "macos")]
-            if matches!(event, tauri::RunEvent::Reopen { .. }) {
-                if let Err(error) = tray::show(app) {
-                    log::warn!("Unable to restore the application from the Dock: {error}");
-                }
+        .expect("error while building tauri application");
+
+    // build() has acquired the single-instance lock. Start the file checks now
+    // so they overlap WebView creation, before setup starts the gated runtime.
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = checks_tx.send(check_launch());
+    });
+    app.run(|app, event| {
+        #[cfg(target_os = "macos")]
+        if matches!(event, tauri::RunEvent::Reopen { .. }) {
+            if let Err(error) = tray::show(app) {
+                log::warn!("Unable to restore the application from the Dock: {error}");
             }
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = &event {
-                if let Err(error) = tray::show(app) {
-                    log::warn!("Unable to restore the application for a deep link: {error}");
-                }
-                deep_link::enqueue_urls(app, urls.iter().map(|u| u.as_str()));
+        }
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = &event {
+            if let Err(error) = tray::show(app) {
+                log::warn!("Unable to restore the application for a deep link: {error}");
             }
-            if matches!(event, tauri::RunEvent::Exit) {
-                #[cfg(target_os = "linux")]
-                hotkeys_wayland::shutdown(app);
-                if let Some(state) = app.try_state::<AppState>() {
-                    cancel_pending_playback(&state);
-                    state.midi_input.shutdown();
-                    state.engine.panic();
-                    let _ = state.engine.flush();
-                }
-                media_controls::shutdown();
+            deep_link::enqueue_urls(app, urls.iter().map(|u| u.as_str()));
+        }
+        if matches!(event, tauri::RunEvent::Exit) {
+            #[cfg(target_os = "linux")]
+            hotkeys_wayland::shutdown(app);
+            if let Some(state) = app.try_state::<AppState>() {
+                cancel_pending_playback(&state);
+                state.midi_input.shutdown();
+                state.engine.panic();
+                let _ = state.engine.flush();
             }
-        });
+            media_controls::shutdown();
+        }
+    });
 }
 
 #[cfg(test)]

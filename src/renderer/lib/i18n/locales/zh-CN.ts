@@ -1312,7 +1312,7 @@ export const zhCN: TranslationSchema = {
     fetchSongDetailsHint: '使用“发现”中匹配的曲目补全标题、艺术家、专辑和封面。优先保留手动编辑。',
     resolveSongDetailsFromFilename: '从文件名解析标题和艺术家',
     resolveSongDetailsHint: '缺少来源信息时，从新导入的文件名中读取“标题 - 艺术家”。',
-    autoDetectBaseKeyTooltip: '导入新歌曲时自动基于音高分布频率推断原调；若识别失败则采用上方设定的基准值。',
+    autoDetectBaseKeyTooltip: '自动检测新导入的歌曲和文件内容已更改的歌曲的基准主调。若检测失败，新歌曲使用上方设置的默认值，已有歌曲保留原先的主调。游戏和乐器的单独设置不受影响。',
     defaultTranspose: '默认移调模式',
     transposeSmartDesc: '智能移调 (音阶感知对齐 - 推荐)',
     transposeIgnoreDesc: '忽略 (直接跳过超范围按键)',

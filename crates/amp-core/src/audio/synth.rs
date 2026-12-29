@@ -10,7 +10,7 @@ use super::font_stack::FontStack;
 use super::normalization::VolumeNormalizer;
 use crate::diagnostics::{ServiceState, ServiceStatus};
 use super::ownership::AudioOwnership;
-use super::font_loader::{FontLoader, FontInput, PreparedSoundFont};
+use super::font_loader::{FontLoader, FontInput, PreparedSoundFont, StartupFont};
 
 pub(super) const SAMPLE_RATE: u32 = 44100;
 pub(super) const BLOCK_SIZE: usize = 256;
@@ -746,6 +746,22 @@ impl AudioDevice {
     /// On Linux and macOS, starts the synthesizer even without a usable output;
     /// the output status reports the outage while the supervisor retries devices.
     pub fn new(initial_soundfont: Option<Arc<SoundFont>>) -> Result<Self, AudioError> {
+        Self::open(initial_soundfont, None)
+    }
+
+    /// Start with a playable fallback while the app restores the user's ordered stack.
+    pub fn with_default_soundfont(path: Option<std::path::PathBuf>) -> Result<Self, AudioError> {
+        let Some(path) = path else { return Self::new(None) };
+        match StartupFont::open(path) {
+            Ok((font, initial)) => Self::open(Some(font), Some(initial)),
+            Err(error) => {
+                log::warn!("Default SoundFont unavailable: {error}");
+                Self::new(None)
+            }
+        }
+    }
+
+    fn open(initial_soundfont: Option<Arc<SoundFont>>, startup: Option<StartupFont>) -> Result<Self, AudioError> {
         let (cmd_tx, cmd_rx) = unbounded::<AudioCommand>();
         let engine = Arc::new(Mutex::new(SynthEngine::new(initial_soundfont, cmd_rx)));
         let preview_engine = Arc::downgrade(&engine);
@@ -785,7 +801,7 @@ impl AudioDevice {
 
         match init_rx.recv() {
             Ok(Ok(())) => Ok(Self {
-                synth: AudioSynth { loader: Arc::new(FontLoader::new(cmd_tx.clone(), SAMPLE_RATE)), cmd_tx, source: 0, ownership: Arc::default(), output_status, preview_engine },
+                synth: AudioSynth { loader: Arc::new(FontLoader::new(cmd_tx.clone(), SAMPLE_RATE, startup)), cmd_tx, source: 0, ownership: Arc::default(), output_status, preview_engine },
                 control_tx,
                 supervisor: Some(supervisor),
             }),
