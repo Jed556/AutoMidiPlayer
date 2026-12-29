@@ -152,7 +152,10 @@ export function createAppApi(): AppWindowApi {
       discard: (draftId) => invokeTauri('Converter', 'converter_discard', { draftId }),
       hardware: () => invokeTauri('Converter', 'converter_hardware', undefined),
       visibility: visible => invokeTauri<void>('Converter', 'converter_visibility', { visible }),
-      prepare: selection => invokeTauri<void>('Converter', 'converter_prepare', { selection }),
+      prepare: async (selection, opening) => {
+        await settingsWrites;
+        return invokeTauri<void>('Converter', 'converter_prepare', opening ? { selection, opening } : { selection });
+      },
       uploadOffer: request => invokeTauri('Converter', 'converter_upload_offer', { request }),
       remote: action => invokeTauri('Converter', 'converter_remote', { action }),
       execute: async (request) => {

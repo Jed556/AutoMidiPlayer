@@ -13,6 +13,7 @@ export interface TranscriptionSettings extends ProcessingSettings {
   whenModelCannotPause: NonPausingChoice;
   gameFocus: 'throttle' | 'pauseAndUnload';
   backgroundSpeed: number | null;
+  preloadModels: boolean;
   modelRetention: 'adaptive' | 'immediate' | 'custom';
   modelRetentionSeconds: number;
   paceWhenBackgrounded: boolean;
@@ -272,7 +273,7 @@ export interface ConverterApi {
   snapshot: () => Promise<{ warning?: string | null; drafts: Draft[]; models: Catalog; operation: ConverterProgress | null }>;
   verifyLocal: () => Promise<boolean>;
   refresh: (manual: boolean) => Promise<boolean>;
-  importAudio: (paths: string[]) => Promise<{ ids: string[]; errors: string[] }>;
+  importAudio: (paths: string[]) => Promise<{ ids: string[]; errors: string[]; waveform?: Waveform }>;
   waveform: (draftId: string) => Promise<Waveform>;
   midiPeaks: (draftId: string, versionId: string, tile: number, levels: number[], unseenGain?: number,
     extraVersionIds?: string[]) => Promise<[number, number][]>;
@@ -286,7 +287,8 @@ export interface ConverterApi {
   discard: (draftId: string) => Promise<void>;
   hardware: () => Promise<Hardware>;
   visibility: (visible: boolean) => Promise<void>;
-  prepare: (selection: Pick<ModelRequest, 'modelId' | 'sha256'> | null) => Promise<void>;
+  prepare: (selection: Pick<ModelRequest, 'modelId' | 'sha256'> | null,
+    opening?: { draftId?: string; versionId?: string } | null) => Promise<void>;
   uploadOffer: (request: ModelRequest) => Promise<UploadOffer>;
   remote: (action: RemoteAction) => Promise<void>;
   execute: (request: ModelRequest) => Promise<void>;

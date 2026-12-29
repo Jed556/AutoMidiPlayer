@@ -148,6 +148,15 @@ std::string readString(size_t size) {
     return bytes;
 }
 
+int loadModel(const std::filesystem::path& weights, const msl::LoadOptions& load,
+              std::optional<msl::Transcriber>& model) {
+    if (model) return 0;
+    auto loaded = msl::Transcriber::load(weights, load);
+    if (!loaded) return fail(loaded.error());
+    model.emplace(std::move(*loaded));
+    return 0;
+}
+
 // Only the model survives a job. Every recording gets fresh options, control
 // state, input, assembler and checkpoint. The standalone CLI stays one-shot.
 int transcribe(const std::filesystem::path& weights, const msl::LoadOptions& load,
@@ -171,11 +180,7 @@ int transcribe(const std::filesystem::path& weights, const msl::LoadOptions& loa
         rest = rest.subspan(n);
     }
 
-    if (!model) {
-        auto loaded = msl::Transcriber::load(weights, load);
-        if (!loaded) return fail(loaded.error());
-        model.emplace(std::move(*loaded));
-    }
+    if (const int code = loadModel(weights, load, model)) return code;
     const bool gpu = model->device().backend != "CPU";
     std::cout << R"({"event":"loaded","gpu":)" << (gpu ? "true" : "false") << "}" << std::endl;
     if (!control.ready(gpu, Clock::duration::zero())) return fail(msl::Error::Cancelled);
@@ -220,6 +225,11 @@ bool lowGpuMemory(const msl::LoadOptions& load) {
 
 int run(const std::vector<std::filesystem::path>& args) {
     static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
+    // Session features can change without invalidating saved engine checkpoints.
+    if (args.size() == 2 && args[1] == "--session-features") {
+        std::cout << "preload\n";
+        return 0;
+    }
     const bool runtime = args.size() == 2 && args[1] == "--runtime";
     if (runtime || (args.size() == 2 && args[1] == "--engine-id")) {
         std::cout << "muscriptor/" AMP_ENGINE_REVISION "/amp-2\n";
@@ -253,11 +263,17 @@ int run(const std::vector<std::filesystem::path>& args) {
         bool resume = false;
         if (session) {
             // Ignore late duty bytes from the completed job. The parent
-            // sends 254 only while idle, and 255 before each job header.
+            // waits for 'P' before sending an idle check (254) or job (255)
+            // so the loader's cancellation check cannot consume a command.
             for (;;) {
                 const int byte = std::fgetc(stdin);
                 if (byte == EOF) return 0;
                 if (byte == 255) break;
+                if (byte == 253) {
+                    if (const int code = loadModel(args[2], load, model)) return code;
+                    std::cout.put('P').flush();
+                    continue;
+                }
                 if (byte == 254 && model && model->device().backend == "Vulkan" && lowGpuMemory(load))
                     return 0;
                 if (byte > 100 && byte != 254) throw std::runtime_error("invalid session command");

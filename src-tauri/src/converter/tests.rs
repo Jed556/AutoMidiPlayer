@@ -414,9 +414,12 @@ fn import_is_local_manual_and_independent_of_invalid_siblings() {
     ]);
     assert_eq!(output.ids.len(), 2, "{:?}", output.errors);
     assert_eq!(output.errors.len(), 1);
+    assert!(output.waveform.is_none());
     assert!(c.progress().unwrap().is_none());
     assert!(!temp.path().join("Models").exists());
-    assert_eq!(c.import(vec![src.clone()]).ids, vec![output.ids[0].clone()]);
+    let reopened = c.import(vec![src.clone()]);
+    assert_eq!(reopened.ids, vec![output.ids[0].clone()]);
+    assert!(reopened.waveform.is_none());
     let store = c.store().unwrap();
     assert_eq!(store.drafts().unwrap().len(), 2);
     assert!(store.draft("../../danger").is_err());

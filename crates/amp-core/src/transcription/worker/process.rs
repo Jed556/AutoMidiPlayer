@@ -1,10 +1,11 @@
 //! One-shot CLI and re-usable desktop jobs use the same PCM writer, event
-//! validation and cancellation loop. Only a clean "done" may park a process.
+//! validation and cancellation loop. Only an acknowledged preload or a
+//! clean "done" may park a process.
 use super::*;
 use crate::transcription::audio::PreparedAudio;
 use std::{
     process::{Child, ChildStdin, ChildStdout},
-    sync::Arc,
+    sync::{mpsc, Arc},
     thread::JoinHandle,
 };
 
@@ -75,7 +76,7 @@ pub(super) fn run_once(
     notify(Progress::Verifying);
     job.model.verify(cancel)?;
     notify(Progress::Loading);
-    Process::spawn(worker, job, false)?.exchange(input, job, cancel, notify)
+    Process::spawn(worker, job.model, job.device, Some(job))?.exchange(input, job, cancel, notify)
 }
 
 /// A single local engine that can be re-used across completed jobs. The
@@ -83,10 +84,11 @@ pub(super) fn run_once(
 pub struct WorkerSession {
     verifier: Arc<ModelVerifier>,
     idle: Option<(SessionKey, Process)>,
+    pending: Option<Preload>,
     reused: bool,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct SessionKey {
     path: PathBuf,
     worker: Option<FileStamp>,
@@ -94,17 +96,95 @@ struct SessionKey {
     device: Device,
 }
 
+impl SessionKey {
+    fn new(path: &Path, model: &ModelFile, device: Device) -> Self {
+        Self {
+            path: path.to_owned(),
+            worker: FileStamp::read(path),
+            model: model.clone(),
+            device,
+        }
+    }
+}
+
+struct Preload {
+    key: SessionKey,
+    cancel: Arc<AtomicBool>,
+    ready: mpsc::Receiver<Process>,
+}
+
+impl Drop for Preload {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
+
 impl WorkerSession {
     pub fn new(verifier: Arc<ModelVerifier>) -> Self {
         Self {
             verifier,
             idle: None,
+            pending: None,
             reused: false,
         }
     }
 
     pub fn reused(&self) -> bool {
         self.reused
+    }
+
+    /// A saved version may use another device or an older installation
+    /// even when the picker shows the same model name.
+    pub fn matches(&self, worker: &Path, model: &ModelFile, device: Device) -> bool {
+        let key = SessionKey::new(worker, model, device);
+        key.worker.is_some()
+            && (self.pending.as_ref().is_some_and(|p| p.key == key)
+                || self.idle.as_ref().is_some_and(|(old, _)| *old == key))
+    }
+
+    /// Prepare only verified local weights. A caller can immediately hand
+    /// this session to transcribe, or drop it to cancel the speculative work.
+    pub fn preload(
+        verifier: Arc<ModelVerifier>,
+        worker: &Path,
+        model: ModelFile,
+        device: Device,
+    ) -> Result<Self> {
+        let mut session = Self::new(verifier.clone());
+        let key = SessionKey::new(worker, &model, device);
+        let path = key.path.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        let (send, ready) = mpsc::channel();
+        thread::Builder::new()
+            .name("model-preload".into())
+            .spawn(move || {
+                // A failed hint just closes the channel. Only a user request
+                // reports errors, using the normal verification and retry path.
+                if verifier.verify(&model, &stop).is_err() || stop.load(Ordering::Acquire) {
+                    return;
+                }
+                if let Ok(mut process) = Process::spawn(&path, &model, device, None) {
+                    if process.preload(&stop).is_ok() {
+                        let _ = send.send(process);
+                    }
+                }
+            })?;
+        session.pending = Some(Preload { key, cancel, ready });
+        Ok(session)
+    }
+
+    /// An idle check must never write a control byte while loading.
+    pub fn preloading(&mut self) -> bool {
+        if let Some(load) = &self.pending {
+            match load.ready.try_recv() {
+                Ok(process) => self.idle = Some((load.key.clone(), process)),
+                Err(mpsc::TryRecvError::Empty) => return true,
+                Err(mpsc::TryRecvError::Disconnected) => {}
+            }
+            self.pending = None;
+        }
+        false
     }
 
     #[cfg(test)]
@@ -117,12 +197,13 @@ impl WorkerSession {
     /// The Vulkan allocator can observe its own device's memory budget.
     /// Check only between jobs. A worker may exit cleanly at this point.
     pub fn check_idle(&mut self) -> bool {
-        self.idle.as_mut().is_some_and(|(_, p)| {
-            p.running()
-                && p.stdin
-                    .as_mut()
-                    .is_some_and(|pipe| pipe.write_all(&[254]).is_ok())
-        })
+        self.preloading()
+            || self.idle.as_mut().is_some_and(|(_, p)| {
+                p.running()
+                    && p.stdin
+                        .as_mut()
+                        .is_some_and(|pipe| pipe.write_all(&[254]).is_ok())
+            })
     }
 
     pub fn transcribe(
@@ -134,17 +215,29 @@ impl WorkerSession {
         mut notify: impl FnMut(Progress) + Send,
     ) -> Result<Transcription> {
         let _slot = claim_worker()?;
-        let key = SessionKey {
-            path: worker.to_owned(),
-            worker: FileStamp::read(worker),
-            model: job.model.clone(),
-            device: job.device,
-        };
+        let key = SessionKey::new(worker, job.model, job.device);
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| key.worker.is_none() || p.key != key)
+        {
+            self.pending = None;
+        }
+        notify(Progress::Verifying);
+        self.verifier.verify(job.model, cancel)?;
+        if self.preloading() {
+            notify(Progress::Loading);
+            while self.preloading() {
+                if cancel.load(Ordering::Acquire) {
+                    self.pending = None;
+                    return Err(TranscriptionError::Cancelled);
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
         let mut idle = self.idle.take().and_then(|(old, mut p)| {
             (key.worker.is_some() && old == key && p.running()).then_some(p)
         });
-        notify(Progress::Verifying);
-        self.verifier.verify(job.model, cancel)?;
         loop {
             if cancel.load(Ordering::Acquire) {
                 return Err(TranscriptionError::Cancelled);
@@ -155,7 +248,7 @@ impl WorkerSession {
                 Some(proc) => proc,
                 None => {
                     notify(Progress::Loading);
-                    Process::spawn(worker, job, true)?
+                    Process::spawn(worker, job.model, job.device, None)?
                 }
             };
             let mut started = false;
@@ -204,8 +297,13 @@ impl Process {
         matches!(self.child.try_wait(), Ok(None))
     }
 
-    fn spawn(worker: &Path, job: &Job<'_>, framed: bool) -> Result<Self> {
-        let device = match job.device {
+    fn spawn(
+        worker: &Path,
+        model: &ModelFile,
+        device: Device,
+        standalone: Option<&Job<'_>>,
+    ) -> Result<Self> {
+        let device = match device {
             Device::Cpu => "cpu".to_owned(),
             Device::Auto => "auto".to_owned(),
             Device::Index(i) => i.to_string(),
@@ -216,20 +314,17 @@ impl Process {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x0800_0000);
         }
-        let initial = job.control();
-        if framed {
+        let initial = standalone.map_or((100, 0), Job::control);
+        if let Some(job) = standalone {
             command
-                .arg("--session-v1")
-                .arg(job.model.path())
-                .arg(device);
-        } else {
-            command
-                .arg(job.model.path())
+                .arg(model.path())
                 .arg(job.thread_count().to_string())
                 .arg(device)
                 .arg(initial.0.to_string())
                 .args(job.resume.map(|_| "--resume"))
                 .args(job.instruments);
+        } else {
+            command.arg("--session-v1").arg(model.path()).arg(device);
         }
         let mut child = command
             .stdin(Stdio::piped())
@@ -249,8 +344,33 @@ impl Process {
             stdout: child.stdout.take().unwrap(),
             diagnostics: Some(diagnostics),
             child,
-            framed,
+            framed: standalone.is_none(),
             initial,
+        })
+    }
+
+    fn preload(&mut self, cancel: &AtomicBool) -> Result<()> {
+        self.stdin.as_mut().unwrap().write_all(&[253])?;
+        let deadline = Instant::now() + Duration::from_secs(60);
+        thread::scope(|scope| {
+            let ack = scope.spawn(|| {
+                let mut byte = [0];
+                self.stdout.read_exact(&mut byte)?;
+                if byte != [b'P'] {
+                    return Err(protocol("invalid preload acknowledgement"));
+                }
+                Ok(())
+            });
+            while !ack.is_finished() {
+                if cancel.load(Ordering::Acquire) || Instant::now() >= deadline {
+                    drop(self.stdin.take());
+                    let _ = self.child.kill();
+                    return Err(TranscriptionError::Cancelled);
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            ack.join()
+                .map_err(|_| protocol("preload reader interrupted"))?
         })
     }
 

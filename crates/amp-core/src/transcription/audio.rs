@@ -6,6 +6,8 @@ use std::{
     fs::File,
     io::{self, Read, Seek},
     path::Path,
+    sync::mpsc::{sync_channel, SyncSender},
+    thread::{Scope, ScopedJoinHandle},
     time::UNIX_EPOCH,
 };
 use symphonia::core::{
@@ -82,6 +84,69 @@ impl PreparedAudio {
     }
 }
 
+/// Batch decoded frames to overlap the sinc filter with the next packet.
+/// One queued block keeps memory bounded even when decoding outruns the filter.
+struct PcmEncoder<'scope> {
+    pending: Vec<f32>,
+    block_len: usize,
+    sender: SyncSender<Vec<f32>>,
+    worker: ScopedJoinHandle<'scope, Vec<u8>>,
+}
+
+impl<'scope> PcmEncoder<'scope> {
+    fn start(scope: &'scope Scope<'scope, '_>, rate: u64, channels: usize) -> io::Result<Self> {
+        let (sender, blocks) = sync_channel::<Vec<f32>>(1);
+        let worker = std::thread::Builder::new()
+            .name("amp-audio-prepare".into())
+            .spawn_scoped(scope, move || {
+                let mut pcm = Vec::new();
+                let mut filter = Resampler::new(rate);
+                for block in blocks {
+                    filter.push_interleaved(&block, channels);
+                    filter.encode(false, &mut pcm);
+                }
+                filter.encode(true, &mut pcm);
+                pcm
+            })?;
+        // At most 128 KiB per block, always a whole number of frames.
+        let block_len = 32_768 / channels * channels;
+        Ok(Self {
+            pending: Vec::with_capacity(block_len),
+            block_len,
+            sender,
+            worker,
+        })
+    }
+
+    fn push(&mut self, mut samples: &[f32]) -> io::Result<()> {
+        while !samples.is_empty() {
+            let count = (self.block_len - self.pending.len()).min(samples.len());
+            self.pending.extend_from_slice(&samples[..count]);
+            samples = &samples[count..];
+            if self.pending.len() == self.block_len {
+                let block =
+                    std::mem::replace(&mut self.pending, Vec::with_capacity(self.block_len));
+                self.sender
+                    .send(block)
+                    .map_err(|_| io::Error::other("Audio preparation stopped."))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> io::Result<Vec<u8>> {
+        if !self.pending.is_empty() {
+            self.sender
+                .send(self.pending)
+                .map_err(|_| io::Error::other("Audio preparation stopped."))?;
+        }
+        drop(self.sender);
+        self.worker
+            .join()
+            .map_err(|_| io::Error::other("Audio preparation failed."))
+    }
+}
+
 impl AudioInfo {
     /// Scan once to get an exact decoded length, including VBR and unindexed
     /// streams. Never rely on video duration or a bitrate estimate.
@@ -114,72 +179,86 @@ impl AudioInfo {
             anchors: vec![],
         };
         let rate = u64::from(info.rate);
-        let mut resampler = (budget > 0).then(|| Resampler::new(rate));
-        let mut pcm = Vec::new();
-        loop {
-            if info
-                .anchors
-                .last()
-                .is_none_or(|&(_, at)| info.frames - at >= rate)
-            {
-                info.anchors.push((reader.pts, info.frames));
-            }
-            let frames = reader.samples[reader.offset..].chunks_exact(info.channels);
-            if resampler.is_some()
-                && ((info.frames + frames.len() as u64) * MODEL_RATE).div_ceil(rate) * 4 > budget
-            {
-                resampler = None;
-                pcm = Vec::new();
-            }
-            for frame in frames {
-                if info.frames >= MAX_DURATION * rate {
-                    return Err(invalid(
-                        "Recordings longer than 24 hours are not supported.",
-                    ));
+        let channels = info.channels;
+        let pcm = std::thread::scope(|scope| -> io::Result<_> {
+            // Preparation is optional. If a thread isn't available we can
+            // still import the waveform and stream the audio on Transcribe.
+            let mut encoder = if budget > 0 {
+                PcmEncoder::start(scope, rate, channels).ok()
+            } else {
+                None
+            };
+            loop {
+                if info
+                    .anchors
+                    .last()
+                    .is_none_or(|&(_, at)| info.frames - at >= rate)
+                {
+                    info.anchors.push((reader.pts, info.frames));
                 }
-                let mut bin = (info.frames * 100 / rate / (info.peak_bin_us / 10_000)) as usize;
-                if bin == MAX_PEAKS {
-                    for i in 0..MAX_PEAKS / 2 {
-                        let [a, b] = info.peaks[2 * i];
-                        let [c, d] = info.peaks[2 * i + 1];
-                        info.peaks[i] = [a.min(c), b.max(d)];
-                    }
-                    info.peaks.truncate(MAX_PEAKS / 2);
-                    info.peak_bin_us *= 2;
-                    bin /= 2;
+                let samples = &reader.samples[reader.offset..];
+                info.add_peaks(samples)?;
+                if (info.frames * MODEL_RATE).div_ceil(rate) * 4 > budget {
+                    // Disconnect immediately so the partial PCM is freed even
+                    // when the remaining recording takes minutes to decode.
+                    encoder = None;
                 }
-                if bin == info.peaks.len() {
-                    info.peaks.push([1., -1.]);
+                if let Some(encoder) = &mut encoder {
+                    encoder.push(samples)?;
                 }
-                let peak = &mut info.peaks[bin];
-                let mut sum = 0.;
-                for &v in frame {
-                    peak[0] = peak[0].min(v).max(-1.);
-                    peak[1] = peak[1].max(v).min(1.);
-                    if resampler.is_some() {
-                        sum += v.clamp(-1., 1.);
-                    }
+                if !reader.fill()? {
+                    break;
                 }
-                if let Some(filter) = &mut resampler {
-                    filter.push(sum / info.channels as f32);
-                }
-                info.frames += 1;
             }
-            let last = !reader.fill()?;
-            if let Some(filter) = &mut resampler {
-                filter.encode(last, &mut pcm);
-            }
-            if last {
-                break;
-            }
-        }
+            encoder.map(PcmEncoder::finish).transpose()
+        })?;
         info.duration_us = (info.frames * 1_000_000 + rate / 2) / rate;
         info.validate_link(path)?;
-        let prepared = resampler.map(|_| PreparedAudio {
+        let prepared = pcm.map(|pcm| PreparedAudio {
             source_hash: info.source_hash.clone(),
             pcm,
         });
         Ok((info, prepared))
+    }
+
+    /// Process whole spans between waveform boundaries. Using integer frame
+    /// positions keeps packet splits and fractional bins (e.g. 22.05 kHz) exact.
+    fn add_peaks(&mut self, mut samples: &[f32]) -> io::Result<()> {
+        let rate = u64::from(self.rate);
+        let end = self.frames + (samples.len() / self.channels) as u64;
+        if end > MAX_DURATION * rate {
+            return Err(invalid(
+                "Recordings longer than 24 hours are not supported.",
+            ));
+        }
+        while self.frames < end {
+            let width = rate * (self.peak_bin_us / 10_000);
+            let bin = (self.frames * 100 / width) as usize;
+            if bin == MAX_PEAKS {
+                for i in 0..MAX_PEAKS / 2 {
+                    let [a, b] = self.peaks[2 * i];
+                    let [c, d] = self.peaks[2 * i + 1];
+                    self.peaks[i] = [a.min(c), b.max(d)];
+                }
+                self.peaks.truncate(MAX_PEAKS / 2);
+                self.peak_bin_us *= 2;
+                continue;
+            }
+            if bin == self.peaks.len() {
+                self.peaks.push([1., -1.]);
+            }
+            let next = ((bin as u64 + 1) * width).div_ceil(100).min(end);
+            let (span, rest) = samples.split_at((next - self.frames) as usize * self.channels);
+            let [mut low, mut high] = self.peaks[bin];
+            for &v in span {
+                low = low.min(v);
+                high = high.max(v);
+            }
+            self.peaks[bin] = [low.max(-1.), high.min(1.)];
+            self.frames = next;
+            samples = rest;
+        }
+        Ok(())
     }
 
     pub fn verify_source(&self, path: &Path) -> io::Result<()> {
@@ -496,6 +575,29 @@ impl Read for FloatBytes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preparation_preserves_channel_order_clipping_and_partial_blocks() {
+        for channels in [1, 2, 3, 6] {
+            let samples: Vec<f32> = [-0., -0., -1.25, 0.75, 1.5, -0.25, 0.5]
+                .into_iter()
+                .cycle()
+                .take(32_769 * channels)
+                .collect();
+            let pcm = std::thread::scope(|scope| {
+                let mut encoder = PcmEncoder::start(scope, MODEL_RATE, channels).unwrap();
+                for packet in samples.chunks(113 * channels) {
+                    encoder.push(packet).unwrap();
+                }
+                encoder.finish().unwrap()
+            });
+            assert_eq!(pcm.len(), 32_769 * 4);
+            for (frame, bytes) in samples.chunks_exact(channels).zip(pcm.chunks_exact(4)) {
+                let sum = frame.iter().fold(0., |s, v| s + v.clamp(-1., 1.));
+                assert_eq!(bytes, (sum / channels as f32).to_le_bytes());
+            }
+        }
+    }
 
     #[test]
     fn oversized_preparation_keeps_the_complete_waveform_and_no_partial_pcm() {

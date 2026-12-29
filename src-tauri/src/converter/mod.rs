@@ -232,6 +232,7 @@ impl Converter {
     fn import(&self, paths: Vec<PathBuf>) -> drafts::Import {
         let mut output = drafts::Import::default();
         let mut seen = HashSet::new();
+        let single = paths.len() == 1;
         for path in paths {
             if !seen.insert(path.clone()) {
                 continue;
@@ -245,8 +246,13 @@ impl Converter {
             }
             .map_err(|e| e.to_string())
             .and_then(|(info, pcm)| {
-                let key = self.store()?.import(&path, info)?;
+                let (key, created) = self.store()?.import(&path, &info)?;
                 self.remember_audio(&key, pcm);
+                // The scan just hashed and validated this recording. A batch
+                // or reopened draft still needs the normal link check on selection.
+                if single && created {
+                    output.waveform = Some(Waveform::new(info, None));
+                }
                 Ok(key)
             });
             match result {
@@ -411,6 +417,16 @@ pub struct Waveform {
     link_error: Option<String>,
 }
 
+impl Waveform {
+    fn new(info: AudioInfo, link_error: Option<String>) -> Self {
+        Self {
+            peaks: info.peaks,
+            peak_bin_us: info.peak_bin_us,
+            link_error,
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn converter_waveform(
     service: State<'_, Converter>,
@@ -423,11 +439,7 @@ pub async fn converter_waveform(
             (store.info(&draft_id)?, store.draft(&draft_id)?.path)
         };
         let link_error = info.verify_source(&path).err().map(|e| e.to_string());
-        Ok(Waveform {
-            peaks: info.peaks,
-            peak_bin_us: info.peak_bin_us,
-            link_error,
-        })
+        Ok(Waveform::new(info, link_error))
     })
     .await
 }
@@ -517,8 +529,9 @@ pub async fn converter_hardware(service: State<'_, Converter>) -> Result<devices
 pub async fn converter_prepare(
     service: State<'_, Converter>,
     selection: Option<startup::Selection>,
+    opening: Option<startup::Opening>,
 ) -> Result<()> {
-    service.prepare(selection).await
+    service.prepare(selection, opening).await
 }
 
 #[tauri::command]

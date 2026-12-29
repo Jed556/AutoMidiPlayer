@@ -49,6 +49,9 @@ jobs:
         run: command -v ninja || brew install ninja
       - name: Build the standalone CPU kit without model weights
         run: node scripts/build-transcriber.mjs
+      - name: Verify Windows model reads without model weights
+        if: runner.os == 'Windows'
+        run: ctest --test-dir target/transcription/build -R windows-gguf-reader --no-tests=error --output-on-failure
       - name: Verify the packaged worker and AMP round trips
         shell: bash
         run: |

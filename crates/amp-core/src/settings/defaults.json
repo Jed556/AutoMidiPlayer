@@ -4,6 +4,7 @@
   "midiTranscription": {
     "processingDevice": "auto",
     "cpuThreads": null,
+    "preloadModels": true,
     "modelRetention": "adaptive",
     "modelRetentionSeconds": 120,
     "playbackProtection": true,

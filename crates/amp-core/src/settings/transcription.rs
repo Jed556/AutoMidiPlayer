@@ -8,7 +8,7 @@ fn valid(key: &str, value: &Value) -> bool {
                 Some("alwaysAsk" | "keepConverting" | "stopConversion")
             ) || key == "whenModelCanPause" && value == "pauseConversion"
         }
-        "playbackProtection" | "paceWhenBackgrounded" => value.is_boolean(),
+        "playbackProtection" | "paceWhenBackgrounded" | "preloadModels" => value.is_boolean(),
         "resumeDelaySeconds" | "modelRetentionSeconds" => {
             value.as_u64().is_some_and(|n| n < 100 * 3600)
         }
@@ -57,6 +57,24 @@ pub(super) fn validate_patch(patch: &Value) -> Result<(), String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn model_preloading_defaults_on_and_only_accepts_booleans() {
+        for value in [json!(null), json!("false"), json!(0), json!({})] {
+            let mut doc = json!({"midiTranscription":{"preloadModels":value}});
+            assert!(validate_patch(&doc).is_err());
+            normalize(&mut doc);
+            assert_eq!(doc["midiTranscription"]["preloadModels"], true);
+        }
+        for enabled in [true, false] {
+            let mut doc =
+                json!({"midiTranscription":{"preloadModels":enabled,"modelRetention":"immediate"}});
+            validate_patch(&doc).unwrap();
+            normalize(&mut doc);
+            assert_eq!(doc["midiTranscription"]["preloadModels"], enabled);
+            assert_eq!(doc["midiTranscription"]["modelRetention"], "immediate");
+        }
+    }
 
     #[test]
     fn idle_retention_is_separate_from_playback_resume() {

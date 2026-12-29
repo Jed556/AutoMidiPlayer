@@ -14,11 +14,13 @@ impl Fixture {
         Self(path)
     }
     fn wav(&self) -> PathBuf {
+        self.stereo(44_100, 5 * 44_100)
+    }
+    fn stereo(&self, rate: u32, frames: u32) -> PathBuf {
         // Stereo test signal whose frequency changes with position, so an
         // inaccurate seek cannot pass by matching a repeating waveform.
         let path = self.0.join("input.WAV");
-        let rate = 44100u32;
-        let bytes = 5 * rate * 4;
+        let bytes = frames * 4;
         let mut data = Vec::new();
         data.extend(b"RIFF");
         data.extend((bytes + 36).to_le_bytes());
@@ -27,7 +29,7 @@ impl Fixture {
         data.extend((rate * 4).to_le_bytes());
         data.extend(b"\x04\0\x10\0data");
         data.extend(bytes.to_le_bytes());
-        for i in 0..rate * 5 {
+        for i in 0..frames {
             let t = i as f64 / rate as f64;
             let n = (12000. * (std::f64::consts::TAU * t * (202. + t * 115.)).sin()) as i16;
             data.extend(n.to_le_bytes());
@@ -98,6 +100,32 @@ fn check_audio(path: &Path) {
         .0
         .iter()
         .any(|v| f32::from_le_bytes(*v) > 0.2));
+}
+
+#[test]
+fn fractional_peak_bins_match_streaming_across_packet_splits_and_compaction() {
+    let dir = Fixture::new();
+    // 110.25 frames per initial bin. Pass 8192 bins and leave a partial tail.
+    let path = dir.stereo(11_025, 87 * 11_025 + 1);
+    let (info, prepared) = AudioInfo::inspect_for_conversion(&path).unwrap();
+    let mut pcm = Vec::new();
+    let original = info
+        .inference_input(&path)
+        .unwrap()
+        .stream(&mut pcm, &AtomicBool::new(false))
+        .unwrap();
+    let expected: Vec<_> = original
+        .peaks
+        .chunks(2)
+        .map(|pair| {
+            let [a, b] = pair[0];
+            let [c, d] = *pair.last().unwrap();
+            [a.min(c), b.max(d)]
+        })
+        .collect();
+    assert_eq!(info.peak_bin_us, 20_000);
+    assert_eq!(info.peaks, expected);
+    assert!(prepared.unwrap().as_bytes() == pcm);
 }
 
 #[test]

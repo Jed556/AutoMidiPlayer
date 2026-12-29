@@ -700,6 +700,8 @@ export const zhCN: TranslationSchema = {
     delay: '空闲多久后恢复（时:分:秒）',
     delayHint: '游戏演奏结束或松开最后一个实时按键后开始计时。手动暂停后需点击继续。',
     whenFocused: '所选游戏处于前台时',
+    preloadModels: '打开音频时预加载模型',
+    preloadModelsHint: '在后台加载所选模型，加快转录启动速度。一分钟内未使用的模型会自动卸载。',
     keepLoaded: '转录后，模型应保留在内存中多久？',
     keepLoadedHint: '保留已加载的模型可以更快开始下次转录。大型模型可能会占用数 GB 的内存或显存。',
     adaptive: '自适应',

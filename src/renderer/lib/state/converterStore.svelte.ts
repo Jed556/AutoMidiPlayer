@@ -154,6 +154,7 @@ class ConverterStore {
   private selection = 0;
   private pollId = 0;
   private preparedKey?: string;
+  private openingPath?: string;
 
   async detect() {
     try { this.hardware = await api.converter.hardware(); }
@@ -185,6 +186,7 @@ class ConverterStore {
   setBackgrounded(hidden: boolean) {
     if (this.backgrounded === hidden) return;
     this.backgrounded = hidden;
+    this.preparedKey = undefined;
     void api.converter.visibility(this.attached && !hidden).catch(report);
     this.liveRead++;
     if (hidden) {
@@ -206,16 +208,32 @@ class ConverterStore {
   }
 
   private prepareSelection() {
-    if (!this.attached) return;
+    if (!this.attached || this.backgrounded) return;
     const choice = this.selected;
     const model = this.service ? undefined : choice?.local ? choice.entry : choice?.installed?.model;
-    const selection = model ? { modelId: choice!.entry.id, sha256: model.sha256 } : null;
+    let selection = model ? { modelId: choice!.entry.id, sha256: model.sha256 } : null;
+    let opening: { draftId?: string; versionId?: string } | null = null;
+    if (!this.operation && !this.executing && settingsStore.settings?.midiTranscription.preloadModels !== false) {
+      if (this.openingPath) {
+        // An existing path may reopen a completed score or a pinned older
+        // revision. Wait for import to resolve its draft before deciding.
+        if (selection && !this.drafts.some(d => d.path === this.openingPath)) opening = {};
+      } else if (this.draft) {
+        const v = this.version;
+        if (!v && selection) opening = { draftId: this.draft.id };
+        else if (v?.model && !v.remote && v.checkpoint?.canResume !== false &&
+            ['paused', 'pending', 'interrupted', 'incomplete'].includes(v.status)) {
+          selection = { modelId: v.model.model, sha256: v.model.sha256 };
+          opening = { draftId: this.draft.id, versionId: v.id };
+        }
+      }
+    }
     // Ignore unrelated snapshots and progress updates. A new visit, a
     // different selection or a replaced installation gets a fresh check.
-    const key = JSON.stringify(selection);
+    const key = JSON.stringify([selection, opening]);
     if (this.preparedKey === key) return;
     this.preparedKey = key;
-    void api.converter.prepare(selection).catch(() => {
+    void api.converter.prepare(selection, opening).catch(() => {
       if (this.preparedKey === key) this.preparedKey = undefined;
     });
   }
@@ -353,8 +371,9 @@ class ConverterStore {
     }
   }
 
-  private reload({ preferred, newest = false, versionId, recheckLink = false, animate = false }: {
+  private reload({ preferred, importedWaveform, newest = false, versionId, recheckLink = false, animate = false }: {
     preferred?: string;
+    importedWaveform?: Waveform;
     newest?: boolean;
     versionId?: string;
     recheckLink?: boolean;
@@ -391,7 +410,6 @@ class ConverterStore {
       if (!this.selected && !/^(local|published):/.test(this.selectedModel) && state.models.defaultModel) {
         this.chooseModel(state.models.defaultModel);
       }
-      this.prepareSelection();
       if (!this.executing || state.operation) this.operation = state.operation;
       else if (this.operation?.live) this.operation = { ...this.operation, live: null };
       if (this.backgrounded && !preferred) {
@@ -418,10 +436,13 @@ class ConverterStore {
           !!this.stream !== progressive || current?.status !== this.version?.status ||
           (!progressive && current?.remote?.sequence !== this.version?.remote?.sequence) ||
           (!this.version && draft?.versions.length)) {
-        await this.select(draft, follow ? target ?? draft?.versions.at(-1)?.id : current?.id, false, animate);
+        // A discarded import may have fallen back to a different draft.
+        const fresh = draft?.id === preferred ? importedWaveform : undefined;
+        await this.select(draft, follow ? target ?? draft?.versions.at(-1)?.id : current?.id, false, animate, fresh);
       } else {
         this.draft = draft;
         this.version = current ?? null;
+        this.prepareSelection();
         if (draft && this.comparison.expanded && !this.comparison.matches(draft)) this.closeComparison();
       }
       if (this.operation) this.scheduleProgress();
@@ -430,7 +451,7 @@ class ConverterStore {
     return next;
   }
 
-  async select(draft: Draft | null, versionId?: string, manual = true, animate = false) {
+  async select(draft: Draft | null, versionId?: string, manual = true, animate = false, fresh?: Waveform) {
     if (this.comparison.expanded) this.comparison.close();
     if (manual) {
       this.followRun = false;
@@ -445,6 +466,7 @@ class ConverterStore {
     this.draft = draft;
     const wanted = versionId ?? (draft && this.remembered.get(draft.id));
     this.version = draft?.versions.find(v => v.id === wanted) ?? draft?.versions.at(-1) ?? null;
+    this.prepareSelection();
     if (draft && this.version) this.remembered.set(draft.id, this.version.id);
     const finishing = previous && !changed && previous.versionId === this.version?.id && this.version.status === 'complete';
     if (!finishing) {
@@ -460,8 +482,8 @@ class ConverterStore {
         ? targets.filter(name => this.targets.includes(name) && this.selected?.entry.capabilities.instrumentTargeting)
         : [...targets];
       this.manualTargets = this.instruments.length > 0;
-      this.waveform = null;
     }
+    if (changed || fresh) this.waveform = fresh ?? null;
     if (!draft) return;
     const version = this.version;
     if (this.transport.versionId && this.transport.versionId !== version?.id) this.transport.beginSwitch();
@@ -597,17 +619,24 @@ class ConverterStore {
     if (!files.length) return;
     this.importing++;
     uiStore.activeTab = 'converter';
+    this.openingPath = files[0];
+    this.prepareSelection();
     try {
-      const { ids, errors } = await api.converter.importAudio(files);
+      const { ids, errors, waveform } = await api.converter.importAudio(files);
+      this.openingPath = undefined;
       if (ids.length) {
         this.followRun = false;
         this.deferredNewest = false;
         this.deferredVersion = undefined;
-        await this.reload({ preferred: ids[0], recheckLink: true });
+        await this.reload({ preferred: ids[0], importedWaveform: waveform, recheckLink: true });
       }
       if (errors.length) report(errors.join('\n'));
     } catch (error) { report(error); }
-    finally { this.importing--; }
+    finally {
+      this.importing--;
+      this.openingPath = undefined;
+      this.prepareSelection();
+    }
   }
 
   async discard(draft: Draft) {

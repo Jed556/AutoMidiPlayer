@@ -3,6 +3,45 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { compile } from 'svelte/compiler';
+import { prepareConfigurationStartup } from '../src/renderer/lib/backend/configurationStartup.ts';
+
+test('the first splash frame rechecks pending startup work and waits only while the backend is busy', async () => {
+  const main = readFileSync(new URL('../src/renderer/main.ts', import.meta.url), 'utf8');
+  const source = stripTypeScriptTypes(main.slice(main.indexOf('async function start()'), main.indexOf('void start().catch')))
+    .replaceAll('import(', 'load(');
+  const launch = new Function('prepareConfigurationStartup', 'load', 'events', `
+    const document = { querySelector() {}, getElementById() {} };
+    const window = { __TAURI_INTERNALS__: {} };
+    const startupProgress = { advanceStartup() {} }, nativeStartupProgress = {};
+    const requestAnimationFrame = fn => { events.push('frame'); fn(); };
+    const setTimeout = fn => { events.push('wait'); fn(); };
+    function bindBootWindowControls() {}
+    function stopBootProgress() {}
+    function setBackendReady() {}
+    ${source}
+    return start();
+  `);
+  for (const [first, later, expected] of [
+    [{ ready: true }, [], ['read', 'show', 'frame', 'mount']],
+    [{ ready: false }, [true], ['read', 'show', 'frame', 'read', 'mount']],
+    [{ ready: false, configurationReviewRequired: null }, [true], ['read', 'show', 'frame', 'read', 'mount']],
+    [{ ready: false }, [false, true], ['read', 'show', 'frame', 'read', 'wait', 'read', 'mount']],
+  ]) {
+    const events = [];
+    const statuses = [first, ...later.map(ready => ({ ready }))];
+    await launch(prepareConfigurationStartup, async () => ({
+      getCurrentWindow: () => ({ show() { events.push('show'); } }),
+      invoke: async command => {
+        assert.equal(command, 'get_startup_status');
+        assert.ok(statuses.length, 'unexpected status read');
+        events.push('read');
+        return { configurationReviewRequired: false, ...statuses.shift() };
+      },
+      mountApplication: () => events.push('mount'),
+    }), events);
+    assert.deepEqual(events, expected);
+  }
+});
 
 function runtimeHarness(autoCheckUpdates) {
   const app = readFileSync(new URL('../src/renderer/App.svelte', import.meta.url), 'utf8');

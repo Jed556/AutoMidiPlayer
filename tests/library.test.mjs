@@ -288,6 +288,8 @@ test('opening audio creates only linked drafts until the user requests conversio
   const selection = { modelId: request.modelId, sha256: request.sha256 };
   await api.converter.prepare(selection);
   await api.converter.visibility(true);
+  await api.converter.prepare(selection, {});
+  await api.converter.prepare(selection, { draftId: 'draft', versionId: 'original' });
   await api.converter.prepare(null);
   await api.converter.execute(request);
   await api.converter.cancel('attempt');
@@ -296,6 +298,8 @@ test('opening audio creates only linked drafts until the user requests conversio
     ['converter_preview', { draftId: 'draft', request: { action: 'stop' } }],
     ['converter_prepare', { selection }],
     ['converter_visibility', { visible: true }],
+    ['converter_prepare', { selection, opening: {} }],
+    ['converter_prepare', { selection, opening: { draftId: 'draft', versionId: 'original' } }],
     ['converter_prepare', { selection: null }],
     ['converter_execute', { request }],
     ['converter_cancel', { attempt: 'attempt' }],

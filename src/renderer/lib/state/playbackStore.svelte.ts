@@ -363,6 +363,7 @@ class PlaybackStore {
       await uiStore.init();
       onProgress?.('startup.songsAndGames');
       await gameStore.init();
+      await settingsStore.midiFolderReady;
       libraryStore.onSongsUnavailable = async (ids) => {
         await this.prepareSongRemoval(ids);
       };

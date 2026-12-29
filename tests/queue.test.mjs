@@ -540,6 +540,21 @@ test('a replacement file refreshes the resolved base key without retuning playba
   assert.deepEqual(songSettingsWrites, []);
 });
 
+test('startup restores games during the folder scan and reads songs only after it finishes', async () => {
+  const { player, settingsStore, gameStore, libraryStore } = await createPlayer();
+  const scan = Promise.withResolvers();
+  const events = [];
+  settingsStore.midiFolderReady = scan.promise;
+  gameStore.init = async () => { events.push('games'); };
+  libraryStore.init = async () => { events.push('songs'); };
+  const starting = player.initialize();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ['games']);
+  scan.resolve();
+  await starting;
+  assert.deepEqual(events, ['games', 'songs']);
+});
+
 test('replaying a replaced song reads the new file and key after playback ends, including after a pause', async () => {
   let reportState;
   const reads = [];

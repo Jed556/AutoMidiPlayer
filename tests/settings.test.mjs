@@ -523,16 +523,54 @@ test('startup watches the saved MIDI folder before scanning changes made while t
     return scan(path);
   };
   await h.store.init();
+  await h.store.midiFolderReady;
   assert.deepEqual(h.folderCalls, [['watch', 'C:/Music'], ['scan', 'C:/Music']]);
   assert.deepEqual(scanOptions, { includeSongs: false });
   const disabled = await harness({ midiFolder: 'C:/Music', autoScanMidiFolder: false });
   await disabled.store.init();
+  await disabled.store.midiFolderReady;
   assert.deepEqual(disabled.folderCalls, [['watch', null]]);
+});
+
+test('startup reads preferences and the data directory while the platform query is pending', async () => {
+  const h = await harness({ midiFolder: 'C:/Music', autoScanMidiFolder: true });
+  const platform = Promise.withResolvers();
+  const calls = [];
+  h.api.system = { getSnapshot: () => platform.promise };
+  const read = h.api.settings.getSettings;
+  h.api.settings.getSettings = () => { calls.push('settings'); return read(); };
+  h.api.settings.getDataDirectory = async () => { calls.push('directory'); return 'C:/Data'; };
+  const loading = h.store.init();
+  await settle();
+  assert.deepEqual(calls.sort(), ['directory', 'settings']);
+  assert.deepEqual(h.folderCalls, []);
+  platform.resolve({ environment: { desktopSession: 'windows' } });
+  await loading;
+  await h.store.midiFolderReady;
+  assert.equal(h.store.dataLocationPath, 'C:/Data');
+  assert.equal(h.store.isWindows, true);
+  assert.deepEqual(h.folderCalls, [['watch', 'C:/Music'], ['scan', 'C:/Music']]);
+});
+
+test('settings are ready while the startup folder scan is pending', async () => {
+  const h = await harness({ midiFolder: 'C:/Music', autoScanMidiFolder: true });
+  const scan = Promise.withResolvers();
+  h.api.songs.scanFolder = () => scan.promise;
+  await h.store.init();
+  let done = false;
+  const ready = h.store.midiFolderReady.then(() => { done = true; });
+  await settle();
+  assert.deepEqual(h.folderCalls, [['watch', 'C:/Music']]);
+  assert.equal(done, false);
+  scan.resolve([]);
+  await ready;
+  assert.equal(done, true);
 });
 
 test('folder changes, toggles, clearing, and reset keep the watcher in sync', async () => {
   const h = await harness({ midiFolder: 'C:/Music' });
   await h.store.init();
+  await h.store.midiFolderReady;
   h.folderCalls.length = 0;
   h.store.update('autoScanMidiFolder', false);
   await settle();
@@ -854,6 +892,18 @@ test('Windows hotkey sync keeps its native bindings and does not invoke a portal
   assert.deepEqual(calls.map(call => call[0]), [true, false, true]);
   assert.ok(calls.every(call => call[1] === h.store.settings.hotkeys));
   assert.deepEqual(h.errors, []);
+});
+
+test('preloading starts enabled and can change independently of retention', async () => {
+  const { store, api } = await harness();
+  const writes = [];
+  api.settings.updateSettings = async patch => { writes.push(patch); return true; };
+  const prefs = store.settings.midiTranscription;
+  assert.equal(prefs.preloadModels, true);
+  await store.setTranscription('preloadModels', false);
+  assert.equal(prefs.preloadModels, false);
+  assert.equal(prefs.modelRetention, 'adaptive');
+  assert.deepEqual(writes, [{ midiTranscription: { preloadModels: false } }]);
 });
 
 test('model retention remembers the custom time across modes without changing the playback delay', async () => {

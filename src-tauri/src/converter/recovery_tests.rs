@@ -20,7 +20,13 @@ fn moved_original_keeps_identity_and_different_bytes_cannot_replace_it() {
     let changed = temp.path().join("changed.wav");
     recording(&first, 15);
     recording(&changed, 16);
-    let id = c.import(vec![first.clone()]).ids.remove(0);
+    let mut imported = c.import(vec![first.clone()]);
+    let id = imported.ids.remove(0);
+    let wave = imported.waveform.unwrap();
+    let saved = c.store().unwrap().info(&id).unwrap();
+    assert_eq!(wave.peaks, saved.peaks);
+    assert_eq!(wave.peak_bin_us, saved.peak_bin_us);
+    assert!(wave.link_error.is_none());
     fs::rename(&first, &moved).unwrap();
     let store = c.store().unwrap();
     assert!(store.info(&id).unwrap().verify_source(&first).is_err());
@@ -256,11 +262,30 @@ fn real_desktop_recovery_through_idle_pause_park_and_restart() {
         (id, old)
     });
     let restart = Converter::new(temp.path().into());
+    restart.configure(&serde_json::json!({}));
+    restart.0.startup.visibility(true);
+    block_on(
+        restart.prepare(
+            Some(
+                serde_json::from_value(serde_json::json!({
+                    "modelId":medium.id, "sha256":medium.sha256
+                }))
+                .unwrap(),
+            ),
+            Some(
+                serde_json::from_value(serde_json::json!({"draftId":key, "versionId":id})).unwrap(),
+            ),
+        ),
+    )
+    .unwrap();
+    assert_eq!(restart.0.startup.idle_reused(), Some(false));
+    assert!(restart.progress().unwrap().is_none());
     let settings = Processing {
         cpu_threads: std::num::NonZeroUsize::new(1),
         ..Default::default()
     };
     block_on(restart.execute(request(Some(id.clone())), settings)).unwrap();
+    assert_eq!(restart.0.startup.idle_reused(), Some(true));
     let store = restart.store().unwrap();
     let draft = store.draft(&key).unwrap();
     let result = store.result(&key, &id).unwrap();

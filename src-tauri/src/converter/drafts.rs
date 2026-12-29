@@ -155,6 +155,8 @@ impl Draft {
 pub struct Import {
     pub ids: Vec<String>,
     pub errors: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waveform: Option<super::Waveform>,
 }
 
 impl Store {
@@ -246,7 +248,8 @@ impl Store {
             .ok_or_else(|| "The draft waveform is missing.".into())
     }
 
-    pub fn import(&self, path: &Path, info: AudioInfo) -> Result<String> {
+    /// Return the draft ID and whether we just wrote its waveform.
+    pub fn import(&self, path: &Path, info: &AudioInfo) -> Result<(String, bool)> {
         info.validate_link(path).map_err(|e| e.to_string())?;
         for draft in self.drafts()? {
             if draft.path == path
@@ -254,7 +257,7 @@ impl Store {
                     saved.source_hash == info.source_hash && saved.validate_link(path).is_ok()
                 })
             {
-                return Ok(draft.id);
+                return Ok((draft.id, false));
             }
         }
         let key = id()?;
@@ -274,12 +277,12 @@ impl Store {
             last_number: 0,
         };
         let waveform = self.draft_file(&key, "waveforms")?;
-        write(&waveform, &info)?;
+        write(&waveform, info)?;
         if let Err(e) = self.save(&draft) {
             let _ = fs::remove_file(waveform);
             return Err(e);
         }
-        Ok(key)
+        Ok((key, true))
     }
 
     pub fn locate(&self, key: &str, path: &Path, info: AudioInfo) -> Result<bool> {

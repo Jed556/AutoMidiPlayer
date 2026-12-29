@@ -698,6 +698,8 @@ export const enUS = {
     delay: 'Resume after inactivity (HH:MM:SS)',
     delayHint: 'The timer starts when game playback ends or the last live key is released. A manual pause always waits for Continue.',
     whenFocused: 'When the selected game has focus',
+    preloadModels: 'Preload models when opening audio',
+    preloadModelsHint: 'Load the selected model in the background for a faster start. Unused models unload after one minute.',
     keepLoaded: 'How long should models stay loaded?',
     keepLoadedHint: 'Keeping a model loaded speeds up the next transcription, but large models can use several GB of RAM or GPU memory.',
     adaptive: 'Adaptive',

@@ -10,6 +10,10 @@ The desktop decoder accepts MP3, WAV, AIFF, FLAC, Ogg Vorbis, Ogg Opus, AAC, M4A
 
 **Models** lists Small, Medium (default) and Large. Click a name to choose a model, the download icon to install it, or the trash icon to remove an AMP-managed installation. A highlighted row marks the selection. **Download & Transcribe** installs the selected model and starts transcribing. If the model is already installed, choose **Transcribe**. Leave automatic instrument detection on or select the instruments to look for. The native job continues when you leave the page.
 
+**Settings → MIDI Transcription → Preload models when opening audio** is on by default. AMP can load the selected local model while it prepares the waveform. Click **Transcribe** whenever you’re ready. A click during loading uses the work already in progress.
+
+Reopening unfinished work prepares the saved model revision and processing device for **Continue**. Completed versions open for review. Preloading never downloads weights, contacts a provider or sends the recording to the worker. An unused preload expires after one minute. Leaving Transcription, changing the selected model or turning off preloading releases it sooner.
+
 ### Pause, continue and recover a draft
 
 Use **Pause** beside the model picker to pause transcription. The player’s **Pause** button only pauses listening. **Pausing…** means the worker is finishing a step. Once paused, **Continue** starts from the last saved update. A manual pause stays paused until you continue it, even after starting AMP again.
@@ -27,7 +31,7 @@ Under **Settings → MIDI Transcription → How long should models stay loaded?*
 - **Unload immediately** releases the model after completion or once a manual pause is safely saved.
 - **Custom duration** uses hours, minutes and seconds. Changing it also updates the deadline for a model already waiting. The clock starts at completion or the confirmed pause.
 
-AMP keeps at most one idle local model. When you choose a different model, you have up to 10 seconds to switch back and reuse the previous one. If a job is running, it finishes on its original model before those 10 seconds begin. Starting a new transcription with another model skips the wait. An earlier unload deadline, a processing device change, a game, live MIDI or low memory can release an idle model sooner. Downloaded weights stay on disk. Provider services manage their own memory.
+AMP keeps at most one idle local model. After a transcription, choosing a different model gives you up to 10 seconds to switch back and reuse the previous one. If a job is running, it finishes on its original model before those 10 seconds begin. Starting a new transcription with another model skips the wait. An earlier unload deadline, a processing device change, a game, live MIDI or low memory can release an idle model sooner. Downloaded weights stay on disk. Provider services manage their own memory.
 
 Opening Transcription checks the selected installed model in the background and caches the available processors for up to five minutes. A file change invalidates the corresponding check. Import prepares mono audio for the first recording in a batch while building its waveform. AMP holds up to 32 MiB of prepared audio in memory for five minutes after its last use. Longer recordings use streaming input. Drafts still link to the original file. These steps never start transcription or upload audio.
 
@@ -178,6 +182,12 @@ Use `--variants` for runtime selection among x86-64-v2, F16C and x86-64-v3. This
 Use `--gpu` with a Vulkan SDK on Windows/Linux, or Metal on Apple Silicon. Use CPU on Intel Macs. Accelerated kits have a `-vulkan` or `-metal` directory suffix. Each portable build stages its own worker in the same Tauri sidecar location, so build the desired backend last. Use `amp-muscriptor --devices` from the chosen kit to see that build's device indices.
 
 The CLI accepts `--device cpu`, `auto` or an explicit device index. The CPU budget defaults to half the available logical threads rounded down, with a minimum of one. A manual value is capped at the current available count. GPU jobs use this budget for CPU-side work. `--gpu-duty 25` experiments with waiting for three times the preceding chunk's work after flushing its notes. It leaves the final chunk untouched. This is a processing-time target. Initialization and individual kernels may still cause spikes. CPU jobs do not wait for a GPU budget.
+
+### Windows model loading
+
+MSVC and clang-cl builds use [a Windows patch](windows-gguf.patch) to read each tensor in one bulk request. CMake patches a copy of the pinned loader in the build directory and stops if the patch no longer applies. The checkout stays clean. Model verification, upload progress, cancellation and the engine identifier used for saved drafts are unchanged.
+
+After changing the reader, rebuild the staged worker before packaging. For a Windows x64 Vulkan build, run `pnpm build:transcriber --gpu --variants --worker-only`. The [reader regression test](VERIFICATION.md#windows-model-reader) runs against the Windows CPU build without downloading weights.
 
 ## Protocol and checks
 

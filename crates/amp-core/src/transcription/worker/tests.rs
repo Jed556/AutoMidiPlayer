@@ -143,6 +143,82 @@ fn fixture() -> (PathBuf, ModelFile, PathBuf) {
 }
 
 #[test]
+fn invalid_preload_does_not_publish_a_worker_or_cache_a_bad_digest() {
+    let file = std::env::temp_dir().join(format!("amp-preload-{}", uuid::Uuid::new_v4()));
+    std::fs::write(&file, b"wrong").unwrap();
+    let model = ModelFile::linked(file.clone(), "test".into(), "v1".into(), 5, "a".repeat(64));
+    let worker = file.with_extension("absent");
+    let verifier = std::sync::Arc::<ModelVerifier>::default();
+    let mut session =
+        WorkerSession::preload(verifier.clone(), &worker, model.clone(), Device::Cpu).unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    while session.preloading() {
+        assert!(Instant::now() < until);
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!session.check_idle());
+    assert!(matches!(
+        verifier.verify(&model, &AtomicBool::new(false)),
+        Err(TranscriptionError::Integrity(_))
+    ));
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+#[ignore = "requires a staged worker, installed Medium and generated audio"]
+fn preload_hands_off_once_and_rejects_another_device() {
+    let (worker, model, audio) = fixture();
+    let cancel = AtomicBool::new(false);
+    let job = Job::new(&model, &audio);
+    let preload = |device| {
+        WorkerSession::preload(std::sync::Arc::default(), &worker, model.clone(), device).unwrap()
+    };
+    let mut immediate = preload(job.device);
+    assert!(immediate.matches(&worker, &model, job.device));
+    assert!(!immediate.matches(&worker, &model, Device::Cpu));
+    let mut other_revision = model.clone();
+    other_revision.revision.push_str("-changed");
+    assert!(!immediate.matches(&worker, &other_revision, job.device));
+    let mut loaded = 0;
+    let reference = immediate
+        .transcribe(&worker, &job, None, &cancel, |p| {
+            if matches!(p, Progress::Loaded { .. }) {
+                loaded += 1;
+            }
+        })
+        .unwrap();
+    assert_eq!(loaded, 1);
+    assert!(immediate.reused());
+    drop(immediate);
+    let mut ready = preload(job.device);
+    let deadline = Instant::now() + Duration::from_secs(45);
+    while ready.preloading() {
+        assert!(Instant::now() < deadline);
+        assert!(ready.check_idle());
+        thread::sleep(Duration::from_millis(25));
+    }
+    assert!(ready.check_idle());
+    assert!(ready.matches(&worker, &model, job.device));
+    assert_eq!(
+        ready
+            .transcribe(&worker, &job, None, &cancel, |_| {})
+            .unwrap(),
+        reference
+    );
+    assert!(ready.reused());
+    drop(ready);
+    let mut other = preload(Device::Cpu);
+    assert_ne!(job.device, Device::Cpu);
+    assert_eq!(
+        other
+            .transcribe(&worker, &job, None, &cancel, |_| {})
+            .unwrap(),
+        reference
+    );
+    assert!(!other.reused());
+}
+
+#[test]
 #[ignore = "requires a staged GPU worker, installed Medium and generated audio"]
 fn session_reuses_model_only_and_recovers_from_idle_exit() {
     let (worker, model, audio) = fixture();

@@ -71,6 +71,12 @@
 {#if hardware?.warning}<small class="warning">{hardware.warning}</small>{/if}
 
 <div class="control">
+  <ToggleSwitch label={t('converter.preloadModels')}
+    checked={prefs.preloadModels} onchange={v => update('preloadModels', v)} />
+  <small>{t('converter.preloadModelsHint')}</small>
+</div>
+
+<div class="control">
   <span>{t('converter.keepLoaded')}</span>
   <div>
     <Dropdown width="100%" portalMenu ariaLabel={t('converter.keepLoaded')}

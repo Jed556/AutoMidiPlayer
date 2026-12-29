@@ -91,14 +91,18 @@ class SettingsStore {
 
   async init() {
     try {
-      if (api.system) {
-        const { desktopSession } = (await api.system.getSnapshot()).environment;
+      const [system, dataDirectory, remote] = await Promise.all([
+        api.system?.getSnapshot(),
+        api.settings.getDataDirectory(),
+        api.settings.getSettings(),
+      ]);
+      if (system) {
+        const { desktopSession } = system.environment;
         this.isWindows = desktopSession === 'windows';
         this.isMacOS = desktopSession === 'macos';
         this.isWayland = desktopSession === 'wayland';
       }
-      this.dataLocationPath = await api.settings.getDataDirectory();
-      const remote = await api.settings.getSettings();
+      this.dataLocationPath = dataDirectory;
       if (remote) {
         this.settings = {
           ...createDefaultSettings(), ...remote,
@@ -131,7 +135,9 @@ class SettingsStore {
       await telemetry.setEnabled(this.settings.telemetryOptIn);
       logger.setVerbosity(this.settings.crashLogVerbosity);
       logger.setDebugMode(this.settings.debugModeEnabled);
-      await this.syncMidiFolder();
+      // Restore the interface and games while the native folder scan runs.
+      // Playback waits for this scan before reading the library.
+      void this.syncMidiFolder();
     } catch (err) {
       console.warn('[SettingsStore] Failed to load persisted settings:', err);
     }
@@ -430,6 +436,10 @@ class SettingsStore {
   }
 
   // --- MIDI Folder ---
+
+  get midiFolderReady() {
+    return this.folderSync;
+  }
 
   syncMidiFolder() {
     const folder = this.settings.autoScanMidiFolder ? this.settings.midiFolder.trim() : '';

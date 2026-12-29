@@ -24,6 +24,8 @@
 
 The conversion controls in Alerts share `midiTranscription.whenModelCanPause` and `midiTranscription.whenModelCannotPause` with MIDI Transcription. AMP stores no duplicate choices under `alerts`. The defaults are `pauseConversion` and `alwaysAsk`, respectively. Turning off `playbackProtection` preserves both choices and `resumeDelaySeconds` (300 by default).
 
+`midiTranscription.preloadModels` defaults to `true`. Opening audio or returning to an unfinished draft can load the local model before Transcribe or Continue. The unused preload expires after one minute or on leaving Transcription. This switch is independent of `modelRetention`, which controls how long a model stays loaded after a job finishes or pauses. AMP stores no preload status in `state.json`.
+
 ## Game selections
 
 AMP stores `activeGameId`, `selectedInstrumentIds` and `selectedLayoutIds` under `game` in `state.json`. Each field appears only when saved. AMP moves older root-level selections into `game` on startup. If a field appears in both places, the value under `game` wins. Resetting preferences preserves these selections.

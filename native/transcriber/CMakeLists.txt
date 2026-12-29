@@ -41,6 +41,37 @@ else()
 endif()
 
 add_subdirectory("${AMP_SOURCES}/engine/cpp" engine)
+
+if(MSVC)
+    # Keep the pinned checkout clean. Work in the build tree, normalize line
+    # endings and fail configuration if the upstream loader stops matching.
+    find_package(Git REQUIRED)
+    set(reader_dir "${CMAKE_CURRENT_BINARY_DIR}/windows-gguf")
+    set(upstream "${AMP_SOURCES}/engine/cpp/src/gguf_file.cpp")
+    configure_file("${upstream}" "${reader_dir}/gguf_file.cpp" @ONLY NEWLINE_STYLE LF)
+    configure_file(windows-gguf.patch "${reader_dir}/reader.patch" @ONLY NEWLINE_STYLE LF)
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_BINARY_DIR}"
+            "${GIT_EXECUTABLE}" apply --no-index reader.patch
+        WORKING_DIRECTORY "${reader_dir}"
+        COMMAND_ERROR_IS_FATAL ANY)
+
+    # Only replace the compilation unit. Keep the engine's own flags and includes.
+    configure_file("${reader_dir}/gguf_file.cpp" "${CMAKE_CURRENT_BINARY_DIR}/gguf_file.cpp" COPYONLY)
+    set_source_files_properties("${upstream}" TARGET_DIRECTORY muscriptor_ggml PROPERTIES HEADER_FILE_ONLY TRUE)
+    target_sources(muscriptor_ggml PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gguf_file.cpp")
+
+    # The CPU kit exercises the loader shared by both Windows backends.
+    if(NOT GGS_VULKAN)
+        enable_testing()
+        add_executable(amp-gguf-reader-test tests/gguf_reader.cpp)
+        target_include_directories(amp-gguf-reader-test PRIVATE "${AMP_SOURCES}/engine/cpp/src")
+        target_link_libraries(amp-gguf-reader-test PRIVATE muscriptor_ggml)
+        target_compile_options(amp-gguf-reader-test PRIVATE /W4 /utf-8)
+        add_test(NAME windows-gguf-reader COMMAND amp-gguf-reader-test)
+    endif()
+endif()
+
 add_executable(amp-muscriptor main.cpp)
 target_link_libraries(amp-muscriptor PRIVATE muscriptor_ggml)
 target_compile_features(amp-muscriptor PRIVATE cxx_std_23)

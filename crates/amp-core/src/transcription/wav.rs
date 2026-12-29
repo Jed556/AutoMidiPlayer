@@ -300,6 +300,27 @@ impl Resampler {
         self.window.push(sample);
     }
 
+    pub fn push_interleaved(&mut self, samples: &[f32], channels: usize) {
+        let clamp = |v: f32| v.clamp(-1., 1.);
+        // Match Format::mono_and_peaks, including the initial addition to
+        // positive zero. The common layouts avoid a loop for every frame.
+        match channels {
+            1 => self.window.extend(samples.iter().map(|&v| 0. + clamp(v))),
+            2 => self.window.extend(
+                samples
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&[l, r]| (0. + clamp(l) + clamp(r)) * 0.5),
+            ),
+            _ => self.window.extend(
+                samples
+                    .chunks_exact(channels)
+                    .map(|frame| frame.iter().fold(0., |sum, &v| sum + clamp(v)) / channels as f32),
+            ),
+        }
+    }
+
     pub fn encode(&mut self, last: bool, encoded: &mut Vec<u8>) {
         let radius = self.filter.radius;
         let consumed = self.base + (self.window.len() - radius) as u64;

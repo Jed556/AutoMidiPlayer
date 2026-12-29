@@ -20,6 +20,12 @@ export function probeWorker(path, run = execFileSync) {
     encoding: 'utf8', windowsHide: true, timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
   if (query('--engine-id') !== engineId) throw new Error('Incompatible transcription worker. Rebuild with pnpm build:transcriber.');
+  let features;
+  try { features = query('--session-features').split(/\s+/); }
+  catch { features = []; } // Older workers don't implement this query.
+  if (!features.includes('preload')) {
+    throw new Error('Worker lacks model preloading. Rebuild with pnpm build:transcriber.');
+  }
   if (!/^\d+\s+CPU\s+/m.test(query('--devices'))) throw new Error('Transcription worker has no CPU fallback');
   if (!/\bacoustic_piano\b/.test(query('--instruments'))) throw new Error('Transcription worker is missing its instrument list');
   const [id, instruments, ...devices] = query('--runtime').split(/\r?\n/);

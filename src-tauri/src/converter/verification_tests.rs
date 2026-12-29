@@ -107,6 +107,99 @@ fn playback(label: &str, font: &Arc<SoundFont>) {
 }
 
 #[test]
+#[ignore = "requires a packaged worker, Medium, a generated signal and free memory"]
+fn real_desktop_preload_is_optional_and_hands_off_without_transcribing() {
+    let (_temp, c, medium, key) = desktop_fixture();
+    let hint = |draft: bool| {
+        let selected = json!({"modelId": medium.id, "sha256": medium.sha256});
+        let open = if draft {
+            json!({"draftId": key})
+        } else {
+            json!({})
+        };
+        block_on(c.prepare(
+            Some(serde_json::from_value(selected).unwrap()),
+            Some(serde_json::from_value(open).unwrap()),
+        ))
+        .unwrap();
+    };
+    let cache = &c.0.startup;
+    c.configure(&json!({"midiTranscription":{"preloadModels":false}}));
+    cache.visibility(true);
+    hint(false);
+    assert!(cache.idle_reused().is_none());
+    c.configure(&json!({}));
+    cache.visibility(false);
+    hint(true);
+    assert!(cache.idle_reused().is_none());
+    cache.visibility(true);
+    c.observe_focus(true, None);
+    hint(false);
+    assert!(cache.idle_reused().is_none());
+    c.observe_focus(false, None);
+    hint(false);
+    assert_eq!(cache.idle_reused(), Some(false));
+    cache.visibility(false);
+    assert!(cache.idle_reused().is_none());
+    cache.visibility(true);
+    let start = Instant::now();
+    hint(true);
+    while !cache.preload_ready() {
+        assert!(start.elapsed() < Duration::from_secs(45) && cache.idle_reused().is_some());
+        thread::sleep(Duration::from_millis(10));
+    }
+    record(json!({"event":"preloadReady", "ms":start.elapsed().as_millis()}));
+    assert!(c.progress().unwrap().is_none());
+    assert!(c.store().unwrap().draft(&key).unwrap().versions.is_empty());
+    let run = || {
+        block_on(c.execute(probe_request(&key, &medium, None), Processing::default())).unwrap();
+        assert_eq!(cache.idle_reused(), Some(true));
+        let store = c.store().unwrap();
+        let draft = store.draft(&key).unwrap();
+        let v = draft.versions.last().unwrap();
+        assert_eq!(v.status, Status::Complete);
+        store.result(&key, &v.id).unwrap()
+    };
+    let reference = run();
+    c.configure(&json!({"midiTranscription":{"modelRetention":"immediate"}}));
+    assert!(cache.idle_reused().is_none());
+    c.configure(&json!({}));
+    hint(true);
+    assert!(
+        cache.idle_reused().is_none(),
+        "completed draft was preloaded"
+    );
+    hint(false);
+    assert_eq!(run(), reference);
+}
+
+#[test]
+#[ignore = "requires a packaged worker, Medium and one minute of idle time"]
+fn real_desktop_preload_releases_while_still_on_transcription() {
+    let (_temp, c, medium, key) = desktop_fixture();
+    c.configure(&json!({}));
+    c.0.startup.visibility(true);
+    let start = Instant::now();
+    block_on(c.prepare(
+        Some(
+            serde_json::from_value(json!({"modelId": medium.id, "sha256": medium.sha256})).unwrap(),
+        ),
+        Some(serde_json::from_value(json!({"draftId":key})).unwrap()),
+    ))
+    .unwrap();
+    let mut loaded = false;
+    while c.0.startup.idle_reused().is_some() {
+        assert!(start.elapsed() < Duration::from_secs(65));
+        loaded |= !loaded && c.0.startup.preload_ready();
+        thread::sleep(Duration::from_millis(100));
+    }
+    record(json!({"event":"preloadExpired","ms":start.elapsed().as_millis()}));
+    assert!(loaded && start.elapsed() >= Duration::from_secs(60));
+    assert!(c.progress().unwrap().is_none());
+    assert!(c.store().unwrap().draft(&key).unwrap().versions.is_empty());
+}
+
+#[test]
 #[ignore = "requires the packaged worker, installed Medium, multi-batch test audio and free memory"]
 fn real_desktop_startup_reuses_and_releases_local_model() {
     let (_temp, c, medium, key) = desktop_fixture();
@@ -130,7 +223,7 @@ fn real_desktop_startup_reuses_and_releases_local_model() {
     let prep = Instant::now();
     thread::scope(|scope| {
         let hardware = scope.spawn(|| c.0.startup.hardware.detect());
-        block_on(c.prepare(medium_selection())).unwrap();
+        block_on(c.prepare(medium_selection(), None)).unwrap();
         let hw = hardware.join().unwrap();
         assert!(hw.warning.is_none(), "{:?}", hw.warning);
     });
@@ -157,7 +250,7 @@ fn real_desktop_startup_reuses_and_releases_local_model() {
                     if !warm {
                         // Browse another choice with this transcription still
                         // running. Its worker belongs to the job until done.
-                        block_on(c.prepare(None)).unwrap();
+                        block_on(c.prepare(None, None)).unwrap();
                         assert!(c.0.startup.idle_reused().is_none());
                     }
                     break;
@@ -194,7 +287,7 @@ fn real_desktop_startup_reuses_and_releases_local_model() {
         run(false, &mut reference);
         // Return during the grace period. The next job must use the exact
         // session from the previous job and produce the same score.
-        block_on(c.prepare(medium_selection())).unwrap();
+        block_on(c.prepare(medium_selection(), None)).unwrap();
         run(true, &mut reference);
         match policy {
             "immediate" => {

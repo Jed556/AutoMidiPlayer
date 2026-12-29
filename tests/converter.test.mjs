@@ -38,6 +38,7 @@ function recording(id) {
 async function harness(overrides = {}) {
   const calls = [];
   const uiStore = proxy({ activeTab: 'songs' });
+  const prefs = { preloadModels: true };
   const playbackStore = { volume: 0.8, isPlaying: false, currentTimeSeconds: 213, selectedTracks: [6, 4] };
   const discoveryPreviewStore = { stop() {}, isPlaying: false, hasPreview: false };
   const entry = { id: 'medium', sha256: 'a'.repeat(64), bytes: 123 };
@@ -87,7 +88,7 @@ async function harness(overrides = {}) {
     } },
     './uiStore.svelte': { uiStore },
     './playbackStore.svelte': { playbackStore },
-    './settingsStore.svelte': { settingsStore: { refreshStorage() {} } },
+    './settingsStore.svelte': { settingsStore: { settings: { midiTranscription: prefs }, refreshStorage() {} } },
     './discoveryPreviewStore.svelte': { discoveryPreviewStore },
   };
   mocks['./conversionProtection.js'] = createProtection({ uiStore, api: mocks['../backend'].api });
@@ -95,7 +96,7 @@ async function harness(overrides = {}) {
   mocks['./converterReview.svelte'] = await stateModule('converterReview', mocks);
   mocks['./combinePreview.svelte'] = await stateModule('combinePreview', mocks);
   const { converterStore: store } = await stateModule('converterStore', mocks);
-  return { store, state, choice, calls, uiStore, converter, playbackStore, discoveryPreviewStore };
+  return { store, state, choice, calls, uiStore, converter, playbackStore, discoveryPreviewStore, prefs };
 }
 
 test('Adaptive sees page entry, hiding, return and leaving independently of playback', async () => {
@@ -132,6 +133,99 @@ test('Converter primes only selected local weights without downloading or starti
     { modelId: 'medium', sha256: medium.sha256 }, null,
     { modelId: local.id, sha256: local.sha256 }, null, { modelId: 'medium', sha256: medium.sha256 },
   ]);
+  assert.ok(!calls.some(([name]) => name === 'run'));
+});
+
+test('a fresh import can overlap local model loading, never starts a job and releases on failure', async t => {
+  const hints = [];
+  const file = Promise.withResolvers();
+  const { store, state, choice, calls, prefs } = await harness({
+    prepare: async (selection, opening) => hints.push([selection, opening]),
+    importAudio: () => file.promise,
+  });
+  choice.installed = { model: choice.entry };
+  const selected = { modelId: 'medium', sha256: choice.entry.sha256 };
+  state.drafts = [];
+  t.after(store.enter());
+  await settle();
+  assert.deepEqual(hints, [[selected, null]]);
+  const imported = store.importAudio(['one.wav', 'two.flac']);
+  assert.deepEqual(hints.at(-1), [selected, {}]);
+  file.resolve({ ids: [], errors: ['bad file'] });
+  await imported;
+  assert.deepEqual(hints.at(-1), [selected, null]);
+  prefs.preloadModels = false;
+  const count = hints.length;
+  await store.importAudio(['one.wav']);
+  assert.equal(hints.length, count);
+  assert.ok(!calls.some(([name]) => name === 'run'));
+});
+
+test('dropping audio from another page follows the selected model while the import is pending', async t => {
+  const hints = [];
+  const file = Promise.withResolvers();
+  const { store, state, choice, calls, uiStore } = await harness({
+    prepare: async (selection, opening) => hints.push([selection, opening]),
+    importAudio: () => file.promise,
+  });
+  state.drafts = [];
+  choice.installed = { model: choice.entry };
+  const local = { ...choice.entry, id: 'local:test:linked', sha256: 'b'.repeat(64) };
+  const remote = { ...choice.entry, id: 'published:test:service' };
+  state.models.choices.push(
+    { entry: local, local: {} },
+    { entry: remote, published: { endpoint: 'https://example.test' } },
+  );
+  const imported = store.importAudio(['dropped.flac']);
+  assert.equal(uiStore.activeTab, 'converter');
+  assert.deepEqual(hints, []);
+  t.after(store.enter());
+  await settle();
+  assert.deepEqual(hints, [[{ modelId: 'medium', sha256: choice.entry.sha256 }, {}]]);
+  store.chooseModel(remote.id);
+  assert.deepEqual(hints.at(-1), [null, null]);
+  store.chooseModel(local.id);
+  const selected = { modelId: local.id, sha256: local.sha256 };
+  assert.deepEqual(hints.at(-1), [selected, {}]);
+  state.drafts = [{ ...recording('new'), path: 'dropped.flac' }];
+  file.resolve({ ids: ['new'], errors: [] });
+  await imported;
+  assert.deepEqual(hints.at(-1), [selected, { draftId: 'new' }]);
+  assert.ok(!calls.some(([name]) => name === 'run'));
+});
+
+test('only unfinished local drafts preload and resume uses its pinned weights', async t => {
+  const hints = [];
+  const { store, state, choice, calls } = await harness({
+    prepare: async (selection, opening) => hints.push([selection, opening]),
+  });
+  choice.installed = { model: choice.entry };
+  const selected = { modelId: 'medium', sha256: choice.entry.sha256 };
+  const saved = { model: 'small', sha256: 'c'.repeat(64), source: 'default', revision: 'old' };
+  const v = { id: 'complete', model: saved, status: 'complete', parts: [], instruments: [] };
+  state.drafts[0].versions = [v];
+  state.drafts[0].path = 'one.webm';
+  t.after(store.enter());
+  await settle();
+  assert.deepEqual(hints, [[selected, null]]);
+  await store.select(store.drafts[1]);
+  assert.deepEqual(hints.at(-1), [selected, { draftId: 'two' }]);
+  const count = hints.length;
+  await store.reload();
+  await store.reload();
+  assert.equal(hints.length, count, 'catalog updates cannot renew an expired preload');
+  for (const status of ['paused', 'interrupted', 'pending']) {
+    const draft = { ...recording(status), versions: [{ ...v, id: 'saved', status }] };
+    await store.select(draft);
+    assert.deepEqual(hints.at(-1), [
+      { modelId: 'small', sha256: saved.sha256 }, { draftId: status, versionId: 'saved' },
+    ]);
+  }
+  for (const change of [{ status: 'stopped' }, { status: 'complete' }, { remote: {} },
+    { checkpoint: { canResume: false } }]) {
+    await store.select({ ...recording('review'), versions: [{ ...v, status: 'paused', ...change }] });
+    assert.deepEqual(hints.at(-1), [selected, null]);
+  }
   assert.ok(!calls.some(([name]) => name === 'run'));
 });
 
@@ -197,6 +291,34 @@ test('audio import is manual and a blank manual target is never treated as autom
   await store.select(store.drafts[0]);
   assert.equal(store.manualTargets, false);
   assert.equal(store.instruments.length, 0);
+});
+
+test('a fresh import renders the returned waveform and rechecks the recording on reopen', async () => {
+  const waveform = { peaks: [[-0.25, 0.5]], peakBinUs: 10000, linkError: null };
+  const reads = [];
+  const { store, converter } = await harness({
+    importAudio: async () => ({ ids: ['two'], errors: [], waveform }),
+    waveform: async id => { reads.push(id); return { ...waveform, linkError: 'File moved' }; },
+  });
+  await store.importAudio(['two.webm']);
+  assert.equal(store.draft.id, 'two');
+  assert.deepEqual(store.waveform, waveform);
+  assert.deepEqual(reads, []);
+  assert.equal(store.transport.available, true);
+  converter.importAudio = async () => ({ ids: ['two'], errors: [] });
+  await store.importAudio(['two.webm']);
+  assert.deepEqual(reads, ['two']);
+  assert.equal(store.transport.available, false);
+  assert.equal(store.error, 'File moved');
+});
+
+test('a missing imported draft cannot lend its waveform to the fallback selection', async () => {
+  const { store } = await harness({
+    importAudio: async () => ({ ids: ['gone'], errors: [], waveform: { peaks: [[-1, 1]], linkError: null } }),
+  });
+  await store.importAudio(['gone.webm']);
+  assert.equal(store.draft.id, 'one');
+  assert.equal(store.waveform.id, 'one');
 });
 
 test('reopening a draft checks moved and restored source files without losing its instrument choices', async t => {

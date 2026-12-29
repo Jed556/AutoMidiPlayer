@@ -12,7 +12,7 @@ The locally built Default catalog was installed under `Models/Default` in app da
 | Medium | 618,442,496 | `3850cc9e5b436b17a09bd25b8f2615cb3366ab96a71e7b50f73a793a917fdf03` |
 | Large | 2,739,142,176 | `35a750fb1ab1e77195cdc2c0b9b4aeea2f4d59f11f729f02af9920c4854ef72e` |
 
-Only Medium was downloaded and tested. Small and Large were checked against the upstream file metadata. See the [license notices](../../THIRD-PARTY-LICENSES.md) for the model terms and native dependencies.
+The initial conversion checks used Medium. The [Windows reader checks](#windows-model-reader) also covered Small and Large. See the [license notices](../../THIRD-PARTY-LICENSES.md) for the model terms and native dependencies.
 
 | Probe | Observed result |
 | --- | --- |
@@ -44,14 +44,47 @@ cargo test --locked -p auto-midi-player --lib real_desktop_conversion -- --ignor
 node --test tests/converter.test.mjs tests/library.test.mjs tests/licenses.test.mjs
 ```
 
+## Windows model reader
+
+Run the following from the repository root on Windows with the default CPU build.
+
+```sh
+node scripts/build-transcriber.mjs --worker-only
+ctest --test-dir target/transcription/build -R windows-gguf-reader --no-tests=error --output-on-failure
+```
+
+The test creates a two-tensor GGUF under a Unicode path. It checks every value, padding, byte progress, cancellation between tensors and a short read after the metadata has been parsed. It counts read operations during upload so a slow machine can pass without a timing threshold. The Windows x64 release build needed three reads for the 4 MiB fixture.
+
+For a full comparison, use the same generated WAV and verified weights with the old and new workers. Compare the entire `--session-v1` response on each backend separately. On Windows x64, Small, Medium and Large produced byte-identical responses before and after the change on both CPU and Vulkan, including notes, progress and resume points. Large exercised offsets beyond 2 GiB. A second Medium job in the same process reused the model on both backends.
+
+### Windows x64 comparison on December 29, 2026
+
+Six pairs of release workers alternated order on the RTX 3060 Laptop GPU with Medium F16 and the same prepared 21 s recording. The median time from sending the last sample to the loaded event fell from 1.35 s to 0.87 s. Windows process I/O counters for that interval fell from 151,183 reads to 210 for the same 618,442,752 bytes. Repeats used zero model reads. A checkpoint from the old worker resumed at 9.8 s and reproduced all 46 notes. Both CLI exports were byte-identical.
+
+The desktop comparison held the AMP executable fixed and changed only its worker. These are median seconds from Transcribe to the first captured frame with notes over six runs per condition. Cold runs started new processes with preloading off and normal Windows caches. Repeats kept the same worker. All 48 desktop results matched the reference files byte for byte.
+
+| Recording | Previous cold | New cold | Previous repeat | New repeat |
+| --- | ---: | ---: | ---: | ---: |
+| 21 s WAV | 2.76 | 2.56 | 0.97 | 0.95 |
+| 200.6 s FLAC | 2.95 | 2.29 | 1.03 | 0.99 |
+
+The first-note timings exclude app launch, audio import and writing a MIDI file. Treat small differences on repeats as inconclusive. The workers already had the weights loaded.
+
 ## Local startup and model lifetime
 
 Use a generated multi-batch recording with early notes and enough free memory to keep Medium loaded. Set `AMP_PACKAGED_CONVERTER_DIR` to the absolute directory containing the built worker, `AMP_TRANSCRIBER_CATALOG` to the installed manifest beside Medium and `AMP_CONVERTER_PROBE` to the recording. The core test uses `AMP_TRANSCRIBER_KIT` for the same worker directory and `AMP_TRANSCRIBER_PROBE` for the recording.
 
 ```sh
 cargo test --locked --release -p auto-midi-player --lib real_desktop_startup -- --ignored --test-threads=1 --nocapture
+cargo test --locked --release -p auto-midi-player --lib real_desktop_preload -- --ignored --test-threads=1 --nocapture
+cargo test --locked --release -p auto-midi-player --lib real_desktop_recovery_through_idle_pause_park_and_restart -- --ignored --test-threads=1 --nocapture
+cargo test --locked --release -p amp-core --lib preload_hands_off -- --ignored --test-threads=1 --nocapture
 cargo test --locked --release -p amp-core --lib session_reuses_model_only -- --ignored --test-threads=1 --nocapture
 ```
+
+The packaged worker advertises `preload` through `--session-features`. In a session, command 253 loads only the weights. The worker writes one `P` when ready. The parent waits for this acknowledgement before an idle memory check (254) or a job header (255). The engine ID remains compatible with existing checkpoints.
+
+For cold comparisons, turn off **Preload models when opening audio** and launch a new process. With preloading on, test the first available click separately from a click after the worker acknowledges the load. Record the time from confirming the file as well as the time from Transcribe. Confirm that there is no job before the click, only one worker handles the load and subsequent repeat, and the score matches the cold run. Use a separate idle test to confirm unused weights are released even with Transcription open.
 
 The desktop test runs three pairs with the actual local worker, a temporary model copy and temporary drafts. Compare the median time to first finalized notes and completion for newly loaded and reused workers. Import and initial checks precede the timer. The test changes selection during each first job, reselects the original model during its grace period and compares every saved note. It exercises immediate release, custom expiry and game focus. The core test changes the instrument request, resumes a checkpoint, terminates an idle process and checks recovery without replaying prior notes.
 
@@ -60,6 +93,51 @@ In Settings, switch between Adaptive, Custom duration and Unload immediately. Co
 With Adaptive selected, watch the local worker process after a successful transcription. Stay on Transcription for more than a minute. The same process should remain alive. Leave while listening to the MIDI and check that the minute begins when playback ends. Repeat with only the source recording playing and time the minute from leaving the page.
 
 While a job is running, choose a different model and let the job finish. Check that the original worker stays alive for about ten seconds after the result appears, then exits. Repeat and switch back within that window. The original worker should remain available. Downloading or deleting an unrelated model should leave the deadline unchanged. Starting a new transcription on another model should bypass the wait.
+
+### Windows x64 preloading on December 29, 2026
+
+Eight rounds per recording compared the same release build with preloading off, with an immediate click after opening audio and with the model already ready. Every first pass used a fresh app process, Medium F16, automatic targeting and Vulkan on an RTX 3060 Laptop GPU. Windows and driver caches stayed intact.
+
+Median seconds to the first captured notes are shown below. The Open clock begins at file confirmation. Both immediate cases used the first enabled Transcribe button. The ready case deliberately waited for an idle check after the model loaded.
+
+| Recording | Open, off | Open, immediate | Click, off | Click, immediate | Click, ready |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 21 s WAV | 2.77 s | 2.51 s | 2.25 s | 1.92 s | 1.05 s |
+| 200.6 s FLAC | 3.18 s | 2.64 s | 2.25 s | 1.45 s | 1.05 s |
+
+The same worker was present before the click and delivered the first score in all 16 immediate cases. Each of the 48 AMP sessions kept its worker for a second transcription. All 96 scores matched the corresponding reference file byte for byte. In separate checks, an unused preload expired after 60.63 s on the page, leaving Transcription released an unused worker in about 0.30 s, and opening a completed version started no worker. The CPU-only and Vulkan workers both passed the handoff and device-change test.
+
+## Launch and audio import
+
+For a launch comparison, keep the same library, startup page and update preferences in both builds. Alternate release builds. Start each session in a fresh process with the same installed weights and no previous draft for the test file. Record the first enabled **Open Audio** control, file confirmation, the first enabled **Transcribe** control, the click, the first visible piano roll notes and the first enabled save control. Report time in the file picker separately. Run with preloading on and off. For a repeat, check whether the worker and model actually stayed loaded.
+
+The splash still uses its original fade and crossfade. On an existing profile, settings, platform information and the data location can load concurrently. Watch the configured MIDI folder before scanning it. The interface and game settings can load during that scan. The library and queue must see the completed scan. A fresh installation still waits for setup to finish.
+
+On a new single-file import, the preview uses the waveform that was just saved. Reopening a draft or selecting a recording from a batch checks its link. Transcribing still verifies the source. Test a moved or replaced file, a missing imported draft and an oversized recording. The temporary encoder queues at most one 128 KiB block and discards partial input above the 32 MiB preparation limit. The waveform scan continues to the end of the recording.
+
+```sh
+node --test tests/startup.test.mjs tests/settings.test.mjs tests/queue.test.mjs tests/library.test.mjs tests/converter.test.mjs
+cargo test --locked --release -p amp-core --lib transcription::audio::tests
+cargo test --locked --release -p amp-core --test transcription_audio
+cargo test --locked --release -p auto-midi-player --lib converter::
+```
+
+The waveform test checks fractional frame boundaries and compaction against the streaming reader. With FFmpeg installed, include the ignored audio format test above to compare the prepared samples byte for byte across codecs.
+
+### Windows release comparison, December 29, 2026
+
+With Medium F16 on an RTX 3060 Laptop GPU using Vulkan, six rounds per recording compared the previous preloading build with the launch and import changes. Each fresh process opened on Transcription with 359 test songs, populated disk caches and an unloaded model. The test profile enabled update checks and used an unavailable local HTTP proxy. Exclude file selection time from launch totals. Count the Windows dialog handoff in import.
+
+| Median with preloading enabled | 21 s WAV, before → after | 200.6 s FLAC, before → after |
+| --- | ---: | ---: |
+| Confirm file → Transcribe enabled | 0.55 → 0.47 s | 1.08 → 0.67 s |
+| Launch → Transcribe enabled | 2.40 → 2.20 s | 2.98 → 2.48 s |
+| Launch → first visible notes | 4.59 → 4.57 s | 4.67 → 4.58 s |
+| Launch → save enabled | 5.29 → 5.23 s | 16.35 → 16.32 s |
+
+Across the 24 matched launches per build with preloading on and off, median time to Open Audio went from 1.80 s to 1.72 s. Separate instrumented launches were nearly even. The larger gain was in import. With preloading enabled, Transcribe became available sooner in all 12 launch pairs. Clicking earlier left more of the model load after the click. Compare from file confirmation as well as from the click.
+
+All 120 AMP results, including repeats and deliberately completed preloads, matched their reference scores byte for byte. In separate reader checks, 28 decodable recordings matched the previous waveform metadata and prepared model input where available. A video-only WebM was rejected in both builds.
 
 ## Completed-version review and saving
 

@@ -77,7 +77,9 @@ async function start() {
     const { invoke } = await import('@tauri-apps/api/core');
     // This lightweight file check runs before either the native player or App is initialized.
     initialStatus = await prepareConfigurationStartup({
-      initialStatus,
+      // The first read predates showing the window. Recheck a pending
+      // configuration decision now instead of waiting another poll interval.
+      initialStatus: initialStatus?.configurationReviewRequired === null ? undefined : initialStatus,
       readStatus: () => invoke<StartupStatus>('get_startup_status'),
       onStatus: showBackendStatus,
       review: async () => { await (await import('./configurationReview')).reviewConfigurations(); },
@@ -87,7 +89,7 @@ async function start() {
   }
   // Compile/load the frontend concurrently with native audio, DB and game setup.
   // Mount only after AppState is available to all normal application commands.
-  const backendReady = isDesktop ? waitForBackend(initialStatus) : Promise.resolve();
+  const backendReady = isDesktop && !initialStatus?.ready ? waitForBackend() : Promise.resolve();
   setBackendReady(backendReady);
   const [application] = await Promise.all([
     import('./bootstrap'),
@@ -109,15 +111,15 @@ function showBackendStatus(status: StartupStatus) {
   startupProgress.advanceStartup(status.ready ? 40 : nativeStartupProgress[status.stage] ?? 2);
 }
 
-async function waitForBackend(initialStatus?: StartupStatus) {
+async function waitForBackend() {
   const { invoke } = await import('@tauri-apps/api/core');
-  let status = initialStatus;
+  // Native startup continues while the splash paints. Poll immediately in
+  // parallel with the bundle and delay only if the runtime is still busy.
   for (;;) {
-    status ??= await invoke<StartupStatus>('get_startup_status');
+    const status = await invoke<StartupStatus>('get_startup_status');
     showBackendStatus(status);
     if (status.ready) return;
     await new Promise<void>((resolve) => setTimeout(resolve, 50));
-    status = undefined;
   }
 }
 

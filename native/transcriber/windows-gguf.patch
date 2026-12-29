@@ -1,0 +1,48 @@
+--- a/gguf_file.cpp
++++ b/gguf_file.cpp
+@@ -8,6 +8,7 @@
+ #include <gguf.h>
+
++#include <cstdio>
+ #include <filesystem>
+-#include <fstream>
++#include <memory>
+ #include <string>
+
+@@ -29,15 +30,16 @@
+      * @param inTensor Tensor to upload the bytes into.
+      */
+-    void uploadTensorData(std::istream& inFile, std::size_t inOffset, ggml_tensor* inTensor)
++    void uploadTensorData(std::FILE* inFile, std::size_t inOffset, ggml_tensor* inTensor)
+     {
+         std::vector<std::uint8_t> staging(ggml_nbytes(inTensor));
+
+-        // streamoff is 64-bit everywhere; a checkpoint can exceed 2 GiB.
+-        if (!inFile.seekg(static_cast<std::streamoff>(inOffset), std::ios::beg)) {
++        // The Large checkpoint extends beyond the 32-bit Windows long range.
++        if (inOffset > INT64_MAX || ::_fseeki64(inFile, static_cast<std::int64_t>(inOffset), SEEK_SET) != 0) {
+             throw Exception(Error::InvalidCheckpoint,
+                             msl::format("seek failed for tensor '{}'", ggml_get_name(inTensor)));
+         }
+
+-        if (!inFile.read(reinterpret_cast<char*>(staging.data()), static_cast<std::streamsize>(staging.size()))) {
++        // MSVC's filebuf breaks even binary reads into 4,095-byte chunks.
++        if (std::fread(staging.data(), 1, staging.size(), inFile) != staging.size()) {
+             throw Exception(Error::InvalidCheckpoint,
+                             msl::format("short read for tensor '{}'", ggml_get_name(inTensor)));
+@@ -93,5 +95,7 @@
+     }
+
+-    std::ifstream file(mPath, std::ios::binary);
++    std::FILE* raw = nullptr;
++    ::_wfopen_s(&raw, mPath.c_str(), L"rb");
++    std::unique_ptr<std::FILE, decltype(&std::fclose)> file(raw, &std::fclose);
+
+     if (!file) {
+@@ -116,5 +120,5 @@
+         ggml_tensor* tensor = ggml_get_tensor(mCtx, name);
+         const std::size_t offset = gguf_get_data_offset(mGguf) + gguf_get_tensor_offset(mGguf, i);
+-        uploadTensorData(file, offset, tensor);
++        uploadTensorData(file.get(), offset, tensor);
+
+         bytes_done += ggml_nbytes(tensor);
