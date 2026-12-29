@@ -920,7 +920,7 @@ test('model retention remembers the custom time across modes without changing th
   await store.setTranscription('modelRetention', 'custom');
   assert.equal(prefs.modelRetention, 'custom');
   assert.equal(prefs.modelRetentionSeconds, 137);
-  assert.equal(prefs.resumeDelaySeconds, 300);
+  assert.equal(prefs.resumeDelaySeconds, 120);
   assert.deepEqual(writes, [
     { midiTranscription: { modelRetention: 'custom' } },
     { midiTranscription: { modelRetentionSeconds: 137 } },
@@ -934,8 +934,8 @@ test('transcription patches roll back failed edits per field without undoing ano
   const { store, api, errors } = await harness();
   const saved = store.settings.midiTranscription;
   assert.equal(saved.playbackProtection, true);
-  assert.equal(saved.resumeDelaySeconds, 300);
-  assert.equal(saved.whenModelCanPause, 'pauseConversion');
+  assert.equal(saved.resumeDelaySeconds, 120);
+  assert.equal(saved.whenModelCanPause, 'alwaysAsk');
   assert.equal(saved.whenModelCannotPause, 'alwaysAsk');
   const writes = [];
   const pending = [];
@@ -945,12 +945,12 @@ test('transcription patches roll back failed edits per field without undoing ano
     pending.push(d);
     return d.promise;
   };
-  const a = store.setTranscription('whenModelCanPause', 'alwaysAsk');
+  const a = store.setTranscription('whenModelCanPause', 'pauseConversion');
   const b = store.setTranscription('whenModelCannotPause', 'keepConverting');
   const c = store.setTranscription('whenModelCanPause', 'stopConversion');
   assert.equal(saved.whenModelCanPause, 'stopConversion');
   assert.deepEqual(writes, [
-    { midiTranscription: { whenModelCanPause: 'alwaysAsk' } },
+    { midiTranscription: { whenModelCanPause: 'pauseConversion' } },
     { midiTranscription: { whenModelCannotPause: 'keepConverting' } },
     { midiTranscription: { whenModelCanPause: 'stopConversion' } },
   ]);
@@ -961,10 +961,10 @@ test('transcription patches roll back failed edits per field without undoing ano
   assert.equal(saved.whenModelCanPause, 'stopConversion');
   pending[2].resolve(false);
   assert.equal(await c, false);
-  assert.equal(saved.whenModelCanPause, 'pauseConversion');
+  assert.equal(saved.whenModelCanPause, 'alwaysAsk');
   assert.equal(saved.whenModelCannotPause, 'keepConverting');
   assert.equal(errors.length, 2);
-  assert.equal(saved.resumeDelaySeconds, 300);
+  assert.equal(saved.resumeDelaySeconds, 120);
   assert.equal(saved.playbackProtection, true);
   assert.equal(store.settings.alerts.whenModelCanPause, undefined);
 });

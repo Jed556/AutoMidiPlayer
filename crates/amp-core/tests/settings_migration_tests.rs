@@ -475,8 +475,8 @@ fn missing_legacy_settings_use_app_defaults_and_are_written_to_json() {
         saved["midiTranscription"],
         json!({
             "processingDevice":"auto","cpuThreads":null,"playbackProtection":true,
-            "whenModelCanPause":"pauseConversion","whenModelCannotPause":"alwaysAsk",
-            "resumeDelaySeconds":300,"gameFocus":"throttle","backgroundSpeed":null,
+            "whenModelCanPause":"alwaysAsk","whenModelCannotPause":"alwaysAsk",
+            "resumeDelaySeconds":120,"gameFocus":"throttle","backgroundSpeed":null,
             "paceWhenBackgrounded":false,"modelRetention":"adaptive","modelRetentionSeconds":120,
             "preloadModels":true
         })
@@ -499,6 +499,25 @@ fn missing_legacy_settings_use_app_defaults_and_are_written_to_json() {
 }
 
 #[test]
+fn saved_transcription_choices_survive_reopening_until_reset() {
+    let f = Fixture::new();
+    let db = f.db();
+    let store = f.open(&db).unwrap();
+    store.update(&json!({"midiTranscription":{
+        "whenModelCanPause":"pauseConversion","resumeDelaySeconds":300
+    }})).unwrap();
+    let reopened = f.open(&db).unwrap();
+    let saved = reopened.get().unwrap();
+    assert_eq!(saved["midiTranscription"]["whenModelCanPause"], "pauseConversion");
+    assert_eq!(saved["midiTranscription"]["resumeDelaySeconds"], 300);
+    reopened.reset().unwrap();
+    let reset = f.open(&db).unwrap().get().unwrap();
+    assert_eq!(reset["midiTranscription"]["whenModelCanPause"], "alwaysAsk");
+    assert_eq!(reset["midiTranscription"]["whenModelCannotPause"], "alwaysAsk");
+    assert_eq!(reset["midiTranscription"]["resumeDelaySeconds"], 120);
+}
+
+#[test]
 fn playback_choices_persist_in_one_section_and_malformed_values_recover_on_open() {
     let f = Fixture::new();
     let db = f.db();
@@ -513,7 +532,7 @@ fn playback_choices_persist_in_one_section_and_malformed_values_recover_on_open(
             assert_eq!(saved["midiTranscription"], reopened["midiTranscription"]);
             assert_eq!(saved["midiTranscription"]["whenModelCanPause"], can);
             assert_eq!(saved["midiTranscription"]["whenModelCannotPause"], cannot);
-            assert_eq!(saved["midiTranscription"]["resumeDelaySeconds"], 300);
+            assert_eq!(saved["midiTranscription"]["resumeDelaySeconds"], 120);
             assert_eq!(saved["midiTranscription"]["playbackProtection"], true);
             assert!(saved["alerts"].get("whenModelCanPause").is_none());
             assert!(saved["alerts"].get("whenModelCannotPause").is_none());
@@ -526,7 +545,7 @@ fn playback_choices_persist_in_one_section_and_malformed_values_recover_on_open(
     saved["midiTranscription"]["backgroundSpeed"] = json!(37);
     fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
     let repaired = f.open(&db).unwrap().get().unwrap();
-    assert_eq!(repaired["midiTranscription"]["whenModelCanPause"], "pauseConversion");
+    assert_eq!(repaired["midiTranscription"]["whenModelCanPause"], "alwaysAsk");
     assert_eq!(repaired["midiTranscription"]["whenModelCannotPause"], "alwaysAsk");
     assert_eq!(repaired["midiTranscription"]["backgroundSpeed"], 37);
 }

@@ -7,6 +7,7 @@
   import NextIcon from './NextIcon.svelte';
   import PlugIcon from './PlugIcon.svelte';
   import RefreshIcon from './RefreshIcon.svelte';
+  import SaveIcon from './SaveIcon.svelte';
   import TransposeIcon from './TransposeIcon.svelte';
   import VolumeIcon from './VolumeIcon.svelte';
   import SpeedIcon from './SpeedIcon.svelte';
@@ -217,14 +218,16 @@
   <WindowMaximizeIcon {maximized} {hovered} {trigger} {size} class={className} {style} {title} {duration} />
 {:else if base === 'Folder' || base === 'FolderLink'}
   <FolderIcon linked={base === 'FolderLink'} filled={isExplicitFilled}
-    {hovered} {size} class={className} {style} {title} {duration} />
+    {hovered} {size} class={className} {style} {title} {duration} {trigger} />
 {:else if base === 'Eyedropper'}
   <!-- Button supplies hover and keyboard focus. Standalone icons keep their level. -->
   <EyedropperIcon filled={isExplicitFilled} percentage={hovered === false ? 0 : percentage}
     {size} class={className} {style} {title} {duration} />
-{:else if base === 'ArrowDownload'}
-  <ArrowDownloadIcon filled={isExplicitFilled} {trigger} {hovered} {size}
+{:else if base === 'ArrowDownload' || base === 'ArrowExportUp'}
+  <ArrowDownloadIcon upward={base === 'ArrowExportUp'} filled={isExplicitFilled} {trigger} {hovered} {size}
     class={className} {style} {title} {duration} />
+{:else if base === 'Save'}
+  <SaveIcon filled={isExplicitFilled} {size} class={className} {style} {title} {duration} />
 {:else if base === 'Delete'}
   <DeleteIcon filled={isExplicitFilled} {trigger} {hovered} {size}
     class={className} {style} {title} {duration} />

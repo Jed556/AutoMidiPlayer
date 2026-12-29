@@ -27,7 +27,9 @@ impl Preferences {
                 value["resumeDelaySeconds"]
                     .as_u64()
                     .filter(|&n| n < 360_000)
-                    .unwrap_or(300),
+                    .unwrap_or_else(|| {
+                        amp_core::settings::defaults::value("/midiTranscription/resumeDelaySeconds")
+                    }),
             ),
             unload: value["gameFocus"] == "pauseAndUnload",
             duty: value["backgroundSpeed"]
@@ -233,6 +235,20 @@ mod tests {
     }
 
     #[test]
+    fn playback_delay_uses_bundled_default_unless_configured() {
+        for seconds in [
+            serde_json::Value::Null,
+            serde_json::json!(-1),
+            serde_json::json!(360_000),
+        ] {
+            let settings = serde_json::json!({"midiTranscription":{"resumeDelaySeconds":seconds}});
+            assert_eq!(Preferences::read(&settings).delay, Duration::from_secs(120));
+        }
+        let saved = serde_json::json!({"midiTranscription":{"resumeDelaySeconds":300}});
+        assert_eq!(Preferences::read(&saved).delay, Duration::from_secs(300));
+    }
+
+    #[test]
     fn idle_work_yields_to_focus_playback_and_even_short_midi_taps() {
         let mut signals = Signals::default();
         assert!(signals.quiet());
@@ -267,21 +283,21 @@ mod tests {
         s.song.update(start, true, false);
         assert_eq!(p.plan(s, at(900)).reason, Some(Reason::Playback));
         s.song.update(at(901), false, false);
-        assert_eq!(p.plan(s, at(902)).seconds, Some(299));
+        assert_eq!(p.plan(s, at(902)).seconds, Some(119));
         s.live.update(at(910), false, true);
-        assert_eq!(p.plan(s, at(910)).seconds, Some(300));
+        assert_eq!(p.plan(s, at(910)).seconds, Some(120));
         s.live.update(at(911), true, false);
         assert_eq!(p.plan(s, at(1500)).reason, Some(Reason::Playback));
         s.live.update(at(1501), false, false);
         s.preferences.unload = true;
-        assert_eq!(p.plan(s, at(1800)).seconds, Some(1));
-        assert_eq!(p.plan(s, at(1801)).reason, Some(Reason::Focus));
+        assert_eq!(p.plan(s, at(1620)).seconds, Some(1));
+        assert_eq!(p.plan(s, at(1621)).reason, Some(Reason::Focus));
         s.focus(false, None);
-        assert_eq!(p.plan(s, at(1800)).reason, Some(Reason::Idle));
-        assert_eq!(p.plan(s, at(1801)).reason, None);
+        assert_eq!(p.plan(s, at(1620)).reason, Some(Reason::Idle));
+        assert_eq!(p.plan(s, at(1621)).reason, None);
         p.manual = true;
-        assert_eq!(p.plan(s, at(1800)).reason, Some(Reason::Manual));
-        assert_eq!(p.plan(s, at(1802)).reason, Some(Reason::Manual));
+        assert_eq!(p.plan(s, at(1620)).reason, Some(Reason::Manual));
+        assert_eq!(p.plan(s, at(1622)).reason, Some(Reason::Manual));
     }
 
     #[test]

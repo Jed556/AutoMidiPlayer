@@ -14,6 +14,7 @@
   import Instruments from '../components/Converter/Instruments.svelte';
   import ModelMenu from '../components/Converter/ModelMenu.svelte';
   import SweepLabel from '../components/Converter/SweepLabel.svelte';
+  import TranscriptionMark from '../components/Converter/TranscriptionMark.svelte';
   import { ConverterRoll, instrumentName, modelSize, timeLabel } from '../components/Converter/presentation';
 
   const preview = converter.transport;
@@ -221,7 +222,7 @@
         {/if}
       {/if}
       {#if canLocate}
-        <Button variant="ghost" size="icon" icon="Folder" colorMode="warning" ariaLabel={t('converter.locate')}
+        <Button variant="ghost" size="icon" icon="FolderLink28" iconSize={16} colorMode="warning" ariaLabel={t('converter.locate')}
           title={t('converter.locate') + ' · ' + converter.waveform?.linkError} onclick={() => converter.locate()} />
       {/if}
       {#if alerts}
@@ -262,15 +263,7 @@
       {/key}
     {:else}
       <div class="empty">
-        <svg class="audio-mark" viewBox="0 0 218 68" fill="currentColor" aria-hidden="true">
-          {#each [6,12,22,13,34,48,26,16,39,54,30,20,32,18,9,17,27,11,5] as h, i}
-            <rect x={4 + i * 5} y={34 - h / 2} width="3" height={h} rx="1.5" opacity={.46 + h / 110} />
-          {/each}
-          <path d="m103 29 5 5-5 5m6-10 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>
-          {#each [[125,39,20],[147,31,29],[147,47,38],[178,23,17],[197,15,15],[187,39,25]] as bar, i}
-            <rect x={bar[0]} y={bar[1]} width={bar[2]} height="6" rx="1.8" opacity={i === 2 || i === 5 ? .48 : .94} />
-          {/each}
-        </svg>
+        <TranscriptionMark paused={converter.backgrounded || uiStore.activeTab !== 'converter'} />
         <h1>{t(converter.importing ? 'converter.importing' : 'converter.empty')}</h1>
         <p>{t('converter.emptyHint')}</p>
         <Button icon="MusicNote2" variant="ghost" colorMode="accent" disabled={!!converter.importing} onclick={() => converter.openAudio()}>
@@ -365,7 +358,6 @@
   .track-count { margin-left: 6px; }
   .empty { display: flex; flex: 1; min-height: 0; flex-direction: column; align-items: center;
     justify-content: center; text-align: center; padding: 12px 20px; gap: 10px; }
-  .audio-mark { width: 218px; height: 68px; color: var(--accent); margin-bottom: 8px; }
   h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -.025em; }
   .empty p { color: var(--text-secondary); font-size: 13px; line-height: 1.55; margin: 0 0 10px; max-width: 360px; }
   small { font-size: 11px; color: var(--text-secondary); line-height: 1.4; }
@@ -384,5 +376,5 @@
     .roll-area :global(.zoom-controls-wrapper .tool-btn) { width: 20px; padding: 0; }
     .roll-area :global(.zoom-group) { gap: 0; }
   }
-  @media (max-height: 610px) { .audio-mark { width: 165px; height: 52px; } .empty { gap: 6px; } }
+  @media (max-height: 610px) { .empty { gap: 6px; } }
 </style>

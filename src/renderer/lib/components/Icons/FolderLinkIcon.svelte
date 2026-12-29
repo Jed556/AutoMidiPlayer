@@ -1,6 +1,10 @@
 <script module lang="ts">
   import { metadata as folder } from './FolderIcon.svelte';
-  export const metadata = { ...folder, name: 'Folder Link' };
+  export const metadata = {
+    ...folder, name: 'Folder Link',
+    description: 'The link stretches and returns as the folder opens. Clicking replays just the link.',
+    animationParamId: undefined
+  };
 </script>
 
 <script lang="ts">

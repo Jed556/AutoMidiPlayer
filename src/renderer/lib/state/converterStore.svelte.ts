@@ -7,6 +7,7 @@ import { default as UploadConsent } from '../components/Converter/UploadConsent.
 import { t } from '../i18n';
 import { notificationCenter } from '../ui/notificationCenter.svelte';
 import { AUDIO_EXTENSIONS, filterAudioPaths } from '../utils/midiImport';
+import { formatBytes } from '../utils/versionUtils';
 import { OriginalTransport } from './originalTransport.svelte';
 import { ConverterReview, levelsFor } from './converterReview.svelte';
 import { CombinePreview } from './combinePreview.svelte';
@@ -143,6 +144,9 @@ class ConverterStore {
   private remembered = new Map<string, string>();
   private attached = false;
   changingJob = $state(false);
+  deletingModels = $state(false);
+  readonly canDeleteModels = $derived(!this.deletingModels && !this.changingModels && !this.changingJob &&
+    !this.operation && !this.checkingLocal);
   warning = $state('');
   readonly canPark = $derived(this.operation?.stage === 'paused' &&
     this.operation.reason === 'manual' && !!this.operation.versionId && !!this.operation.canResume);
@@ -286,6 +290,57 @@ class ConverterStore {
       if (result.warnings.length) report(result.warnings.join('\n'));
       return true;
     } finally { this.changingModels = false; }
+  }
+
+  async deleteModels() {
+    if (!this.canDeleteModels || this.executing || settingsStore.isClearingCache) return;
+    this.deletingModels = true;
+    this.changingJob = true;
+    const title = t('settings.deleteModels');
+    try {
+      // Settings can open before Transcription. Folder usage also includes user files.
+      const { models, operation } = await api.converter.snapshot();
+      if (operation) {
+        notificationCenter.info(title, t('settings.modelsBusy'));
+        return;
+      }
+      const downloads = models.choices.flatMap(({ installed, inUse, local, published }) =>
+        installed?.managed && !inUse && !local && !published?.endpoint ? [installed.model] : []);
+      if (!downloads.length) {
+        notificationCenter.info(title, t('settings.noModelsToDelete'));
+        return;
+      }
+      const size = formatBytes(downloads.reduce((sum, model) => sum + model.bytes, 0));
+      const outcome = await uiStore.showActionDialog({
+        title: downloads.length === 1 ? t('converter.deleteTitle', { model: downloads[0].name })
+          : t('settings.deleteModelsTitle', { count: downloads.length }),
+        body: t('settings.deleteModelsBody', { size }),
+        icon: 'Delete', iconColor: 'var(--status-error)',
+        confirmButton: { text: title, variant: 'danger' },
+        cancelButton: { text: t('dialogs.cancel'), variant: 'secondary' },
+      });
+      if (outcome !== 'Confirmed') return;
+
+      // Each native delete takes the exclusive job slot and rechecks the exact
+      // installation, file contents and draft references before removing it.
+      const failures: string[] = [];
+      for (const model of downloads) {
+        try {
+          await api.converter.execute({ action: 'delete', modelId: model.id, sha256: model.sha256, instruments: [] });
+        } catch (error) {
+          failures.push(`${model.name}: ${error}`);
+        }
+      }
+      if (failures.length) notificationCenter.error(title, failures.join('\n'));
+      else notificationCenter.success(title, t('settings.modelsDeleted', { size }));
+      await settingsStore.refreshStorage();
+      this.catalog = (await api.converter.snapshot()).models;
+    } catch (error) {
+      notificationCenter.error(title, String(error));
+    } finally {
+      this.changingJob = false;
+      this.deletingModels = false;
+    }
   }
 
   async refresh(manual: boolean) {

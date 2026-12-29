@@ -194,14 +194,10 @@
 
 {#if draft}
   <div class="recording">
-    {#if !hasMidi || midiError}
-      <div class="caption">
-        {#if hasMidi && midiError}
-          <Button variant="ghost" size="sm" colorMode="warning" icon="ArrowSync" title={midiError}
-            onclick={retryPreview}>{t('converter.midiUnavailable')}</Button>
-        {:else}
-          <span>{t('converter.fileDetails', { rate: draft.rate / 1000, channels: draft.channels })} · {timeLabel(draft.durationUs)}</span>
-        {/if}
+    {#if hasMidi && midiError}
+      <div class="preview-error">
+        <Button variant="ghost" size="sm" colorMode="warning" icon="ArrowSync" title={midiError}
+          onclick={retryPreview}>{t('converter.midiUnavailable')}</Button>
       </div>
     {/if}
     <div class="waveform">
@@ -248,11 +244,9 @@
   .recording { --audio-color: color-mix(in srgb, #73a9f8 82%, var(--text-primary));
     --midi-color: var(--accent-color); background: var(--bg-secondary); flex: 0 0 auto;
     border-bottom: 1px solid var(--border-subtle, #8882); }
-  .caption, .waveform { display: flex; align-items: center; color: var(--text-secondary);
-    font-size: 11px; font-variant-numeric: tabular-nums; }
-  .caption { justify-content: flex-end; padding: 1px 12px 5px; }
-  @container converter-roll (max-width: 390px) { .caption { padding-inline: 8px; } }
-  .waveform { height: clamp(46px, 8.2vh, 94px); background: var(--surface-color); }
+  .preview-error { display: flex; justify-content: flex-end; padding: 1px 12px 5px; }
+  @container converter-roll (max-width: 390px) { .preview-error { padding-inline: 8px; } }
+  .waveform { display: flex; align-items: center; height: clamp(46px, 8.2vh, 94px); background: var(--surface-color); }
   /* Center each button in its waveform half within the piano roll's 58px gutter. */
   .wave-controls { flex: 0 0 48px; height: 100%; margin: 0 5px; display: grid;
     grid-template-rows: repeat(2, minmax(0, 1fr)); align-items: center; }

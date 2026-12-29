@@ -1,6 +1,27 @@
 // The tab and the hinge belong to the stationary back of the folder.
 export const folderBack = 'M3.5 13.5A2 2 0 0 1 1.5 11.5V4.5A2 2 0 0 1 3.5 2.5H5.59Q6 2.5 6.3 2.8L8 4.5H12.5A2 2 0 0 1 14.5 6.5V11.5A2 2 0 0 1 12.5 13.5Z';
 
+// Complete the round trip in one cover animation. A click partway through
+// starts from the visible separation, so replaying never snaps the link shut.
+export function folderLinkPulse(from: number) {
+  return (progress: number) => {
+    const pulse = (1 - Math.cos(2 * Math.PI * progress)) / 2;
+    return progress < .5 ? from + (1 - from) * pulse : pulse;
+  };
+}
+
+// In FolderLink28 coordinates, move each half by one pixel at the 16px button size.
+// The connector doubles as the mask centerline so its caps follow both curves.
+export function folderLink(spread: number) {
+  const left = 17.75 - 1.75 * spread;
+  const right = 23.25 + 1.75 * spread;
+  const bar = `M${left} 21.25H${right}`;
+  return {
+    bar,
+    badge: `M${left + .5} 18.25h-.5a3 3 0 0 0 0 6h.5 M${right - .5} 18.25h.5a3 3 0 0 1 0 6h-.5 ${bar}`
+  };
+}
+
 // Preserve the closed tab's notch, then reveal the back at a slower rate
 // than the cover drops. The exposed strip stays above the gap at the right.
 export function folderBackMaskHeight(progress: number) {

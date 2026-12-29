@@ -12,10 +12,11 @@ type Output = ProtectedRoutes & { valid: () => boolean; playing: boolean };
 type Session = { attempt: string; game: string };
 
 export function policy(prefs: TranscriptionSettings, canPause: boolean): ConversionChoice {
-  if (!prefs.playbackProtection) return 'keepConverting';
+  if (prefs.playbackProtection === false) return 'keepConverting';
   const choice = canPause ? prefs.whenModelCanPause : prefs.whenModelCannotPause;
-  if (choice === 'alwaysAsk' || choice === 'keepConverting' || choice === 'stopConversion') return choice;
-  return canPause ? 'pauseConversion' : 'alwaysAsk';
+  if (choice === 'keepConverting' || choice === 'stopConversion') return choice;
+  if (canPause && choice === 'pauseConversion') return choice;
+  return 'alwaysAsk';
 }
 
 function target() {

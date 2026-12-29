@@ -9,6 +9,7 @@
   import ConversionActions from './ConversionActions.svelte';
   import Dropdown from '../Common/Dropdown.svelte';
   import Slider from '../Common/Slider.svelte';
+  import WrappingText from '../Common/WrappingText.svelte';
 
   const prefs = $derived(settingsStore.settings.midiTranscription);
   const hardware = $derived(converterStore.hardware);
@@ -25,14 +26,17 @@
   const keep = $derived(prefs.modelRetentionSeconds);
   const speed = $derived(prefs.backgroundSpeed ?? 25);
   let speedValue = $state(25);
-  $effect(() => { speedValue = speed; });
+  $effect(() => {
+    // Keep the manual value on the outgoing slider when Auto takes over.
+    if (prefs.backgroundSpeed !== null) speedValue = prefs.backgroundSpeed;
+  });
 
   onMount(() => { void converterStore.detect(); });
 </script>
 
 <div class="processing">
   <div class="control">
-    <span>{t('converter.device')}</span>
+    <WrappingText text={t('converter.device')} />
     <Dropdown
       width="100%" portalMenu ariaLabel={t('converter.device')}
       value={prefs.processingDevice}
@@ -43,10 +47,13 @@
       ]}
       onchange={(processingDevice) => update('processingDevice', processingDevice)}
     />
-    <small>{missing ? t('converter.fallback') : t('converter.effectiveDevice', { name: device?.name ?? hardware?.devices[0]?.name ?? '…' })}</small>
+    <small class="device">
+      <WrappingText text={missing ? t('converter.fallback')
+        : t('converter.effectiveDevice', { name: device?.name ?? hardware?.devices[0]?.name ?? '…' })} />
+    </small>
   </div>
   <div class="control">
-    <span>{t('converter.threads')}</span>
+    <WrappingText text={t('converter.threads')} />
     <div>
       <Dropdown
         width="100%" portalMenu ariaLabel={t('converter.threads')} disabled={!hardware}
@@ -63,21 +70,21 @@
             oninput={value => sliderValue = Math.round(value)}
             onchange={value => update('cpuThreads', Math.max(1, Math.min(max, Math.round(value))))} />
         {/if}
-        <small>{t('converter.effectiveThreads', { count: sliderValue, max })}</small>
+        <small><WrappingText text={t('converter.effectiveThreads', { count: sliderValue, max })} /></small>
       </SettingReveal>
     </div>
   </div>
 </div>
-{#if hardware?.warning}<small class="warning">{hardware.warning}</small>{/if}
+{#if hardware?.warning}<small class="warning"><WrappingText text={hardware.warning} /></small>{/if}
 
 <div class="control">
   <ToggleSwitch label={t('converter.preloadModels')}
     checked={prefs.preloadModels} onchange={v => update('preloadModels', v)} />
-  <small>{t('converter.preloadModelsHint')}</small>
+  <small><WrappingText text={t('converter.preloadModelsHint')} /></small>
 </div>
 
 <div class="control">
-  <span>{t('converter.keepLoaded')}</span>
+  <WrappingText text={t('converter.keepLoaded')} />
   <div>
     <Dropdown width="100%" portalMenu ariaLabel={t('converter.keepLoaded')}
       value={prefs.modelRetention} options={[
@@ -91,30 +98,34 @@
         second={keep % 60} onchange={v => update('modelRetentionSeconds', v)} />
     </SettingReveal>
   </div>
-  <small>{t('converter.keepLoadedHint')}</small>
+  <small><WrappingText text={t('converter.keepLoadedHint')} /></small>
 </div>
 
 {#if settingsStore.isWayland}
   <ToggleSwitch label={t('converter.background')}
     checked={prefs.paceWhenBackgrounded} onchange={v => update('paceWhenBackgrounded', v)} />
-  <small>{t('converter.wayland')}</small>
+  <small><WrappingText text={t('converter.wayland')} /></small>
 {/if}
 {#if !settingsStore.isWayland || prefs.paceWhenBackgrounded}
   <div class="processing">
     <div class="control">
-      <span>{t(settingsStore.isWayland ? 'converter.whenAway' : 'converter.whenFocused')}</span>
+      <WrappingText text={t(settingsStore.isWayland ? 'converter.whenAway' : 'converter.whenFocused')} />
       <Dropdown width="100%" portalMenu ariaLabel={t(settingsStore.isWayland ? 'converter.whenAway' : 'converter.whenFocused')}
         value={prefs.gameFocus} options={[
           { value: 'throttle', label: t('converter.throttle') },
           { value: 'pauseAndUnload', label: t('converter.pauseAndUnload') },
         ]}
         onchange={v => update('gameFocus', v === 'throttle' ? 'throttle' : 'pauseAndUnload')} />
-      <small>{t('converter.pacingHint')}</small>
+      <small>
+        <WrappingText text={prefs.gameFocus === 'throttle'
+          ? t('converter.pacingHint')
+          : t('converter.pauseAndUnloadHint', { percent: speed })} />
+      </small>
     </div>
     {#if prefs.gameFocus === 'throttle'}
       <div class="control">
-        <span>{t('converter.speed')}</span>
-        <div>
+        <WrappingText text={t('converter.speed')} />
+        <div class:auto-speed={prefs.backgroundSpeed === null}>
           <Dropdown width="100%" portalMenu ariaLabel={t('converter.speed')}
             value={prefs.backgroundSpeed === null ? 'auto' : 'manual'}
             options={[
@@ -125,7 +136,7 @@
           <SettingReveal open={prefs.backgroundSpeed !== null}>
             <Slider min={1} max={100} step={1} value={speedValue} ariaLabel={t('converter.speed')}
               oninput={v => speedValue = Math.round(v)} onchange={v => update('backgroundSpeed', Math.round(v))} />
-            <small>{t('converter.speedTarget', { percent: speedValue })}</small>
+            <small><WrappingText text={t('converter.speedTarget', { percent: speedValue })} /></small>
           </SettingReveal>
         </div>
       </div>
@@ -135,21 +146,26 @@
 <div class="control protection">
   <ToggleSwitch label={t('converter.protection')} checked={prefs.playbackProtection}
     onchange={v => update('playbackProtection', v)} />
-  <small>{t('converter.protectionHint')}</small>
+  <small><WrappingText text={t('converter.protectionHint')} /></small>
 </div>
 <ConversionActions />
 <div class="control">
-  <span>{t('converter.delay')}</span>
+  <WrappingText text={t('converter.delay')} />
   <TimeFields duration hour={Math.floor(delay / 3600)} minute={Math.floor(delay / 60) % 60}
     second={delay % 60} disabled={!prefs.playbackProtection}
     onchange={v => update('resumeDelaySeconds', v)} />
-  <small>{t('converter.delayHint')}</small>
+  <small><WrappingText text={t('converter.delayHint')} /></small>
 </div>
 
 <style>
+  /* Let the menu start fading before the slider slides up behind it. */
+  .auto-speed {
+    --transition-slow: var(--anim-slow) ease-in-out calc(var(--anim-normal) * 0.5);
+  }
   .protection { padding-top: 18px; border-top: 1px solid var(--border-color); }
   .processing { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 20px; }
   .control { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 14px; font-weight: 500; }
-  small { font-size: 12px; font-weight: 400; line-height: 1.45; color: var(--text-secondary); overflow-wrap: anywhere; }
+  small { font-size: 12px; font-weight: 400; line-height: 1.45; color: var(--text-secondary); }
+  .device, .warning { overflow-wrap: anywhere; }
   .warning { color: var(--warning-color); }
 </style>

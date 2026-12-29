@@ -22,7 +22,7 @@
 
 `settings.json` stores `accentColor`, `customAccentColor` and `useCustomAccentColor` under `ui`. The `ui` section in `state.json` holds scroll positions, the selected playlist, song sorting, Studio layout and playback progress.
 
-The conversion controls in Alerts share `midiTranscription.whenModelCanPause` and `midiTranscription.whenModelCannotPause` with MIDI Transcription. AMP stores no duplicate choices under `alerts`. The defaults are `pauseConversion` and `alwaysAsk`, respectively. Turning off `playbackProtection` preserves both choices and `resumeDelaySeconds` (300 by default).
+The conversion controls in Alerts share `midiTranscription.whenModelCanPause` and `midiTranscription.whenModelCannotPause` with MIDI Transcription. AMP stores no duplicate choices under `alerts`. Both default to `alwaysAsk`. Turning off `playbackProtection` preserves both choices and `resumeDelaySeconds` (120 by default).
 
 `midiTranscription.preloadModels` defaults to `true`. Opening audio or returning to an unfinished draft can load the local model before Transcribe or Continue. The unused preload expires after one minute or on leaving Transcription. This switch is independent of `modelRetention`, which controls how long a model stays loaded after a job finishes or pauses. AMP stores no preload status in `state.json`.
 

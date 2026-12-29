@@ -60,6 +60,21 @@ function fixture(canPause = true) {
     expire: () => { run = null; } };
 }
 
+test('both model types ask by default and recover missing or invalid playback choices', async () => {
+  for (const canPause of [true, false]) {
+    const h = fixture(canPause);
+    assert.equal(h.policy(h.prefs, canPause), 'alwaysAsk');
+    assert.equal(h.policy({}, canPause), 'alwaysAsk');
+    const key = canPause ? 'whenModelCanPause' : 'whenModelCannotPause';
+    assert.equal(h.policy({ ...h.prefs, [key]: 'unknown' }, canPause), 'alwaysAsk');
+    const decision = h.guard.beforeOutput(output(false));
+    await settle();
+    assert.deepEqual(h.events, ['hold-show', 'dialog']);
+    h.choose('keepConverting');
+    assert.ok(await decision);
+  }
+});
+
 test('12 independent preference pairs dispatch by pause capability and route', async () => {
   for (const can of supported) for (const cannot of supported.filter(v => v !== 'pauseConversion')) {
     for (const pause of [false, true]) for (const live of [false, true]) {

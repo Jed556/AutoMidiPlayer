@@ -9,6 +9,7 @@ import { proxy } from 'svelte/internal/client';
 import * as server from 'svelte/internal/server';
 import { render } from 'svelte/server';
 import * as midiImport from '../src/renderer/lib/utils/midiImport.ts';
+import * as versionUtils from '../src/renderer/lib/utils/versionUtils.ts';
 import * as liveNotes from '../src/renderer/lib/state/liveNotes.ts';
 import * as presentation from '../src/renderer/lib/components/Converter/presentation.ts';
 import { BAR_WIDTH, peakBars, peakPath, visibleReveal, waveformPosition, WAVE_BLEND, toggleWaveform, WaveformReveals, WaveformTiles } from '../src/renderer/lib/components/Converter/waveform.ts';
@@ -39,6 +40,7 @@ async function harness(overrides = {}) {
   const calls = [];
   const uiStore = proxy({ activeTab: 'songs' });
   const prefs = { preloadModels: true };
+  const settingsStore = { settings: { midiTranscription: prefs }, refreshStorage() {} };
   const playbackStore = { volume: 0.8, isPlaying: false, currentTimeSeconds: 213, selectedTracks: [6, 4] };
   const discoveryPreviewStore = { stop() {}, isPlaying: false, hasPreview: false };
   const entry = { id: 'medium', sha256: 'a'.repeat(64), bytes: 123 };
@@ -80,15 +82,17 @@ async function harness(overrides = {}) {
     '../components/Converter/UploadConsent.svelte': { default: () => {} },
     '../i18n': { t: key => key },
     '../utils/midiImport': midiImport,
+    '../utils/versionUtils': versionUtils,
     './liveNotes': liveNotes,
     '../ui/notificationCenter.svelte': { notificationCenter: {
+      info: (...args) => calls.push(['info', ...args]),
       error: (...args) => calls.push(['error', ...args]),
       success: (...args) => calls.push(['success', ...args]),
       show: notice => calls.push(['notice', notice]),
     } },
     './uiStore.svelte': { uiStore },
     './playbackStore.svelte': { playbackStore },
-    './settingsStore.svelte': { settingsStore: { settings: { midiTranscription: prefs }, refreshStorage() {} } },
+    './settingsStore.svelte': { settingsStore },
     './discoveryPreviewStore.svelte': { discoveryPreviewStore },
   };
   mocks['./conversionProtection.js'] = createProtection({ uiStore, api: mocks['../backend'].api });
@@ -96,8 +100,81 @@ async function harness(overrides = {}) {
   mocks['./converterReview.svelte'] = await stateModule('converterReview', mocks);
   mocks['./combinePreview.svelte'] = await stateModule('combinePreview', mocks);
   const { converterStore: store } = await stateModule('converterStore', mocks);
-  return { store, state, choice, calls, uiStore, converter, playbackStore, discoveryPreviewStore, prefs };
+  return { store, state, choice, calls, uiStore, converter, playbackStore, discoveryPreviewStore, prefs, settingsStore };
 }
+
+test('Storage deletes only confirmed managed downloads, one installed revision at a time', async () => {
+  const { store, state, converter, calls, uiStore, settingsStore } = await harness();
+  const download = id => ({
+    entry: { id, sha256: 'available-update' },
+    installed: { managed: true, model: { id, name: id, sha256: 'installed-' + id, bytes: 1024 ** 3 } },
+    inUse: false,
+  });
+  const manual = download('manual');
+  manual.installed.managed = false;
+  state.models.choices = [download('small'), { ...download('pinned'), inUse: true }, manual,
+    { entry: { id: 'missing' } }, { ...download('published:source:medium'), published: {} }];
+  let dialogs = 0;
+  uiStore.showActionDialog = async dialog => {
+    dialogs++;
+    assert.equal(dialog.confirmButton.variant, 'danger');
+    assert.equal(dialog.icon, 'Delete');
+    return dialogs === 1 ? 'Cancelled' : 'Confirmed';
+  };
+  await store.deleteModels();
+  assert.deepEqual(calls, []);
+  const deleted = [];
+  let running = false;
+  converter.execute = async request => {
+    assert.equal(running, false);
+    running = true;
+    await settle();
+    deleted.push(request);
+    state.models.choices.find(c => c.entry.id === request.modelId).installed = null;
+    running = false;
+  };
+  let refreshes = 0;
+  settingsStore.refreshStorage = async () => { refreshes++; };
+  await Promise.all([store.deleteModels(), store.deleteModels()]);
+  assert.equal(dialogs, 2);
+  assert.deepEqual(deleted, ['small', 'published:source:medium'].map(modelId => ({
+    action: 'delete', modelId, sha256: 'installed-' + modelId, instruments: [],
+  })));
+  assert.equal(refreshes, 1);
+  assert.equal(store.catalog.choices[0].installed, null);
+  assert.equal(store.draft, null);
+  assert.equal(calls.at(-1)[0], 'success');
+  await store.deleteModels();
+  assert.equal(dialogs, 2);
+  assert.equal(calls.at(-1)[2], 'settings.noModelsToDelete');
+});
+
+test('Storage leaves paused jobs alone and refreshes usage and models after a partial failure', async () => {
+  const { store, state, converter, calls, uiStore, settingsStore } = await harness();
+  state.models.choices = ['changed', 'ok'].map(id => ({
+    entry: { id }, installed: { managed: true, model: { id, name: id, sha256: id, bytes: 100 } },
+  }));
+  state.operation = { stage: 'paused', reason: 'manual', canResume: true, versionId: 'one' };
+  uiStore.showActionDialog = async () => 'Confirmed';
+  await store.deleteModels();
+  assert.deepEqual(calls, [['info', 'settings.deleteModels', 'settings.modelsBusy']]);
+  store.operation = state.operation;
+  assert.equal(store.canDeleteModels, false);
+  store.operation = state.operation = null;
+  converter.execute = async ({ modelId }) => {
+    if (modelId === 'changed') throw new Error('File changed');
+    state.models.choices[1].installed = null;
+  };
+  let refreshed = false;
+  settingsStore.refreshStorage = async () => { refreshed = true; };
+  await store.deleteModels();
+  assert.equal(refreshed, true);
+  assert.equal(store.catalog.choices[1].installed, null);
+  assert.equal(store.canDeleteModels, true);
+  assert.equal(calls.at(-1)[0], 'error');
+  assert.match(calls.at(-1)[2], /File changed/);
+  assert.ok(!calls.some(([kind]) => kind === 'success'));
+});
 
 test('Adaptive sees page entry, hiding, return and leaving independently of playback', async () => {
   const changes = [];
@@ -677,6 +754,21 @@ function loadControl(filename, imports) {
   const code = js.code.replace(/^import [^;]+;$/gm, '').replace('export default function', 'return function');
   return new Function('$', ...Object.keys(imports), code)(server, ...Object.values(imports));
 }
+
+test('Transcription anchors MIDI blocks at the output funnel and separates glide from settling', () => {
+  const filename = 'Converter/TranscriptionMark.svelte';
+  const Mark = loadControl(filename, {});
+  const { body } = render(Mark, { props: { paused: false } });
+  const output = body.slice(body.indexOf('<g class="midi'));
+  assert.match(output, /<g transform="translate\(278 0\)"[^>]*>\s*(?:<!--.*?-->)?\s*<g class="block[^"]*"[^>]*><rect/);
+
+  // Combining translate and transform on one SVG element can render at x=0
+  // in Chromium even when its computed position is correct.
+  const source = readFileSync(new URL(`../src/renderer/lib/components/${filename}`, import.meta.url), 'utf8');
+  const { css } = compile(source, { filename, generate: 'client', css: 'external' });
+  assert.match(css.code, /\.block\.[\w-]+\s*\{[^}]*animation-name:\s*[\w-]+-eject,/);
+  assert.match(css.code, /\.block\.[\w-]+ rect[^{]*\{[^}]*animation-name:\s*[\w-]+-settle;/);
+});
 
 test('the Transcription sidebar opens the correct panel without mounting hidden controls', () => {
   const SidebarPanels = loadControl('Common/SidebarPanels.svelte', { untrack: fn => fn() });

@@ -4,6 +4,7 @@
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import { gameStore } from '../../state/gameStore.svelte';
+  import type { MidiTrack } from '$shared/types/midi';
   import { t } from '../../i18n';
   import { getTrackColor, generateKeyOptions, getKeyNoteName, formatSignedOffset, formatBpm } from '../../utils/musicConstants';
   import { PLAYBACK_SPEED_OPTIONS } from '../../utils/playbackSpeeds';
@@ -11,7 +12,8 @@
   import { studioTrackLayout } from './studioDisplay';
   import EmptyTracksToggle from '../Common/EmptyTracksToggle.svelte';
   import VirtualTrackList from '../Common/VirtualTrackList.svelte';
-  import FluentIcon from '../Icons/FluentIcon.svelte';
+  import SoloIcon from '../Icons/SoloIcon.svelte';
+  import VolumeIcon from '../Icons/VolumeIcon.svelte';
   import ToggleSwitch from '../Common/ToggleSwitch.svelte';
   import HoldNotesControl from '../Common/HoldNotesControl.svelte';
   import Dropdown from '../Common/Dropdown.svelte';
@@ -79,14 +81,29 @@
     { value: 'Down', label: t('player.transposeDown') || 'Down' }
   ]);
 
+  function trackLevel(track: MidiTrack) {
+    return (track.muted ?? track.isMuted) ? 0 : playbackStore.getTrackVolume(track.index);
+  }
+
+  // Studio solos a track by silencing every other track, including offscreen rows.
+  const soloIndex = $derived.by(() => {
+    if (rows.length < 2) return null;
+    let only: number | null = null;
+    for (const { track } of rows) {
+      if (trackLevel(track) === 0) continue;
+      if (only !== null) return null;
+      only = track.index;
+    }
+    return only;
+  });
+
   function toggleTrackMute(trackId: number) {
     const song = playbackStore.activeSong;
     if (!song) return;
     const track = song.tracks.find(t => t.index === trackId);
     if (track) {
       const trackIndex = (track.index ?? (track.id ? track.id - 1 : 0)) as number;
-      const currentlyDisabled = (track.muted ?? track.isMuted ?? false) || playbackStore.getTrackVolume(trackIndex) === 0;
-      const nextMuted = !currentlyDisabled;
+      const nextMuted = trackLevel(track) !== 0;
       track.muted = nextMuted;
       track.isMuted = nextMuted;
       playbackStore.setTrackMuted(trackIndex, nextMuted);
@@ -96,12 +113,7 @@
   function soloTrack(trackId: number) {
     const song = playbackStore.activeSong;
     if (!song) return;
-    const isCurrentlySolo = song.tracks.every(t => {
-      const tIdx = (t.index ?? (t.id ? t.id - 1 : 0)) as number;
-      const isM = (t.muted ?? t.isMuted ?? false) || playbackStore.getTrackVolume(tIdx) === 0;
-      return t.index === trackId ? !isM : isM;
-    });
-    if (isCurrentlySolo) {
+    if (soloIndex === trackId) {
       // Unsolo all
       song.tracks.forEach(t => {
         t.muted = false;
@@ -158,7 +170,9 @@
                 {@const trackIndex = track.index}
                 {@const trackName = track.name || t('tracks.trackNum', { num: trackIndex + 1 })}
                 {@const trackColor = track.color || getTrackColor(trackIndex, rows.length, 'var(--accent)')}
-                {@const isMuted = (track.muted ?? track.isMuted ?? false) || playbackStore.getTrackVolume(trackIndex) === 0}
+                {@const volume = trackLevel(track)}
+                {@const isMuted = volume === 0}
+                {@const isSolo = soloIndex === trackIndex}
                 {@const isPlaying = activeTrackIds.has(trackIndex) && !isMuted}
                 <div
                   class="track-item"
@@ -197,19 +211,18 @@
                       onclick={() => toggleTrackMute(trackIndex)}
                       title={isMuted ? t('studio.unmute') : t('studio.mute')}
                     >
-                      {#if isMuted}
-                        <FluentIcon name="Volume0" size={13} />
-                      {:else}
-                        <FluentIcon name="Volume3" size={13} />
-                      {/if}
+                      <VolumeIcon {volume} size={13} />
                     </button>
 
                     <button
                       class="track-action-btn solo-btn"
+                      class:active={isSolo}
                       onclick={() => soloTrack(trackIndex)}
+                      aria-label={t('studio.solo')}
+                      aria-pressed={isSolo}
                       title={t('studio.solo')}
                     >
-                      S
+                      <SoloIcon filled={isSolo} />
                     </button>
                   </div>
                 </div>
@@ -555,11 +568,6 @@
 
   .track-action-btn:active {
     opacity: 0.75;
-  }
-
-  .solo-btn {
-    font-size: 10px;
-    font-weight: 700;
   }
 
   /* Song Settings Tab */

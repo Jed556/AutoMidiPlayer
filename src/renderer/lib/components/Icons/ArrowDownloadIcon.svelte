@@ -14,10 +14,11 @@
   import { downloadMotion } from './downloadMotion';
 
   let {
-    size = 20, filled = false, hovered, trigger, duration = 0.86, class: className = '', style = '', title,
+    size = 20, filled = false, upward = false, hovered, trigger, duration = 0.86, class: className = '', style = '', title,
   }: {
     size?: number;
     filled?: boolean;
+    upward?: boolean;
     hovered?: boolean;
     trigger?: boolean | number;
     duration?: number;
@@ -38,7 +39,8 @@
   stroke-linecap="round" stroke-linejoin="round" role="img" aria-hidden={title ? undefined : 'true'}
 >
   {#if title}<title>{title}</title>{/if}
-  <g class="download-window">
+  <!-- Reflect just the arrow around y=9 for Export. The tray stays below it. -->
+  <g class="download-window" transform={upward ? 'translate(0 18) scale(1 -1)' : undefined}>
     <g class="download-arrow">
       <path class="download-shaft" pathLength="1" d="M12 15V3" />
       <path class="download-wing" pathLength="1" d="M12 15 7 10" />

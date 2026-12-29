@@ -132,10 +132,10 @@ mod tests {
         assert!(validate_patch(&doc).is_err());
         normalize(&mut doc);
         let prefs = &doc["midiTranscription"];
-        assert_eq!(prefs["whenModelCanPause"], "pauseConversion");
+        assert_eq!(prefs["whenModelCanPause"], "alwaysAsk");
         assert_eq!(prefs["whenModelCannotPause"], "alwaysAsk");
         assert_eq!(prefs["playbackProtection"], true);
-        assert_eq!(prefs["resumeDelaySeconds"], 300);
+        assert_eq!(prefs["resumeDelaySeconds"], 120);
         assert_eq!(prefs["gameFocus"], "throttle");
         assert!(prefs["backgroundSpeed"].is_null());
     }

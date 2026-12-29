@@ -1,6 +1,11 @@
 <script module lang="ts">
   import type { IconMetadata } from './iconData';
 
+  // Draw the badge and its clearance in the same Fluent FolderLink28 coordinates.
+  const linkScale = `scale(${16 / 28})`;
+  const linkStroke = 1.5;
+  const linkGap = 2;
+
   export const metadata: IconMetadata = {
     name: 'Folder',
     description: 'The front cover folds forward to reveal the tab.',
@@ -11,10 +16,10 @@
 
 <script lang="ts">
   import { Tween, prefersReducedMotion } from 'svelte/motion';
-  import { cubicOut } from 'svelte/easing';
+  import { cubicOut, sineInOut } from 'svelte/easing';
   import { animationStore } from '../../state/animationStore.svelte';
   import { iconButton } from './iconButton';
-  import { folderBack, folderBackMaskHeight, folderCover } from './folderMotion';
+  import { folderBack, folderBackMaskHeight, folderCover, folderLink, folderLinkPulse } from './folderMotion';
 
   interface Props {
     linked?: boolean;
@@ -25,29 +30,40 @@
     style?: string;
     title?: string;
     duration?: number;
+    trigger?: number | boolean;
   }
 
   let {
     linked = false, filled = false, hovered, size = 16,
-    class: className = '', style = '', title, duration
+    class: className = '', style = '', title, duration, trigger
   }: Props = $props();
 
   const id = $props.id();
   let inside = $state(false);
+  const disabled = $derived(animationStore.isOff || prefersReducedMotion.current);
+  const ms = $derived(disabled ? 0 : (duration ?? animationStore.timing) * 1000);
   const open = new Tween(0, { easing: cubicOut });
+  const spread = new Tween(0);
+  const link = $derived(folderLink(spread.current));
   const front = $derived(folderCover(open.current));
+
+  function pulseLink() {
+    void spread.set(0, { duration: ms, interpolate: folderLinkPulse });
+  }
+
   $effect(() => {
-    const disabled = animationStore.isOff || prefersReducedMotion.current;
-    void open.set((hovered ?? inside) && !disabled ? 1 : 0, {
-      duration: disabled ? 0 : (duration ?? animationStore.timing) * 1000
-    });
+    const active = (hovered ?? inside) && !disabled;
+    void open.set(active ? 1 : 0, { duration: ms });
+    if (!linked) return;
+    if (active) pulseLink();
+    else void spread.set(0, { duration: ms, easing: sineInOut });
   });
 </script>
 
 <svg
   xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width={size} height={size}
   class="fluent-system-icon {className}" {style}
-  use:iconButton={{ hover: value => inside = value }}
+  use:iconButton={{ hover: value => inside = value, click: linked ? pulseLink : undefined, trigger }}
   role="img" aria-hidden={title ? undefined : 'true'}
   stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"
   fill={filled ? 'currentColor' : 'none'}
@@ -57,7 +73,8 @@
     {#if linked}
       <mask id="{id}-badge" maskUnits="userSpaceOnUse" x="0" y="0" width="18" height="16">
         <rect width="18" height="16" fill="white" stroke="none" />
-        <rect x="7.43" y="9.43" width="11" height="5.43" rx="2.71" fill="black" stroke="none" />
+        <!-- Round caps follow the 6-unit diameter of each link, plus stroke and clearance. -->
+        <path transform={linkScale} d={link.bar} stroke="black" stroke-width={6 + linkStroke + 2 * linkGap} fill="none" />
       </mask>
     {/if}
     <mask id="{id}-seam" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16">
@@ -73,9 +90,7 @@
     <path d={front} />
   </g>
   {#if linked}
-    <!-- Fluent FolderLink28 badge, anchored independently of the moving cover. -->
-    <path transform="scale(0.57142857)" stroke-width="1.5" fill="none"
-      d="M18.25 18.25h-.5a3 3 0 0 0 0 6h.5 M22.75 18.25h.5a3 3 0 0 1 0 6h-.5 M17.75 21.25h5.5" />
+    <path transform={linkScale} stroke-width={linkStroke} fill="none" d={link.badge} />
   {/if}
 </svg>
 

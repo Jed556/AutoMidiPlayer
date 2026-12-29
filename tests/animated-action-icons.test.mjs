@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { folderBackMaskHeight, folderCover } from '../src/renderer/lib/components/Icons/folderMotion.ts';
+import { folderBackMaskHeight, folderCover, folderLink, folderLinkPulse } from '../src/renderer/lib/components/Icons/folderMotion.ts';
 import { paperFlight, paperPosition } from '../src/renderer/lib/components/Icons/deleteMotion.ts';
 import { compile } from 'svelte/compiler';
 import { leftPath, rightPath } from '../src/renderer/lib/components/Icons/playPauseMotion.ts';
 import { downloadMotion } from '../src/renderer/lib/components/Icons/downloadMotion.ts';
+import { saveMotion } from '../src/renderer/lib/components/Icons/saveMotion.ts';
 import { iconButton } from '../src/renderer/lib/components/Icons/iconButton.ts';
 
 test('button animations follow rapid skips, ignore disabled controls and replay once per preview trigger', () => {
@@ -168,6 +169,76 @@ test('source connection keeps a single pair of fixed-size plugs during checks an
   assert.equal(icon.match(/d=\{shell\}/g)?.length, 2);
   assert.doesNotMatch(icon, /scale\(|\{#if connected\}/);
   assert.match(icon, /prefersReducedMotion\.current/);
+});
+
+test('Save lifts the same tab and thickens its rim inward as it shrinks into the slot', () => {
+  function measure(frame) {
+    const [outer, inner] = [...frame.tabPath.matchAll(/M-([\d.]+) ([\d.]+)H[\d.]+V([\d.]+)a([\d.]+)/g)]
+      .map(([, x, top, tangent, radius]) => ({
+        width: 2 * Number(x), top: Number(top), height: Number(tangent) + Number(radius) - Number(top)
+      }));
+    return { width: outer.width, height: outer.height, stroke: inner.top, opening: inner.height };
+  }
+
+  const start = saveMotion(0), peak = saveMotion(.29), end = saveMotion(1);
+  assert.deepEqual(measure(start), { width: 9, height: 6.5, stroke: 1.5, opening: 3.5 });
+  assert.deepEqual(measure(end), { width: 6, height: 5.25, stroke: 2.625, opening: 0 });
+  assert.equal(start.lift, 0);
+  assert.equal(end.lift, 0);
+  assert.ok(peak.lift > 2 && peak.lift < 3, 'the raised tab stays inside the view box');
+  assert.equal(peak.body, 0, 'the body remains outlined while the tab rises');
+  assert.equal(saveMotion(.64).press, 1);
+  assert.equal(end.press, 0);
+  assert.equal(end.body, 1);
+  assert.ok(measure(peak).opening > 0 && measure(peak).opening < 3.5);
+
+  let last = measure(start);
+  for (let i = 1; i <= 100; i++) {
+    const next = measure(saveMotion(i / 100));
+    assert.ok(next.width <= last.width && next.height <= last.height);
+    assert.ok(next.stroke >= last.stroke && next.opening >= 0);
+    assert.ok(next.opening <= last.opening && last.opening - next.opening < .1, 'no jump to solid');
+    last = next;
+  }
+});
+
+test('Save uses one lower label contour for the outline and the cutout throughout the crossfade', () => {
+  const icon = readFileSync(new URL('../src/renderer/lib/components/Icons/SaveIcon.svelte', import.meta.url), 'utf8');
+  assert.match(icon, /d=\{frame\.labelSlot\}/);
+  assert.match(icon, /fill-rule="evenodd" d="\{solid\} \{frame\.labelSlot\}"/);
+  for (const progress of [0, .4, .5, .6, .7, .8, 1]) {
+    const { labelSlot, body } = saveMotion(progress);
+    const corners = [...labelSlot.matchAll(/V([\d.]+)a/g)].map(match => Number(match[1]));
+    const y = 14.25 + .75 * body;
+    assert.deepEqual(corners, [y, y]);
+  }
+});
+
+test('Folder Link completes a pulse in one opening and replays from its current spread', () => {
+  const pulse = folderLinkPulse(0);
+  assert.equal(pulse(0), 0);
+  assert.equal(pulse(.5), 1);
+  assert.equal(pulse(1), 0);
+  for (const time of [.1, .3, .5, .7, .9]) {
+    const spread = pulse(time);
+    const replay = folderLinkPulse(spread);
+    assert.equal(replay(0), spread);
+    assert.equal(replay(.5), 1);
+    assert.equal(replay(1), 0);
+  }
+});
+
+test('Folder Link keeps the cutout concentric with both moving chain ends', () => {
+  for (const spread of [0, .25, .5, .75, 1]) {
+    const { bar, badge } = folderLink(spread);
+    const [, left, right] = bar.match(/^M([\d.]+) 21\.25H([\d.]+)$/).map(Number);
+    const [leftTip, rightTip] = [...badge.matchAll(/M([\d.]+) 18\.25/g)].map(m => Number(m[1]));
+    assert.equal(leftTip - .5, left);
+    assert.equal(rightTip + .5, right);
+    assert.equal(left + right, 41);
+    assert.equal(right - left, 5.5 + 3.5 * spread);
+    assert.ok(badge.endsWith(bar));
+  }
 });
 
 test('the folder keeps its full hinge, diagonal cut and smooth lower corner throughout opening', () => {

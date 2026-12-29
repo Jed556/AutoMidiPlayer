@@ -5,6 +5,8 @@
   import type { StudioRenderTrack } from '../Studio/studioNotes';
   import Button from '../Common/Button.svelte';
   import Slider from '../Common/Slider.svelte';
+  import SoloIcon from '../Icons/SoloIcon.svelte';
+  import VolumeIcon from '../Icons/VolumeIcon.svelte';
   import { instrumentName } from './presentation';
 
   let { track, part, highlight = $bindable(null) }: {
@@ -23,7 +25,9 @@
 </script>
 
 {#if state}
-  <div class="track" class:selected={highlight === i} class:quiet={!converter.mixLevels[i]}
+  {@const volume = converter.mixLevels[i]}
+  {@const muteLabel = t(state.muted ? 'converter.unmute' : 'converter.mute', { name })}
+  <div class="track" class:selected={highlight === i} class:quiet={!volume}
     style:--part-color={track.color}>
     <div class="actions">
       <button class="part theme-ghost-button" aria-pressed={highlight === i}
@@ -34,13 +38,16 @@
           <span>{#if part.source}V{part.source} · {/if}{t('converter.notes', { count: track.notes.length })}</span>
         </span>
       </button>
-      <Button variant="ghost" size="icon" icon={state.muted ? 'SpeakerOff' : 'Speaker2'} iconSize={16}
-        pressed={state.muted} disabled={busy} title={t(state.muted ? 'converter.unmute' : 'converter.mute', { name })}
-        onclick={() => converter.updatePart(i, { muted: !state.muted })} />
+      <Button variant="ghost" size="icon" pressed={state.muted} disabled={busy}
+        ariaLabel={muteLabel} title={muteLabel} onclick={() => converter.updatePart(i, { muted: !state.muted })}>
+        <VolumeIcon {volume} size={13} />
+      </Button>
       <Button variant="ghost" size="icon" pressed={state.solo} disabled={busy}
         ariaLabel={t('converter.solo', { name })} title={t('converter.solo', { name })}
-        onclick={() => converter.updatePart(i, { solo: !state.solo })}><b>S</b></Button>
-      <Button variant="ghost" size="icon" icon="Save" iconFilled={complete && state.save} iconSize={17} class="save-part"
+        onclick={() => converter.updatePart(i, { solo: !state.solo })}>
+        <SoloIcon filled={state.solo} />
+      </Button>
+      <Button variant="ghost" size="icon" icon="Save" iconFilled={complete && state.save} iconSize={16} class="save-part"
         pressed={complete && state.save} colorMode={complete && state.save ? 'accent' : 'default'} disabled={!complete || busy}
         ariaLabel={t('converter.savePart', { name })} title={t(!complete ? 'converter.saveAfter' : state.save ? 'converter.exclude' : 'converter.include', { name })}
         onclick={() => converter.updatePart(i, { save: !state.save })} />
@@ -62,7 +69,11 @@
     background: var(--bg-tertiary, var(--control-fill)); transition: background var(--transition-normal); }
   .track.selected { background: color-mix(in srgb, var(--part-color) 14%, var(--bg-tertiary, var(--control-fill))); }
   .actions :global(.fluent-btn) { width: 27px; height: 28px; padding: 0; flex-shrink: 0; }
-  .actions :global(.save-part) { --accent-color: var(--status-success); }
+  .actions :global(.save-part) {
+    --accent-color: var(--status-success);
+    --save-outline: var(--text-primary);
+    --save-filled: var(--status-success);
+  }
   .part { flex: 1; min-width: 0; text-align: left; padding: 0; gap: 9px; font: inherit;
     --ghost-opacity: 1; border-radius: 4px; }
   .swatch { width: 4px; flex-shrink: 0; height: 29px; border-radius: 2px; background: var(--part-color); }
@@ -70,7 +81,6 @@
   .label strong { font-weight: 600; font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
   .label span, .fader span { font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
   .quiet .label, .quiet .swatch { opacity: .56; }
-  b { font-size: 12px; font-weight: 650; }
   .fader { display: grid; grid-template-columns: minmax(0, 1fr) 36px; gap: 7px; align-items: center;
     margin: 0 2px 0 10px; --accent-color: var(--part-color); }
   .fader span { text-align: right; }

@@ -74,6 +74,7 @@
     const k = key.toLowerCase();
     return (
       Boolean(standaloneIcons[key]?.metadata) ||
+      k === 'arrowexportup' ||
       /^volume[0-3]$/.test(k) ||
       k === 'moon' ||
       k === 'sun' ||
@@ -413,6 +414,7 @@
   // --- Animation Execution Logic ---
   function fireTriggerCycle() {
     triggerCount++;
+    if (selectedIcon === 'Solo' || selectedIcon === 'Save') isFilled = !isFilled;
 
     // Only icons that explicitly declare animationParamId rely on cycling a parameter to animate
     if (!currentMetadata || !currentMetadata.animationParamId) return;

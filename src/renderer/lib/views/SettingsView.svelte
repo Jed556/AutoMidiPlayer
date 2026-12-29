@@ -7,6 +7,7 @@
   import AccentPalette from '../components/Settings/AccentPalette.svelte';
   import { animationStore, ANIMATION_PRESETS } from '../state/animationStore.svelte';
   import { settingsStore } from '../state/settingsStore.svelte';
+  import { converterStore } from '../state/converterStore.svelte';
   import { updateStore } from '../state/updateStore.svelte';
   import { uiStore } from '../state/uiStore.svelte';
   import { gameStore } from '../state/gameStore.svelte';
@@ -127,6 +128,7 @@
   }
 
   let isResettingConfigs = $state(false);
+  const storageBusy = $derived(settingsStore.isClearingCache || converterStore.deletingModels);
 
   async function handleResetConfigs() {
     if (isResettingConfigs) return;
@@ -1370,12 +1372,6 @@
                 title={t('settings.openDataFolder')}
               />
             </div>
-            <div class="path-browse-row config-actions">
-              <Button variant="ghost" size="md" icon="Folder" iconSize={16}
-                onclick={() => api.converter.openModelsFolder().catch(error => notificationCenter.error(t('common.error'), String(error)))}>
-                <span>{t('converter.openFolder')}</span>
-              </Button>
-            </div>
           </div>
 
           <!-- Game & Layout Configurations Group -->
@@ -1396,6 +1392,18 @@
               </Button>
             </div>
           </div>
+
+          <div class="setting-group">
+            <span class="setting-label">{t('settings.transcriptionModels')}</span>
+            <span class="input-hint"><WrappingText text={t('settings.transcriptionModelsSubtext')} /></span>
+
+            <div class="path-browse-row config-actions">
+              <Button variant="ghost" size="md" icon="Folder" iconSize={16}
+                onclick={() => api.converter.openModelsFolder().catch(error => notificationCenter.error(t('common.error'), String(error)))}>
+                <span>{t('converter.openFolder')}</span>
+              </Button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1407,7 +1415,7 @@
             <span class="card-subtext"><WrappingText text={t('settings.storageSubtext')} /></span>
           </div>
           <Button variant="ghost" size="icon" title={t('settings.storageRefresh')}
-            disabled={settingsStore.storageLoading || settingsStore.isClearingCache}
+            disabled={settingsStore.storageLoading || storageBusy}
             onclick={() => settingsStore.refreshStorage()}>
             <RefreshIcon loading={settingsStore.storageLoading} size={16} />
           </Button>
@@ -1447,7 +1455,7 @@
           <div class="storage-actions">
             <Button variant="ghost" size="md" colorMode="default"
               onclick={() => settingsStore.clearCache()}
-              disabled={settingsStore.isClearingCache || settingsStore.storageLoading || !settingsStore.storageUsage?.discoverCacheBytes}
+              disabled={storageBusy || settingsStore.storageLoading || !settingsStore.storageUsage?.discoverCacheBytes}
               title={t('settings.clearCacheTooltip')}
             >
               <FluentIcon name="Delete" size={14} />
@@ -1455,15 +1463,22 @@
             </Button>
             <Button variant="ghost" size="md" colorMode="default"
               onclick={() => settingsStore.clearCache('webview')}
-              disabled={settingsStore.isClearingCache || settingsStore.storageLoading}
+              disabled={storageBusy || settingsStore.storageLoading}
               title={t('settings.clearWebViewCache')}
             >
               <FluentIcon name="Delete" size={14} />
               <span>{t('settings.clearWebViewCache')}</span>
             </Button>
             <Button variant="ghost" size="md" colorMode="danger"
+              onclick={() => converterStore.deleteModels()}
+              disabled={storageBusy || settingsStore.storageLoading || !settingsStore.storageUsage?.modelsBytes || !converterStore.canDeleteModels}
+            >
+              <FluentIcon name="Delete" size={14} />
+              <span>{t('settings.deleteModels')}</span>
+            </Button>
+            <Button variant="ghost" size="md" colorMode="danger"
               onclick={() => uiStore.openDialog('resetConfirm')}
-              disabled={settingsStore.isClearingCache}
+              disabled={storageBusy}
               title={t('settings.resetAppDataTooltip')}
             >
               <FluentIcon name="ArrowClockwise" size={14} />
