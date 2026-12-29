@@ -252,6 +252,7 @@ enum Command {
     MidiStop,
     MidiMessage(u64, MidiMessage),
     MidiGate(bool),
+    MidiBlock(bool),
     PrepareKeyboard(Sender<Result<(), String>>),
     SetKeyboard(Option<Box<dyn KeyboardOutput>>),
     Play(Sender<Result<(), String>>),
@@ -429,6 +430,7 @@ impl PlaybackEngine {
         }
     }
     pub fn midi_gate(&self, allowed: bool) { let _ = self.cmd_tx.send(Command::MidiGate(allowed)); }
+    pub fn midi_block(&self, blocked: bool) { let _ = self.cmd_tx.send(Command::MidiBlock(blocked)); }
     pub fn midi_snapshot(&self) -> LiveInputSnapshot { self.shared.midi_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone() }
     pub fn prepare_keyboard(&self) -> Result<(), String> {
         let (tx, rx) = crossbeam_channel::bounded(1);
@@ -1036,6 +1038,7 @@ fn run_playback_loop(
                 Command::MidiStart(generation) => midi.start(generation, &mut key_sim, &audio_synth),
                 Command::MidiStop => midi.stop(&mut key_sim, &audio_synth),
                 Command::MidiGate(allowed) => midi.gate(allowed && send_input && config_available.load(Ordering::Acquire), &mut key_sim, &audio_synth),
+                Command::MidiBlock(blocked) => midi.block(blocked, &mut key_sim, &audio_synth),
                 Command::MidiMessage(generation, message) => {
                     midi_queued.fetch_sub(1, Ordering::AcqRel);
                     if midi_overflow.swap(false, Ordering::AcqRel) {

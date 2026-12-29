@@ -1,0 +1,77 @@
+<script lang="ts">
+  import type { ConversionPart } from '$shared/types/converter';
+  import { t } from '../../i18n';
+  import { converterStore as converter } from '../../state/converterStore.svelte';
+  import type { StudioRenderTrack } from '../Studio/studioNotes';
+  import Button from '../Common/Button.svelte';
+  import Slider from '../Common/Slider.svelte';
+  import { instrumentName } from './presentation';
+
+  let { track, part, highlight = $bindable(null) }: {
+    track: StudioRenderTrack;
+    part: Pick<ConversionPart, 'id' | 'name' | 'source'>;
+    highlight?: number | null;
+  } = $props();
+
+  const i = $derived(track.index);
+  const name = $derived(instrumentName(part.name));
+  const review = converter.review;
+  const state = $derived(converter.mixControls[i]);
+  const busy = $derived(review.saving || converter.combining);
+  const complete = $derived(!converter.stream && converter.version?.status === 'complete');
+  const percentage = (volume: number) => Math.round(volume * 100) + '%';
+</script>
+
+{#if state}
+  <div class="track" class:selected={highlight === i} class:quiet={!converter.mixLevels[i]}
+    style:--part-color={track.color}>
+    <div class="actions">
+      <button class="part theme-ghost-button" aria-pressed={highlight === i}
+        onclick={() => highlight = i === highlight ? null : i}>
+        <span class="swatch"></span>
+        <span class="label">
+          <strong>{name}</strong>
+          <span>{#if part.source}V{part.source} · {/if}{t('converter.notes', { count: track.notes.length })}</span>
+        </span>
+      </button>
+      <Button variant="ghost" size="icon" icon={state.muted ? 'SpeakerOff' : 'Speaker2'} iconSize={16}
+        pressed={state.muted} disabled={busy} title={t(state.muted ? 'converter.unmute' : 'converter.mute', { name })}
+        onclick={() => converter.updatePart(i, { muted: !state.muted })} />
+      <Button variant="ghost" size="icon" pressed={state.solo} disabled={busy}
+        ariaLabel={t('converter.solo', { name })} title={t('converter.solo', { name })}
+        onclick={() => converter.updatePart(i, { solo: !state.solo })}><b>S</b></Button>
+      <Button variant="ghost" size="icon" icon="Save" iconFilled={complete && state.save} iconSize={17} class="save-part"
+        pressed={complete && state.save} colorMode={complete && state.save ? 'accent' : 'default'} disabled={!complete || busy}
+        ariaLabel={t('converter.savePart', { name })} title={t(!complete ? 'converter.saveAfter' : state.save ? 'converter.exclude' : 'converter.include', { name })}
+        onclick={() => converter.updatePart(i, { save: !state.save })} />
+    </div>
+    <div class="fader">
+      <Slider ariaLabel={t('converter.level', { name })} value={Math.round(state.volume * 100)}
+        min={0} max={100} step={1} snap easeOnDrag={false} enableWheel wheelStep={5} disabled={busy}
+        formatTooltip={value => value + '%'}
+        oninput={value => converter.updatePart(i, { volume: value / 100 }, true)}
+        onchange={value => converter.updatePart(i, { volume: value / 100 })} />
+      <span>{percentage(state.volume)}</span>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .actions, .part { display: flex; align-items: center; }
+  .track { flex: none; margin-bottom: 6px; padding: 8px 8px 3px 10px; border-radius: var(--radius-md, 8px);
+    background: var(--bg-tertiary, var(--control-fill)); transition: background var(--transition-normal); }
+  .track.selected { background: color-mix(in srgb, var(--part-color) 14%, var(--bg-tertiary, var(--control-fill))); }
+  .actions :global(.fluent-btn) { width: 27px; height: 28px; padding: 0; flex-shrink: 0; }
+  .actions :global(.save-part) { --accent-color: var(--status-success); }
+  .part { flex: 1; min-width: 0; text-align: left; padding: 0; gap: 9px; font: inherit;
+    --ghost-opacity: 1; border-radius: 4px; }
+  .swatch { width: 4px; flex-shrink: 0; height: 29px; border-radius: 2px; background: var(--part-color); }
+  .label { min-width: 0; display: grid; gap: 2px; margin-right: 4px; }
+  .label strong { font-weight: 600; font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+  .label span, .fader span { font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .quiet .label, .quiet .swatch { opacity: .56; }
+  b { font-size: 12px; font-weight: 650; }
+  .fader { display: grid; grid-template-columns: minmax(0, 1fr) 36px; gap: 7px; align-items: center;
+    margin: 0 2px 0 10px; --accent-color: var(--part-color); }
+  .fader span { text-align: right; }
+</style>

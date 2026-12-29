@@ -70,7 +70,11 @@
       </Button>
       <div class="footer-right">
         <Button variant="secondary" onclick={() => uiStore.closeDialog()}>{t('dialogs.remindLater')}</Button>
-        <Button variant="accent" disabled={updateStore.isPreparingUpdate || updateStore.isApplyingUpdate} onclick={downloadUpdate}>
+        <Button
+          variant="accent" icon={updateStore.updateDownloaded ? undefined : 'ArrowDownload'}
+          disabled={updateStore.isPreparingUpdate || updateStore.isApplyingUpdate}
+          onclick={downloadUpdate}
+        >
           {t(updateStore.updateDownloaded ? 'dialogs.installUpdate' : 'dialogs.downloadInstall')}
         </Button>
       </div>

@@ -1,3 +1,4 @@
+import { createProtection } from './conversion-protection-harness.mjs';
 import * as sharedDefaults from '../src/shared/defaults/settings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -86,6 +87,10 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
     './settingsStore.svelte.js': { settingsStore },
     '../i18n': { t: (key) => key === 'titleBar.appName' ? 'Auto MIDI Player' : key === 'player.unknownArtist' ? 'Unknown Artist' : key },
   };
+  mocks['./conversionProtection.js'] = createProtection({
+    api, gameStore, settingsStore, uiStore: mocks['./uiStore.svelte.js'].uiStore,
+    notify: mocks['../ui/notificationCenter.svelte'].notificationCenter,
+  });
   const key = `__queueHarness${++harnessId}`;
   globalThis[key] = mocks;
   const compiled = compileModule(source.replace(/^import \{([^}]+)\} from '([^']+)';/gm,
@@ -96,7 +101,8 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
   delete globalThis[key];
   player.isListenMode = true;
   const { uiStore } = mocks['./uiStore.svelte.js'];
-  return { player, songs, writes, shuffleWrites, playbackCalls, libraryStore, songSettingsWrites, gameStore, settingsStore, uiStore, preferenceWrites, notifications, api };
+  const { conversionProtection } = mocks['./conversionProtection.js'];
+  return { player, songs, writes, shuffleWrites, playbackCalls, libraryStore, songSettingsWrites, gameStore, settingsStore, uiStore, preferenceWrites, notifications, api, conversionProtection };
 }
 const ids = songs => songs.map(s => s.id);
 
@@ -2575,4 +2581,129 @@ test('bottom control panel toggles (shuffle, loop, listen mode) do not emit rout
   assert.equal(player.isListenMode, true);
 
   assert.equal(notifications.length, 0);
+});
+
+test('game hotkey waits for one conversion decision, restores focus, then carries it through the queue', async () => {
+  const events = [];
+  const h = await createPlayer({ playback: { play: async () => { events.push('play'); return true; } } });
+  const { player, gameStore, settingsStore, uiStore, api, songs } = h;
+  await player.setQueueList(songs.slice(0, 2));
+  player.isListenMode = false;
+  settingsStore.settings.midiTranscription.whenModelCanPause = 'alwaysAsk';
+  gameStore.activeGame = { id: 'test', pid: 12, isRunning: true, isFocused: true };
+  gameStore.focusActiveGame = async () => {
+    events.push('focus');
+    gameStore.activeGame.isFocused = true;
+    return true;
+  };
+  api.games = { getGameStatuses: async () => [gameStore.activeGame] };
+  api.converter = {
+    progress: async () => ({ attempt: 'a', draftId: 'd', canPause: true, stage: 'running' }),
+    hold: async (enabled, present) => {
+      if (present) gameStore.activeGame.isFocused = false;
+      events.push(enabled ? 'hold' : 'release');
+    },
+    control: async (_id, action) => events.push(action.pause ? 'arm' : 'keep'),
+  };
+  let resolve;
+  uiStore.showActionDialog = request => {
+    events.push('ask');
+    uiStore.activeDialog = 'action';
+    uiStore.dialogData = request;
+    return new Promise(r => resolve = r);
+  };
+  uiStore.closeDialog = () => { uiStore.activeDialog = null; resolve('Cancelled'); };
+  const play = player.togglePlay();
+  await new Promise(r => setImmediate(r));
+  await player.togglePlay();
+  assert.deepEqual(events, ['hold', 'ask']);
+  uiStore.dialogData.conversionChoice('pauseConversion', false);
+  uiStore.closeDialog();
+  await play;
+  assert.deepEqual(events, ['hold', 'ask', 'arm', 'focus', 'release', 'play']);
+  await player.handleSongFinished();
+  assert.equal(events.filter(e => e === 'ask').length, 1);
+  assert.equal(events.filter(e => e === 'play').length, 2);
+  await player.pause();
+  const resume = player.handleMediaControl({ action: 'play' });
+  await new Promise(r => setImmediate(r));
+  assert.equal(events.filter(e => e === 'ask').length, 2);
+  await player.stop();
+  await resume;
+  assert.equal(events.filter(e => e === 'play').length, 2);
+  assert.equal(player.status, 'Stopped');
+});
+
+test('leaving Listen Mode resolves a playing song and an enabled keyboard in one decision', async () => {
+  const events = [];
+  const h = await createPlayer({ playback: {
+    pause: async () => events.push('pause'),
+    setListenMode: async mode => { events.push(['mode', mode]); return true; },
+    play: async () => { events.push('play'); return true; },
+  } });
+  const { player, settingsStore, uiStore, api, gameStore, conversionProtection } = h;
+  settingsStore.isWindows = true;
+  await player.play(h.songs[0]);
+  events.length = 0;
+  gameStore.activeGame = { id: 'g', pid: 123, isRunning: true, isFocused: true };
+  api.games = { getGameStatuses: async () => [gameStore.activeGame] };
+  api.midiInput = { getState: async () => ({ active: true, listenMode: true, selectedPortId: 'p' }) };
+  settingsStore.settings.midiTranscription.whenModelCanPause = 'alwaysAsk';
+  conversionProtection.active = true;
+  api.converter = {
+    progress: async () => ({ attempt: 'run', draftId: 'd', stage: 'running', canPause: true }),
+    hold: async held => events.push(held ? 'hold' : 'release'),
+    control: async (_id, action) => events.push(action),
+  };
+  const response = Promise.withResolvers();
+  uiStore.showActionDialog = request => {
+    events.push('ask');
+    uiStore.activeDialog = 'action';
+    uiStore.dialogData = request;
+    return response.promise;
+  };
+  const switching = player.toggleListenMode();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(player.isListenMode, true);
+  assert.deepEqual(events, ['pause', 'hold', 'ask']);
+  uiStore.dialogData.conversionChoice('pauseConversion', false);
+  uiStore.activeDialog = null;
+  response.resolve('Cancelled');
+  await switching;
+  assert.equal(player.isListenMode, false);
+  assert.deepEqual(events, ['pause', 'hold', 'ask',
+    { kind: 'protect', pause: true, routes: { song: true, live: true } },
+    'release', ['mode', false], 'play']);
+});
+
+test('Windows still focuses the running game on a playing switch without a conversion', async () => {
+  const h = await createPlayer();
+  h.settingsStore.isWindows = true;
+  await h.player.play(h.songs[0]);
+  h.gameStore.activeGame = { id: 'g', pid: 123, isRunning: true, isFocused: false };
+  let focused = 0;
+  h.gameStore.focusActiveGame = async () => { focused++; return true; };
+  await h.player.toggleListenMode();
+  assert.equal(focused, 1);
+  assert.equal(h.player.isListenMode, false);
+  assert.equal(h.player.isPlaying, true);
+});
+
+test('leaving Listen Mode with no game or device cannot stop a conversion', async () => {
+  const h = await createPlayer();
+  h.settingsStore.isWindows = true;
+  await h.player.play(h.songs[0]);
+  h.gameStore.activeGame = { id: 'g', isRunning: false };
+  h.settingsStore.settings.midiTranscription.whenModelCanPause = 'stopConversion';
+  h.conversionProtection.active = true;
+  const commands = [];
+  h.api.converter = {
+    progress: async () => ({ draftId: 'draft', attempt: 'job', stage: 'running', canPause: true }),
+    hold: async () => commands.push('hold'),
+    control: async () => commands.push('control'),
+  };
+  await h.player.toggleListenMode();
+  assert.deepEqual(commands, []);
+  assert.equal(h.player.isListenMode, false);
+  assert.equal(h.player.isPlaying, false);
 });

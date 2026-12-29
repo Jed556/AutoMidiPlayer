@@ -1,3 +1,5 @@
+import type { ModelChoice } from './types/converter';
+
 export interface LicenseInfo {
   name: string;
   version: string;
@@ -5,7 +7,48 @@ export interface LicenseInfo {
   url: string;
   licenseText: string;
   kind?: string;
+  order?: number;
   notice?: string;
+  noticeUrl?: string;
+}
+
+/** Custom model notices come from the cached add-on manifest or GGUF
+ * metadata. Distinct links can describe the same licensed model. */
+export function linkedModelLicenses(choices: ModelChoice[]): LicenseInfo[] {
+  const list = new Map<string, LicenseInfo>();
+  for (const { entry, local, published } of choices) {
+    const source = local ?? published;
+    const terms = entry.license;
+    if (!source || !terms || !terms.url.startsWith('https://') || !terms.noticeUrl.startsWith('https://')) continue;
+    const name = source.name === entry.name ? entry.name : source.name + ' · ' + entry.name;
+    const version = entry.revision.length > 20 ? entry.revision.slice(0, 12) : entry.revision;
+    let key = name + '@' + version;
+    const existing = list.get(key);
+    if (existing?.url === terms.url && existing.licenseName === terms.id && existing.notice === terms.attribution &&
+        existing.noticeUrl === terms.noticeUrl) continue;
+    let n = 1;
+    let label = name;
+    while (list.has(key)) {
+      label = name + ' (' + ++n + ')';
+      key = label + '@' + version;
+    }
+    list.set(key, {
+      name: label, version, kind: 'model', licenseName: terms.id, url: terms.url,
+      notice: terms.attribution, noticeUrl: terms.noticeUrl, licenseText: '',
+    });
+  }
+  return [...list.values()];
+}
+
+/** Keep separately licensed model weights apart from software and resource notices. */
+export function groupLicenses(entries: LicenseInfo[]) {
+  const models = entries.filter(entry => entry.kind === 'model')
+    .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
+  const software = entries.filter(entry => entry.kind !== 'model');
+  return [
+    { title: 'about.aiModels', isModelGroup: true, entries: models },
+    { title: 'about.openSourceLicenses', isModelGroup: false, entries: software },
+  ].filter(group => group.entries.length);
 }
 
 /** Read the index and shared full notices in THIRD-PARTY-LICENSES.md. */

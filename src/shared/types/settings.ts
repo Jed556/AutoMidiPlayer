@@ -98,6 +98,10 @@ export interface PedalBindings {
   unaCordaKey: string | null;
 }
 
+export type SettingsPatch = Omit<Partial<AppSettings>, 'midiTranscription'> & {
+  midiTranscription?: Partial<AppSettings['midiTranscription']>;
+};
+
 export interface AppSettings {
   /** Owned by the native MIDI service; change through MidiInputApi.selectPort. */
   midiInputPortId: string | null;
@@ -130,6 +134,7 @@ export interface AppSettings {
   midiFolder: string;
   downloadToMidiFolder: boolean;
   midiSources: MidiSourceInstallation[];
+  midiTranscription: import('./converter').TranscriptionSettings;
   autoScanMidiFolder: boolean;
   gameLocations: Record<string, string>;
   defaultBaseKeyOffset: number;

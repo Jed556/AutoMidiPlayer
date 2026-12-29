@@ -52,6 +52,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
         ],
     ),
     ("midiSources", &[]),
+    ("midiTranscription", &[]),
     (
         "ui",
         &["theme", "smoothScrolling", "reducePianoRollEffects"],

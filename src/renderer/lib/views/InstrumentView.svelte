@@ -14,6 +14,7 @@
   import AdaptiveText from '../components/Common/AdaptiveText.svelte';
   import Button from '../components/Common/Button.svelte';
   import NumberBox from '../components/Common/NumberBox.svelte';
+  import TimeFields from '../components/Common/TimeFields.svelte';
   import Dropdown from '../components/Common/Dropdown.svelte';
   import RefreshIcon from '../components/Icons/RefreshIcon.svelte';
   import PedalIcon from '../components/Icons/PedalIcon.svelte';
@@ -1196,28 +1197,11 @@
         </div>
 
         <div class="sched-controls-row">
-          <div class="time-inputs-group">
-            <div class="time-box">
-              <NumberBox
-                bind:value={scheduledPlaybackStore.hour}
-                min={0}
-                max={23}
-                step={1}
-                disabled={scheduledPlaybackStore.active || scheduledPlaybackStore.executing}
-              />
-            </div>
-            <span class="time-colon">:</span>
-            <div class="time-box">
-              <NumberBox
-                bind:value={scheduledPlaybackStore.minute}
-                min={0}
-                max={59}
-                step={1}
-                disabled={scheduledPlaybackStore.active || scheduledPlaybackStore.executing}
-              />
-            </div>
-          </div>
-
+          <TimeFields
+            bind:hour={scheduledPlaybackStore.hour}
+            bind:minute={scheduledPlaybackStore.minute}
+            disabled={scheduledPlaybackStore.active || scheduledPlaybackStore.executing}
+          />
           <Button
             variant="secondary"
             compact
@@ -1535,34 +1519,7 @@
     gap: 8px;
   }
 
-  .time-inputs-group {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
 
-  .time-box {
-    width: 52px;
-  }
-
-  .time-box :global(.number-box) {
-    width: 100%;
-    padding: 0 2px 0 6px;
-    height: 28px;
-  }
-
-  .time-box :global(.num-input) {
-    width: 24px;
-    font-size: 12px;
-    font-weight: 600;
-    text-align: center;
-  }
-
-  .time-colon {
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--text-secondary);
-  }
 
   .sched-status-row {
     display: flex;

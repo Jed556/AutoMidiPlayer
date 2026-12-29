@@ -1,3 +1,4 @@
+import { createProtection } from './conversion-protection-harness.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -31,6 +32,10 @@ async function store({ isMacOS = false, system, handleAccessibilityFailure } = {
     '../ui/notificationCenter.svelte': { notificationCenter: { error: (...args) => notifications.push(args) } },
     '../i18n': { t: key => key },
   };
+  const api = globalThis[key]['../backend'].api;
+  const settingsStore = globalThis[key]['./settingsStore.svelte.js'].settingsStore;
+  const uiStore = {};
+  globalThis[key]['./conversionProtection.js'] = createProtection({ api, uiStore, settingsStore });
   const source = stripTypeScriptTypes(readFileSync(new URL('../src/renderer/lib/state/midiInputStore.svelte.ts', import.meta.url), 'utf8'), { mode: 'transform' });
   const compiled = compileModule(source.replace(/^import \{([^}]+)\} from '([^']+)';/gm,
     (_, names, path) => `const {${names}} = globalThis.${key}[${JSON.stringify(path)}];`),
@@ -38,7 +43,7 @@ async function store({ isMacOS = false, system, handleAccessibilityFailure } = {
     .replace("'svelte/internal/client'", JSON.stringify(import.meta.resolve('svelte/internal/client')));
   const { MidiInputStore } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
   delete globalThis[key];
-  return { store: new MidiInputStore(), state, calls, notifications, midiInput,
+  return { store: new MidiInputStore(), api, uiStore, settingsStore, state, calls, notifications, midiInput,
     read: value => resolveRead(value), emit: value => listener(value) };
 }
 
@@ -148,4 +153,42 @@ test('Wayland authorization remains stoppable and output failures are surfaced',
   assert.equal(h.store.state.status, 'error');
   assert.equal(h.store.busy, false);
   assert.match(h.notifications.at(-1)[1], /Permission denied/);
+});
+
+test('restored and refreshed live inputs ask before opening game output and never ask on notes', async () => {
+  const h = await store();
+  const decisions = [];
+  let resolve;
+  h.api.converter = {
+    progress: async () => ({ draftId: 'draft', versionId: 'v1', attempt: 'r', stage: 'running', canPause: false }),
+    hold: async held => decisions.push(held ? 'block' : 'release'),
+    control: async (_id, action) => decisions.push(action),
+  };
+  h.uiStore.showActionDialog = dialog => {
+    decisions.push('ask');
+    h.uiStore.dialogData = dialog;
+    h.uiStore.activeDialog = 'action';
+    return new Promise(r => resolve = r);
+  };
+  h.uiStore.closeDialog = () => { h.uiStore.activeDialog = null; resolve('Cancelled'); };
+  const init = h.store.init();
+  Object.assign(h.state, { selectedPortId: 'opaque-device-id', listenMode: false });
+  h.read(h.state);
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(decisions, ['block', 'ask']);
+  h.uiStore.closeDialog();
+  await init;
+  assert.deepEqual(h.calls, []);
+  const reconnect = h.store.refresh();
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(h.calls, [['refresh']]);
+  h.uiStore.dialogData.conversionChoice('keepConverting', false);
+  h.uiStore.closeDialog();
+  await reconnect;
+  assert.deepEqual(h.calls, [['refresh'], ['start']]);
+  h.emit({ ...h.state, active: true, pitches: [60] });
+  h.emit({ ...h.state, active: true, pitches: [] });
+  assert.deepEqual(decisions, ['block', 'ask', 'release', 'block', 'ask',
+    { kind: 'protect', routes: { song: false, live: true }, pause: false }, 'release']);
 });

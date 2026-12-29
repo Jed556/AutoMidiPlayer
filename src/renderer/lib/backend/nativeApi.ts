@@ -7,7 +7,7 @@ import type { MidiInputState } from '$shared/types/midiInput.js';
 import { discoveryPage, discoveryItem } from '$shared/types/onlineMidi.js';
 import type { DiscoverySource } from '$shared/types/onlineMidi.js';
 import type { PlaybackStatus } from '$shared/types/playback.js';
-import type { AppSettings, PedalBindings } from '$shared/types/settings.js';
+import type { AppSettings, SettingsPatch, PedalBindings } from '$shared/types/settings.js';
 import type { UpdateProgress, PreparedUpdate } from '$shared/types/update.js';
 import { logger } from '../infrastructure/logger.js';
 import { telemetry } from '../infrastructure/telemetry.js';
@@ -72,8 +72,8 @@ export function createAppApi(): AppWindowApi {
     settingsWrites = result.catch(() => {});
     return result;
   };
-  const updateSettings = (settings: Partial<AppSettings>) => {
-    const snapshot = JSON.parse(JSON.stringify(settings)) as Partial<AppSettings>;
+  const updateSettings = (settings: SettingsPatch) => {
+    const snapshot = JSON.parse(JSON.stringify(settings)) as SettingsPatch;
     return enqueueSettingsWrite(() =>
       invokeTauri<boolean>('Settings', 'update_app_settings', { settings: snapshot }));
   };
@@ -116,6 +116,59 @@ export function createAppApi(): AppWindowApi {
   const getGames = async () => (await getConfigs()).games;
 
   return {
+    converter: {
+      openAudio: async (title, extensions, multiple = true) => {
+        const { open } = await import('@tauri-apps/plugin-dialog');
+        const selected = await open({ title, multiple, filters: [{ name: title, extensions: [...extensions] }] });
+        return Array.isArray(selected) ? selected : selected ? [selected] : [];
+      },
+      pickModel: async (title, folder) => {
+        const { open } = await import('@tauri-apps/plugin-dialog');
+        return open({ title, directory: folder, multiple: false,
+          ...(!folder && { filters: [{ name: title, extensions: ['gguf', 'json'] }] }) });
+      },
+      addon: action => invokeTauri('Converter', 'converter_addon', { action }),
+      localModels: () => invokeTauri('Converter', 'converter_local_models', undefined),
+      openModelsFolder: () => invokeTauri('Converter', 'open_models_folder', undefined),
+      snapshot: () => invokeTauri('Converter', 'converter_snapshot', undefined),
+      verifyLocal: () => invokeTauri('Converter', 'converter_verify_local', undefined),
+      refresh: (manual) => invokeTauri('Converter', 'converter_refresh', { manual }),
+      importAudio: (paths) => invokeTauri('Converter', 'converter_import', { paths }),
+      waveform: (draftId) => invokeTauri('Converter', 'converter_waveform', { draftId }),
+      midiPeaks: (draftId, versionId, tile, levels, unseenGain, extraVersionIds) =>
+        invokeTauri('Converter', 'converter_midi_peaks', { draftId, versionId, tile, levels,
+          ...(unseenGain !== undefined && { unseenGain }),
+          ...(extraVersionIds?.length && { extraVersionIds }) }),
+      releaseScore: (versionId) => invokeTauri('Converter', 'converter_release_score', { versionId }),
+      result: (draftId, versionId) => invokeTauri('Converter', 'converter_result', { draftId, versionId }),
+      notes: (draftId, versionId, after) => invokeTauri('Converter', 'converter_notes', { draftId, versionId, after }),
+      review: (draftId, versionId, controls) => invokeTauri('Converter', 'converter_review', { draftId, versionId, controls }),
+      combine: (draftId, partIds) => invokeTauri('Converter', 'converter_combine', { draftId, partIds }),
+      removeVersion: (draftId, versionId) => invokeTauri('Converter', 'converter_remove_version', { draftId, versionId }),
+      save: async (request) => {
+        await settingsWrites;
+        return invokeTauri('Converter', 'converter_save', { request });
+      },
+      discard: (draftId) => invokeTauri('Converter', 'converter_discard', { draftId }),
+      hardware: () => invokeTauri('Converter', 'converter_hardware', undefined),
+      visibility: visible => invokeTauri<void>('Converter', 'converter_visibility', { visible }),
+      prepare: selection => invokeTauri<void>('Converter', 'converter_prepare', { selection }),
+      uploadOffer: request => invokeTauri('Converter', 'converter_upload_offer', { request }),
+      remote: action => invokeTauri('Converter', 'converter_remote', { action }),
+      execute: async (request) => {
+        await settingsWrites;
+        return invokeTauri<void>('Converter', 'converter_execute', { request });
+      },
+      progress: () => invokeTauri('Converter', 'converter_progress', undefined),
+      control: async (attempt, action) => {
+        if (action.kind === 'continue') await settingsWrites;
+        return invokeTauri<void>('Converter', 'converter_control', { attempt, action });
+      },
+      hold: (held, present) => invokeTauri('Converter', 'converter_hold', { held, present }),
+      locate: (draftId, path) => invokeTauri('Converter', 'converter_locate', { draftId, path }),
+      cancel: (attempt) => invokeTauri('Converter', 'converter_cancel', { attempt }),
+      preview: (draftId, request) => invokeTauri('Converter', 'converter_preview', { draftId, request }),
+    },
     system: {
       getSnapshot: () => invokeTauri<SystemSnapshot>('System', 'get_system_snapshot', undefined),
       pickScreenColor: (format, durationMs, toast, snapshot) =>

@@ -1,6 +1,19 @@
 {
   "onboardingCompleted": false,
   "midiInputPortId": null,
+  "midiTranscription": {
+    "processingDevice": "auto",
+    "cpuThreads": null,
+    "modelRetention": "adaptive",
+    "modelRetentionSeconds": 120,
+    "playbackProtection": true,
+    "resumeDelaySeconds": 300,
+    "whenModelCanPause": "pauseConversion",
+    "whenModelCannotPause": "alwaysAsk",
+    "gameFocus": "throttle",
+    "backgroundSpeed": null,
+    "paceWhenBackgrounded": false
+  },
   "customSoundFontPaths": [],
   "ui": {
     "accentColor": "#1DB954",

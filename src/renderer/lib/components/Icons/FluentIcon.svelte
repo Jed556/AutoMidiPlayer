@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ICONS, type IconName } from './iconData.js';
+  import ArrowDownloadIcon from './ArrowDownloadIcon.svelte';
   import FolderIcon from './FolderIcon.svelte';
   import DeleteIcon from './DeleteIcon.svelte';
   import EyedropperIcon from './EyedropperIcon.svelte';
@@ -221,6 +222,9 @@
   <!-- Button supplies hover and keyboard focus. Standalone icons keep their level. -->
   <EyedropperIcon filled={isExplicitFilled} percentage={hovered === false ? 0 : percentage}
     {size} class={className} {style} {title} {duration} />
+{:else if base === 'ArrowDownload'}
+  <ArrowDownloadIcon filled={isExplicitFilled} {trigger} {hovered} {size}
+    class={className} {style} {title} {duration} />
 {:else if base === 'Delete'}
   <DeleteIcon filled={isExplicitFilled} {trigger} {hovered} {size}
     class={className} {style} {title} {duration} />

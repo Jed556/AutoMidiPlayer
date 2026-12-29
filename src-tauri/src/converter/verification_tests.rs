@@ -1,0 +1,381 @@
+//! Opt-in measurements on a locally generated signal, using the package's
+//! worker and a temporary copy of the installed model. No keyboard injection.
+use super::*;
+use amp_core::{
+    audio::MidiPreview,
+    transcription::{export_midi, ChannelPolicy},
+    KeyboardLayout, NoteKeyMapping, PlaybackEngine, PlayerEvent, SoundFont, SynthMode,
+};
+use serde_json::{json, Value};
+use std::sync::mpsc;
+
+fn record(mut value: Value) {
+    value["timestampMs"] = json!(SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis());
+    eprintln!("AMP_PROBE {value}");
+}
+
+fn bank() -> Arc<SoundFont> {
+    let folder = std::env::var_os("AMP_PACKAGED_CONVERTER_DIR")
+        .map(PathBuf::from)
+        .filter(|dir| dir.join("resources/soundfonts").is_dir())
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    Arc::new(
+        SoundFont::new(
+            &mut fs::File::open(folder.join("resources/soundfonts/GeneralUser GS.sf2")).unwrap(),
+        )
+        .unwrap(),
+    )
+}
+
+// Dispatch with the real playback clock in Listen Mode. Render a second,
+// independent one-block preview buffer. A missed deadline is a simulated
+// underrun, never a measurement of a physical speaker or a game's input.
+fn playback(label: &str, font: &Arc<SoundFont>) {
+    let track = Track {
+        name: "Clock".into(),
+        program: Some(0),
+        notes: (0..20)
+            .map(|i| Note {
+                pitch: 60,
+                start_us: 100_000 + i * 200_000,
+                end_us: 200_000 + i * 200_000,
+                velocity: Some(85),
+            })
+            .collect(),
+    };
+    let bytes = export_midi("Pulse", &[&track], ChannelPolicy::RequireDistinct).unwrap();
+    let mut preview = MidiPreview::new(&bytes, vec![font.clone()], false).unwrap();
+    let mut song = amp_core::parse_midi_bytes(&bytes).unwrap();
+    song.duration_us += 500_000;
+    let expected = song
+        .events
+        .iter()
+        .map(|e| (e.is_note_on, Duration::from_micros(e.time_us)))
+        .collect::<Vec<_>>();
+    let (tx, rx) = mpsc::channel();
+    let engine = PlaybackEngine::new(
+        Some(song),
+        NoteKeyMapping::new(KeyboardLayout::Diatonic21),
+        false,
+        None,
+        move |event| {
+            if let PlayerEvent::NoteHit { note: 60, is_on } = event {
+                let _ = tx.send((is_on, Instant::now()));
+            }
+        },
+    );
+    engine.set_listen_mode(true);
+    engine.set_synth_mode(SynthMode::Raw);
+    let period = Duration::from_secs_f64(
+        MidiPreview::CHUNK_FRAMES as f64 / f64::from(MidiPreview::SAMPLE_RATE),
+    );
+    let mut blocks = 0;
+    let mut underruns = 0;
+    let mut ready = Vec::new();
+    let start = Instant::now();
+    engine.play();
+    while start.elapsed() < Duration::from_millis(4250) {
+        let at = start + period * blocks;
+        thread::sleep(at.saturating_duration_since(Instant::now()));
+        let samples = preview.read(1., false);
+        assert!(!samples.is_empty() && samples.iter().all(|s| s.is_finite()));
+        let latency = at.elapsed();
+        ready.push(latency.as_micros());
+        underruns += usize::from(latency > period);
+        blocks += 1;
+    }
+    let events = rx.try_iter().collect::<Vec<_>>();
+    let mut times = events
+        .iter()
+        .zip(&expected)
+        .map(|(&(on, at), &(want, time))| {
+            assert_eq!(on, want);
+            at.saturating_duration_since(start + time).as_micros()
+        })
+        .collect::<Vec<_>>();
+    times.sort_unstable();
+    let p99 = times.get((times.len() * 99).div_ceil(100).saturating_sub(1));
+    record(
+        json!({"event":"playback", "label":label, "blocks":blocks, "missedBlocks":underruns,
+        "blockUs":period.as_micros(),"maxReadyUs":ready.iter().max(),"expected":expected.len(),
+        "received":events.len(), "over10Ms":times.iter().filter(|&&t| t>10_000).count(),"p99LateUs":p99}),
+    );
+    assert_eq!(events.len(), expected.len());
+}
+
+#[test]
+#[ignore = "requires the packaged worker, installed Medium, multi-batch test audio and free memory"]
+fn real_desktop_startup_reuses_and_releases_local_model() {
+    let (_temp, c, medium, key) = desktop_fixture();
+    let mode = |mode: &str| {
+        c.configure(&json!({"midiTranscription":{
+            "modelRetention": mode, "modelRetentionSeconds": 1
+        }}))
+    };
+    mode("adaptive");
+    c.0.startup.visibility(true);
+    let medium_selection = || {
+        Some(
+            serde_json::from_value(json!({
+                "modelId": medium.id, "sha256": medium.sha256
+            }))
+            .unwrap(),
+        )
+    };
+    let info = c.store().unwrap().info(&key).unwrap();
+    assert!(c.0.startup.audio(&key, &info).is_some());
+    let prep = Instant::now();
+    thread::scope(|scope| {
+        let hardware = scope.spawn(|| c.0.startup.hardware.detect());
+        block_on(c.prepare(medium_selection())).unwrap();
+        let hw = hardware.join().unwrap();
+        assert!(hw.warning.is_none(), "{:?}", hw.warning);
+    });
+    record(json!({"event":"prepared","ms":prep.elapsed().as_millis()}));
+    assert!(c.progress().unwrap().is_none());
+    assert!(c.store().unwrap().draft(&key).unwrap().versions.is_empty());
+    let mut reference = None;
+    let run = |warm: bool, reference: &mut Option<_>| {
+        let request = probe_request(&key, &medium, None);
+        let start = Instant::now();
+        let (first, elapsed) = thread::scope(|scope| {
+            let task = scope.spawn(|| {
+                block_on(c.execute(request, Processing::default())).unwrap();
+                start.elapsed()
+            });
+            let mut first = None;
+            while !task.is_finished() {
+                if c.progress()
+                    .unwrap()
+                    .and_then(|p| p.live)
+                    .is_some_and(|l| l.notes > 0)
+                {
+                    first = Some(start.elapsed());
+                    if !warm {
+                        // Browse another choice with this transcription still
+                        // running. Its worker belongs to the job until done.
+                        block_on(c.prepare(None)).unwrap();
+                        assert!(c.0.startup.idle_reused().is_none());
+                    }
+                    break;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            let elapsed = task.join().unwrap();
+            (
+                first.expect("use a multi-batch signal with early notes"),
+                elapsed,
+            )
+        });
+        assert_eq!(c.0.startup.idle_reused(), Some(warm));
+        let store = c.store().unwrap();
+        let draft = store.draft(&key).unwrap();
+        let version = draft.versions.iter().max_by_key(|v| v.number).unwrap();
+        assert_eq!(version.status, Status::Complete);
+        let score = store.result(&key, &version.id).unwrap();
+        assert_eq!(reference.get_or_insert_with(|| score.clone()), &score);
+        record(
+            json!({"event":"startup", "warm":warm, "firstNotesMs": first.as_millis(),
+            "ms":elapsed.as_millis(),"notes":version.notes,"device":version.device}),
+        );
+    };
+    let wait_until_unloaded = || {
+        let until = Instant::now() + Duration::from_secs(4);
+        while c.0.startup.idle_reused().is_some() {
+            assert!(Instant::now() < until, "idle model still loaded");
+            thread::sleep(Duration::from_millis(25));
+        }
+    };
+    for policy in ["immediate", "custom", "game"] {
+        mode("adaptive");
+        run(false, &mut reference);
+        // Return during the grace period. The next job must use the exact
+        // session from the previous job and produce the same score.
+        block_on(c.prepare(medium_selection())).unwrap();
+        run(true, &mut reference);
+        match policy {
+            "immediate" => {
+                mode("immediate");
+                assert!(c.0.startup.idle_reused().is_none());
+            }
+            "custom" => {
+                mode("custom");
+                assert!(c.0.startup.idle_reused().is_some());
+                wait_until_unloaded();
+            }
+            _ => {
+                c.observe_focus(true, None);
+                wait_until_unloaded();
+                assert!(c.0.startup.audio(&key, &info).is_none());
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires extracted desktop, installed Medium, generated audio and an idle machine"]
+fn measure_packaged_converter() {
+    let mode = std::env::var("AMP_PROBE_MODE").unwrap_or_else(|_| "normal".into());
+    let device = std::env::var("AMP_PROBE_DEVICE").unwrap_or_else(|_| "auto".into());
+    record(json!({"event":"begin","pid":std::process::id(),"device":device,"mode":mode}));
+    let font = bank();
+    if mode == "baseline" {
+        playback("alone", &font);
+        return;
+    }
+    assert!(matches!(
+        mode.as_str(),
+        "normal" | "paced" | "paused" | "stop" | "stress"
+    ));
+    let (_temp, service, medium, key) = desktop_fixture();
+    let hardware = Hardware::detect();
+    assert!(hardware.warning.is_none(), "{:?}", hardware.warning);
+    let processor = hardware
+        .devices
+        .iter()
+        .find(|d| d.id == device || device == "auto")
+        .expect("unknown AMP_PROBE_DEVICE");
+    let settings = Processing {
+        processing_device: processor.id.clone(),
+        cpu_threads: None,
+    };
+    let request = probe_request(&key, &medium, None);
+    let paused = mode == "paused";
+    let cycles = if mode == "stress" {
+        3
+    } else {
+        usize::from(paused)
+    };
+    let duty = if mode == "paced" {
+        25
+    } else if paused {
+        1
+    } else {
+        100
+    };
+    service.configure(&json!({"midiTranscription":{"resumeDelaySeconds":0,"gameFocus":"throttle","backgroundSpeed":duty}}));
+    service.observe_focus(duty < 100, None);
+    let start = Instant::now();
+    record(
+        json!({"event":"start","device":processor.name,"duty":duty,"threads":hardware.auto_threads}),
+    );
+    let elapsed = thread::scope(|scope| {
+        let task = scope.spawn(|| {
+            let result = block_on(service.execute(request, settings.clone()));
+            (result, start.elapsed())
+        });
+        let wait = |check: &dyn Fn(&Value) -> bool| {
+            let until = Instant::now() + Duration::from_secs(240);
+            while !task.is_finished() {
+                let p = serde_json::to_value(service.progress().unwrap()).unwrap();
+                if check(&p) {
+                    return p;
+                }
+                if Instant::now() >= until {
+                    if let Some(id) = p["attempt"].as_str() {
+                        let _ = service.control(id, Command::Stop, settings.clone());
+                    }
+                    panic!("No matching progress: {p}");
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            panic!("Worker ended before requested measurement");
+        };
+        let active = wait(&|p| p["stage"] == "running");
+        let attempt = active["attempt"].as_str().unwrap();
+        record(
+            json!({"event":"loaded","elapsedMs":start.elapsed().as_millis(),"duty":active["duty"]}),
+        );
+        if mode == "stop" {
+            thread::sleep(Duration::from_millis(200));
+            let stop = Instant::now();
+            service
+                .control(attempt, Command::Stop, settings.clone())
+                .unwrap();
+            let (result, elapsed) = task.join().unwrap();
+            assert!(result.unwrap_err().contains("cancelled"));
+            record(json!({"event":"stopped","ms":stop.elapsed().as_millis()}));
+            return elapsed;
+        }
+        if mode == "normal" || mode == "paced" {
+            playback("concurrent", &font);
+        }
+        let mut revision = 0;
+        for cycle in 0..cycles {
+            let ready = wait(&|p| p["live"]["revision"].as_u64().unwrap_or_default() > revision);
+            if paused && processor.id != "cpu" {
+                assert_eq!(ready["duty"], 1);
+                thread::sleep(Duration::from_millis(100));
+            }
+            let pause = Instant::now();
+            service.observe_song(true);
+            let parked = wait(&|p| p["reason"] == "playback" && p["unloaded"] == true);
+            record(
+                json!({"event":"unloaded","cycle":cycle,"ms":pause.elapsed().as_millis(),"live":parked["live"]}),
+            );
+            service.observe_focus(false, None);
+            if paused {
+                playback("unloaded", &font);
+            } else {
+                thread::sleep(Duration::from_secs(1));
+            }
+            let p = serde_json::to_value(service.progress().unwrap()).unwrap();
+            assert_eq!(p["reason"], "playback");
+            assert_eq!(p["unloaded"], true);
+            assert_eq!(p["live"], parked["live"]);
+            revision = p["live"]["revision"].as_u64().unwrap();
+            let resume = Instant::now();
+            service.observe_song(false);
+            wait(&|p| p["stage"] == "running");
+            record(json!({"event":"resumed","cycle":cycle,"ms":resume.elapsed().as_millis()}));
+        }
+        let mut last = 0;
+        while !task.is_finished() {
+            if let Some(state) = service.progress().unwrap().and_then(|p| p.live) {
+                if state.revision >= last + 20 {
+                    record(json!({"event":"batch","live":state}));
+                    last = state.revision;
+                }
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        let (result, elapsed) = task.join().unwrap();
+        result.unwrap();
+        elapsed
+    });
+    let store = service.store().unwrap();
+    let draft = store.draft(&key).unwrap();
+    assert_eq!(draft.versions.len(), 1);
+    let version = &draft.versions[0];
+    if mode == "stop" {
+        assert_eq!(version.status, Status::Stopped);
+        return;
+    }
+    assert_eq!(version.status, Status::Complete);
+    assert_eq!(version.device, processor.name);
+    let ids = version
+        .parts
+        .iter()
+        .map(|p| p.id.clone())
+        .collect::<Vec<_>>();
+    let midi = store
+        .selection(&key, &version.id, &ids)
+        .unwrap()
+        .encode(false)
+        .unwrap()
+        .unwrap();
+    let parsed = amp_core::parse_midi_bytes(&midi).unwrap();
+    let notes = parsed.events.iter().filter(|e| e.is_note_on).count();
+    assert_eq!(notes, version.notes);
+    assert_eq!(parsed.events.len(), 2 * notes);
+    let mut preview = MidiPreview::new(&midi, vec![font], false).unwrap();
+    let audible = (0..25).any(|_| preview.read(1., false).iter().any(|v| v.abs() > 1e-6));
+    assert!(audible);
+    record(
+        json!({"event":"complete","notes":notes,"tracks":version.parts.len(),"device":version.device,
+        "ms":elapsed.as_millis(),"durationUs":draft.duration_us,"midiSha256":hex(&Sha256::digest(midi))}),
+    );
+}

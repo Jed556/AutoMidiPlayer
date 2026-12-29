@@ -8,6 +8,9 @@ import { stripTypeScriptTypes } from 'node:module';
 import { compileModule } from 'svelte/compiler';
 import { dedupeIssuesByKind, groupDuplicateFiles } from '../src/renderer/lib/utils/fileIssueGroups.ts';
 import {
+  AUDIO_EXTENSIONS,
+  createDropRouter,
+  filterAudioPaths,
   filterMidiFilePaths,
   normalizeTargetPlaylistId,
   resolveDropTargetPlaylistId,
@@ -258,6 +261,95 @@ async function nativeHarness({ openDialog } = {}) {
   delete globalThis[key];
   return { api: createAppApi(), calls };
 }
+
+test('opening audio creates only linked drafts until the user requests conversion', async () => {
+  const paths = ['C:/Piano.opus', 'D:/Concert.webm'];
+  const selections = [null, paths[0], paths];
+  const { api, calls } = await nativeHarness({ openDialog: async options => {
+    assert.equal(options.multiple, true);
+    assert.deepEqual(options.filters, [{ name: 'Open Audio', extensions: AUDIO_EXTENSIONS }]);
+    return selections.shift();
+  } });
+  const pick = () => api.converter.openAudio('Open Audio', AUDIO_EXTENSIONS);
+  assert.deepEqual(await pick(), []);
+  assert.deepEqual(await pick(), [paths[0]]);
+  await api.converter.importAudio(await pick());
+  assert.deepEqual(calls, [['converter_import', { paths }]]);
+  const preview = { action: 'play', startUs: 150000, volume: 0.8 };
+  await api.converter.preview('draft', preview);
+  await api.converter.preview('draft', { action: 'stop' });
+  const request = {
+    action: 'downloadAndConvert', modelId: 'medium', draftId: 'draft',
+    sha256: 'ac'.repeat(32), instruments: ['piano', 'drums'],
+  };
+  const selection = { modelId: request.modelId, sha256: request.sha256 };
+  await api.converter.prepare(selection);
+  await api.converter.visibility(true);
+  await api.converter.prepare(null);
+  await api.converter.execute(request);
+  await api.converter.cancel('attempt');
+  assert.deepEqual(calls.slice(1), [
+    ['converter_preview', { draftId: 'draft', request: preview }],
+    ['converter_preview', { draftId: 'draft', request: { action: 'stop' } }],
+    ['converter_prepare', { selection }],
+    ['converter_visibility', { visible: true }],
+    ['converter_prepare', { selection: null }],
+    ['converter_execute', { request }],
+    ['converter_cancel', { attempt: 'attempt' }],
+  ]);
+});
+
+test('Converter sends version-scoped playback, review and save actions through its own native API', async () => {
+  const { api, calls } = await nativeHarness();
+  const controls = [{ save: true, volume: 0, muted: true, solo: false }];
+  const mix = { midiPercent: 50, levels: [0] };
+  const play = { action: 'play', startUs: 220000, volume: 0.5, versionId: 'v1', mix, midiOnly: false };
+  const save = { action: 'save', draftId: 'd', versionId: 'v1', destination: 'songs',
+    partIds: ['v1-0'], allowSharing: false, title: 'Export MIDI' };
+  await api.converter.preview('d', play);
+  await api.converter.preview('d', { action: 'mix', mix });
+  await api.converter.notes('d', 'v1', 4);
+  await api.converter.midiPeaks('d', 'v1', 2, [0]);
+  await api.converter.midiPeaks('d', 'v1', 3, [1], 0);
+  await api.converter.review('d', 'v1', controls);
+  await api.converter.save(save);
+  await api.converter.save({ action: 'resolve', token: 'pending', keepBoth: true });
+  await api.converter.combine('d', ['v1-0', 'v2-1']);
+  await api.converter.releaseScore('v1');
+  await api.converter.removeVersion('d', 'v1');
+  assert.deepEqual(calls, [
+    ['converter_preview', { draftId: 'd', request: play }],
+    ['converter_preview', { draftId: 'd', request: { action: 'mix', mix } }],
+    ['converter_notes', { draftId: 'd', versionId: 'v1', after: 4 }],
+    ['converter_midi_peaks', { draftId: 'd', versionId: 'v1', tile: 2, levels: [0] }],
+    ['converter_midi_peaks', { draftId: 'd', versionId: 'v1', tile: 3, levels: [1], unseenGain: 0 }],
+    ['converter_review', { draftId: 'd', versionId: 'v1', controls }],
+    ['converter_save', { request: save }],
+    ['converter_save', { request: { action: 'resolve', token: 'pending', keepBoth: true } }],
+    ['converter_combine', { draftId: 'd', partIds: ['v1-0', 'v2-1'] }],
+    ['converter_release_score', { versionId: 'v1' }],
+    ['converter_remove_version', { draftId: 'd', versionId: 'v1' }],
+  ]);
+});
+
+test('Combine auditions and waveform tiles share source order while mix updates only send gains', async () => {
+  const { api, calls } = await nativeHarness();
+  const extraVersionIds = ['v3', 'v1'];
+  const levels = [1, 0, 0.25, 1];
+  const mix = { midiPercent: 75, levels };
+  await api.converter.preview('d', { action: 'play', startUs: 88000, volume: 0.8, versionId: 'v2', extraVersionIds, mix });
+  await api.converter.midiPeaks('d', 'v2', 4, levels, undefined, extraVersionIds);
+  await api.converter.preview('d', { action: 'mix', mix });
+  await api.converter.midiPeaks('d', 'v2', 5, [1], undefined, []);
+  assert.deepEqual(calls, [
+    ['converter_preview', { draftId: 'd', request: {
+      action: 'play', startUs: 88000, volume: 0.8, versionId: 'v2', extraVersionIds: ['v3', 'v1'], mix,
+    } }],
+    ['converter_midi_peaks', { draftId: 'd', versionId: 'v2', tile: 4, levels, extraVersionIds: ['v3', 'v1'] }],
+    ['converter_preview', { draftId: 'd', request: { action: 'mix', mix } }],
+    ['converter_midi_peaks', { draftId: 'd', versionId: 'v2', tile: 5, levels: [1] }],
+  ]);
+});
 
 test('the cover picker previews one local image without saving and treats cancellation as no change', async () => {
   const path = 'C:/Pictures/Album Art/cover #1.jpg';
@@ -641,6 +733,27 @@ test('custom playlists can be created, edited, deleted, and built-in playlists a
   await h.store.deletePlaylist('pl-1');
   assert.equal(h.store.selectedPlaylistId, 'songs');
   assert.deepEqual([...h.store.customPlaylists], []);
+});
+
+test('audio imports accept supported extensions only and never claim MIDI or Guitar Pro', () => {
+  const files = ['MP3', 'wav', 'AIFF', 'aif', 'flac', 'OGG', 'oga', 'AAC', 'm4a', 'Opus', 'webm']
+    .map(ext => 'C:/Recordings/v1.audio.' + ext);
+  assert.deepEqual(filterAudioPaths([...files, null, '', ' ' + files[0] + ' ', 'test.mid', 'test.gp5',
+    'clip.webm.exe', 'audio.wav/folder', 'video.mp4', 'not-a-file']), files);
+  assert.deepEqual(filterAudioPaths(null), []);
+});
+
+test('a mixed drop imports each path once across native and WebView events, in either order', () => {
+  const files = ['song.MID', 'riff.gp5', ' song.MID ', 'piano.MP3', 'piano.MP3', 'readme.txt'];
+  const expected = { songs: ['song.MID', 'riff.gp5'], audio: ['piano.MP3'] };
+  for (const [first, other] of [['webview', 'native'], ['native', 'webview']]) {
+    const route = createDropRouter();
+    assert.deepEqual(route(files, first, 100), expected);
+    assert.deepEqual(route([...files.toReversed(), 'new.opus'], other, 180), { songs: [], audio: ['new.opus'] });
+    assert.deepEqual(route(files, first, 200), expected, 'a second real drop must work');
+    assert.deepEqual(route(files, first, 220), expected, 'same-listener repeats are intentional');
+    assert.deepEqual(route(files, other, 1300), expected, 'an expired event cannot swallow a new drop');
+  }
 });
 
 test('filterMidiFilePaths filters .mid/.midi and Guitar Pro extensions case-insensitively, ignores unsupported files, and deduplicates', () => {

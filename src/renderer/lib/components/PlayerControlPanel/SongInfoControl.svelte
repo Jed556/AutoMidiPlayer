@@ -4,6 +4,7 @@
   import type { TransitionConfig } from 'svelte/transition';
   import { animationStore } from '../../state/animationStore.svelte';
   import { discoveryPreviewStore } from '../../state/discoveryPreviewStore.svelte';
+  import { converterStore } from '../../state/converterStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { t } from '../../i18n';
   import { peekDiscoveryImage, resolveDiscoveryImage } from '../../utils/discoveryImage';
@@ -13,13 +14,38 @@
   let isDiscoverPreviewPlaying = $derived(
     discoveryPreviewStore.isPlaying
   );
+  const recording = $derived(converterStore.playerActive ? converterStore.draft : null);
+  const status = $derived(converterStore.playerStatus);
+  let infoWidth = $state(0);
+  let artistWidth = $state(0);
+  const compact = $derived(infoWidth > 0 && infoWidth < 260);
+  const statusText = $derived((compact && status?.brief) || status?.label || '');
+  // Sweep between messages, but let a running clock update in place.
+  const statusKey = $derived(statusText.replace(/\d+/g, '#'));
+  const showBadge = $derived(isDiscoverPreviewPlaying || converterStore.playerTranscribing);
+  let transcriptionBadge = $state(false);
+
+  // Keep the outgoing icon and label in place while the badge slides away.
+  $effect.pre(() => {
+    if (showBadge) transcriptionBadge = converterStore.playerTranscribing;
+  });
+
+  const preview = converterStore.transport;
+  const reviewLabel = $derived.by(() => {
+    const version = converterStore.version;
+    if (!version || !preview.versionId || preview.effectiveMidiPercent === 0) return t('converter.original');
+    const source = preview.effectiveMidiPercent < 100
+      ? t('converter.audio') + ' + MIDI' : 'MIDI';
+    const label = preview.extraVersionIds.length ? t('converter.combineTracks') : `V${version.number}`;
+    return `${label} · ${source}`;
+  });
   let displayTitle = $derived(
-    isDiscoverPreviewPlaying && discoveryPreviewStore.item
+    recording ? recording.name : isDiscoverPreviewPlaying && discoveryPreviewStore.item
       ? discoveryPreviewStore.item.title
       : (playbackStore.activeSong?.title || t('player.noSongPlaying'))
   );
   let displayArtist = $derived(
-    isDiscoverPreviewPlaying && discoveryPreviewStore.item
+    recording ? reviewLabel : isDiscoverPreviewPlaying && discoveryPreviewStore.item
       ? (discoveryPreviewStore.credit || discoveryPreviewStore.sourceName)
       : (playbackStore.activeSong?.artist || t('player.unknownArtist'))
   );
@@ -32,7 +58,7 @@
     const isPreview = isDiscoverPreviewPlaying && !!discoveryPreviewStore.item;
     const previewSourceId = isPreview ? discoveryPreviewStore.sourceId : '';
     const previewRawUrl = isPreview ? (discoveryPreviewStore.item?.artwork ?? null) : null;
-    const libraryUrl = !isPreview ? (playbackStore.activeSong?.coverArtUrl ?? null) : null;
+    const libraryUrl = !isPreview && !recording ? (playbackStore.activeSong?.coverArtUrl ?? null) : null;
 
     const preloadAndCommit = (url: string | null) => {
       if (token !== coverToken) return;
@@ -212,7 +238,7 @@
     {/each}
   </div>
 
-  <div class="info-stack" class:is-previewing={isDiscoverPreviewPlaying}>
+  <div class="info-stack" class:has-badge={showBadge} bind:clientWidth={infoWidth}>
     <div class="text-sweep-host">
       {#key displayTitle}
         <div class="text-sweep-layer" transition:textSweep>
@@ -228,26 +254,54 @@
         </div>
       {/key}
     </div>
-    <div class="text-sweep-host artist-host">
-      {#key displayArtist}
-        <div class="text-sweep-layer" transition:textSweep>
-          <div class="artist-text">
-            <OverflowText
-              text={displayArtist}
-              hoverBehavior="loop"
-              hoverTarget=".song-info-control"
-              showTooltip="overflow"
-              followCursor={false}
-            />
+    <div class="text-sweep-host">
+      {#key !!recording}
+        <div class="text-sweep-layer artist-row" class:tight={recording && infoWidth > 0 && infoWidth < 200} transition:textSweep>
+          <div class="text-sweep-host artist-host"
+            style:flex-basis={recording && artistWidth ? artistWidth + 'px' : undefined}
+            style:--sweep-duration="{getTextSweepDuration()}ms">
+            {#if recording}
+              <!-- Match the incoming label exactly. Rounding can resize OverflowText again
+                   when it removes its scrolling copy at the end of a transcription sweep. -->
+              <span class="artist-measure" aria-hidden="true"
+                bind:contentRect={null, rect => artistWidth = rect.width}>{displayArtist}</span>
+            {/if}
+            {#key displayArtist}
+              <div class="text-sweep-layer" transition:textSweep>
+                <div class="artist-text">
+                  <OverflowText
+                    text={displayArtist}
+                    hoverBehavior="loop"
+                    hoverTarget=".song-info-control"
+                    showTooltip="overflow"
+                    followCursor={false}
+                  />
+                </div>
+              </div>
+            {/key}
           </div>
+          {#if status}
+            <div class="preview-status" role="status" transition:textSweep>
+              {#if status.percent}<span class="percent">{status.percent}</span>{/if}
+              {#if statusText}
+                <span class="status-label">
+                  {#key statusKey}
+                    <span class="status-copy" transition:textSweep>
+                      <OverflowText text={statusText} showTooltip={false} />
+                    </span>
+                  {/key}
+                </span>
+              {/if}
+            </div>
+          {/if}
         </div>
       {/key}
     </div>
-    <div class="preview-badge-slot" aria-hidden={!isDiscoverPreviewPlaying}>
+    <div class="preview-badge-slot" aria-hidden={!showBadge}>
       <div class="preview-badge-mask">
         <div class="preview-badge">
-          <FluentIcon name="GlobeSearch" size={10} />
-          <span>{t('discover.previewing')}</span>
+          <FluentIcon name={transcriptionBadge ? 'ArrowSync' : 'GlobeSearch'} size={10} />
+          <span>{transcriptionBadge ? t('converter.transcribing') : t('discover.previewing')}</span>
         </div>
       </div>
     </div>
@@ -324,8 +378,33 @@
     position: relative;
   }
 
-  .artist-host {
+  .artist-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
     margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  .artist-measure {
+    position: absolute;
+    width: max-content;
+    visibility: hidden;
+    white-space: nowrap;
+  }
+
+  /* Only measured source labels interpolate. Library artists retain their full, automatic basis. */
+  .artist-host {
+    max-width: 100%;
+    transition: flex-basis var(--sweep-duration) cubic-bezier(0.3333, 0.6667, 0.6667, 1);
+  }
+
+  .artist-host:has(+ .preview-status) { max-width: 64%; }
+
+  .artist-row.tight {
+    font-size: 11px;
+    gap: 3px;
   }
 
   .text-sweep-layer {
@@ -353,11 +432,26 @@
     line-height: 1.25;
   }
 
+  .preview-status {
+    display: flex;
+    align-items: center;
+    gap: inherit;
+    flex-shrink: 0;
+    max-width: 64%;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  .preview-status::before { content: '·'; }
+  .percent { color: var(--accent-color); font-weight: 600; }
+  .status-label { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+  .status-copy { grid-area: 1 / 1; min-width: 0; display: flex; align-items: center; }
+
   .artist-text {
-    font-size: 12px;
     opacity: 0.6;
     color: var(--text-primary);
-    line-height: 1.25;
   }
 
   .preview-badge-slot {
@@ -366,7 +460,7 @@
     transition: grid-template-rows var(--transition-slow, 0.28s cubic-bezier(0.22, 1, 0.36, 1));
   }
 
-  .is-previewing .preview-badge-slot {
+  .has-badge .preview-badge-slot {
     grid-template-rows: 1fr;
   }
 
@@ -382,7 +476,7 @@
     transition: --preview-mask-bottom var(--transition-slow, 0.28s cubic-bezier(0.22, 1, 0.36, 1));
   }
 
-  .is-previewing .preview-badge-mask {
+  .has-badge .preview-badge-mask {
     --preview-mask-bottom: #000;
   }
 
@@ -404,7 +498,7 @@
       opacity var(--transition-normal, 0.22s ease);
   }
 
-  .is-previewing .preview-badge {
+  .has-badge .preview-badge {
     opacity: 1;
     transform: translateY(0);
   }
@@ -414,6 +508,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .artist-host,
     .note-icon-wrap,
     .preview-badge-slot,
     .preview-badge-mask,
@@ -422,6 +517,7 @@
     }
   }
 
+  :global(.no-animations) .artist-host,
   :global(.no-animations) .note-icon-wrap,
   :global(.no-animations) .preview-badge-slot,
   :global(.no-animations) .preview-badge-mask,

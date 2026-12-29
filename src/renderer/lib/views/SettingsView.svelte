@@ -25,6 +25,9 @@
   import SystemInfo from '../components/Settings/SystemInfo.svelte';
   import StorageUsageChart from '../components/Settings/StorageUsageChart.svelte';
   import MidiSources from '../components/Settings/MidiSources.svelte';
+  import TranscriptionSettings from '../components/Settings/TranscriptionSettings.svelte';
+  import SettingReveal from '../components/Settings/SettingReveal.svelte';
+  import ConversionActions from '../components/Settings/ConversionActions.svelte';
   import OverlapBehaviorPicker from '../components/Settings/OverlapBehaviorPicker.svelte';
   import { getUpdateCheckFrequencyOptions } from '../components/Settings/settingsOptions';
   import { PLAYBACK_SPEED_OPTIONS } from '../utils/playbackSpeeds';
@@ -73,6 +76,7 @@
     { id: 'section-hotkeys', icon: 'Keyboard', labelKey: 'settings.hotkeys' },
     { id: 'section-song-defaults', icon: 'MusicNote2', labelKey: 'settings.newSongDefaults' },
     { id: 'section-midi-sources', icon: 'GlobeSearch', labelKey: 'settings.midiSources' },
+    { id: 'section-midi-transcription', icon: 'ArrowSync', labelKey: 'converter.settings' },
     { id: 'section-style', icon: 'Color', labelKey: 'settings.style' },
     { id: 'section-system', icon: 'Settings', labelKey: 'settings.system' },
     { id: 'section-updates', icon: 'ArrowCircleUp', labelKey: 'settings.updates' },
@@ -89,7 +93,7 @@
     });
   }
 
-  const TOC_ITEMS = $derived(ALL_TOC_ITEMS.filter(item => item.id !== 'section-alerts' || settingsStore.isMacOS));
+  const TOC_ITEMS = ALL_TOC_ITEMS;
 
   let synthModeOptions = $derived([
     { value: 'adapted', label: t('settings.synthModeGamePreview') },
@@ -1006,6 +1010,16 @@
         <div class="card-body"><MidiSources /></div>
       </section>
 
+      <section id="section-midi-transcription" class="settings-card">
+        <div class="card-header">
+          <div class="header-text">
+            <h3 class="card-title">{t('converter.settings')}</h3>
+            <span class="card-subtext"><WrappingText text={t('converter.settingsHint')} /></span>
+          </div>
+        </div>
+        <div class="card-body"><TranscriptionSettings /></div>
+      </section>
+
       <!-- 4. Style Section -->
       <section id="section-style" class="settings-card">
         <div class="card-header">
@@ -1064,24 +1078,20 @@
                   options={animationTimingOptions}
                   onchange={(val) => animationStore.setPreset(val as string)}
                 />
-                <div class="card-accordion" class:expanded={animationStore.selectedPreset === 'custom'}>
-                  <div class="card-accordion-inner">
-                    <div class="card-accordion-content">
-                      <div class="stepper-row anim-custom-stepper" style="margin-top: 8px;">
-                        <input
-                          type="number"
-                          min="0.05"
-                          max="2.00"
-                          step="0.05"
-                          value={animationStore.customSeconds}
-                          oninput={(e) => animationStore.setTiming(parseFloat((e.target as HTMLInputElement).value) || 0.20, 'custom')}
-                          class="fluent-num-input"
-                        />
-                        <span class="input-hint">{t('settings.animSeconds')}</span>
-                      </div>
-                    </div>
+                <SettingReveal open={animationStore.selectedPreset === 'custom'}>
+                  <div class="stepper-row">
+                    <input
+                      type="number"
+                      min="0.05"
+                      max="2.00"
+                      step="0.05"
+                      value={animationStore.customSeconds}
+                      oninput={(e) => animationStore.setTiming(parseFloat((e.target as HTMLInputElement).value) || 0.20, 'custom')}
+                      class="fluent-num-input"
+                    />
+                    <span class="input-hint">{t('settings.animSeconds')}</span>
                   </div>
-                </div>
+                </SettingReveal>
               </div>
             </div>
 
@@ -1360,6 +1370,12 @@
                 title={t('settings.openDataFolder')}
               />
             </div>
+            <div class="path-browse-row config-actions">
+              <Button variant="ghost" size="md" icon="Folder" iconSize={16}
+                onclick={() => api.converter.openModelsFolder().catch(error => notificationCenter.error(t('common.error'), String(error)))}>
+                <span>{t('converter.openFolder')}</span>
+              </Button>
+            </div>
           </div>
 
           <!-- Game & Layout Configurations Group -->
@@ -1477,17 +1493,17 @@
         </div>
       </section>
 
-      {#if settingsStore.isMacOS}
-        <!-- 10. Alerts Section -->
-        <section id="section-alerts" class="settings-card">
-          <div class="card-header">
-            <div class="header-text">
-              <h3 class="card-title">{t('settings.alerts')}</h3>
-              <span class="card-subtext"><WrappingText text={t('settings.alertsSubtext')} /></span>
-            </div>
+      <!-- 10. Alerts Section -->
+      <section id="section-alerts" class="settings-card">
+        <div class="card-header">
+          <div class="header-text">
+            <h3 class="card-title">{t('settings.alerts')}</h3>
+            <span class="card-subtext"><WrappingText text={t('settings.alertsSubtext')} /></span>
           </div>
-
-          <div class="card-body">
+        </div>
+        <div class="card-body">
+          <ConversionActions />
+          {#if settingsStore.isMacOS}
             <div class="switch-row">
               <ToggleSwitch
                 label={t('settings.accessibilityAlert')}
@@ -1509,9 +1525,9 @@
                 onchange={(v) => playbackStore.setPermissionReminder('macosScreenRecording', v)}
               />
             </div>
-          </div>
-        </section>
-      {/if}
+          {/if}
+        </div>
+      </section>
 
       {#if showDebug}
         <!-- 11. Debug Section -->
@@ -2432,10 +2448,6 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-  }
-
-  .anim-custom-stepper {
-    margin-top: 2px;
   }
 
   /* Debug grid */

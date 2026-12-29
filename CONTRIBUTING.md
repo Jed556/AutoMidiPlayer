@@ -12,9 +12,16 @@ The main pieces are:
 
 * `src/renderer` - the Svelte interface, with shared types and defaults in `src/shared`.
 * `src-tauri` - desktop integration, including MIDI devices, game detection, media controls, and the system tray.
-* `crates/amp-core` - MIDI parsing, playback, synthesis, note mapping, and library storage.
+* `crates/amp-core` - MIDI parsing, playback, synthesis, note mapping, transcription and library storage.
+* [`native/transcriber`](native/transcriber/README.md) - the local audio-to-MIDI worker and its build instructions. The desktop service, draft recovery, catalog management and provider clients live under [`src-tauri/src/converter`](src-tauri/src/converter).
 
 Adding a game, instrument, or keyboard layout? Edit the bundled JSON under `src-tauri/resources/defaults/`. You can try custom mappings in the installed app first; the Wiki explains where to put them.
+
+## Transcription models and providers
+
+Start from [amp-model-template](https://github.com/Jed556/amp-model-template). Run `npm run example` in one terminal and `npm run example:audio` in another. In **Transcription → Models → Add Custom**, connect to `http://127.0.0.1:8765`. Transcribe the generated tone with the progressive and final-only entries. Both should produce the same three notes. The [verification guide](native/transcriber/VERIFICATION.md#local-model-add-ons) covers saved checkpoints, linked models and hosted jobs.
+
+For changes to the Default models, keep the bundled [catalog](src-tauri/src/converter/default-manifest.json) in sync with the [Default repository](https://github.com/Jed556/amp-model-default). Check download addresses, sizes, hashes, capabilities, attribution and license terms. Keep model weights out of source control and desktop archives. When updating the engine or a native dependency, update its pin and the manual entries in [the consolidated notices](THIRD-PARTY-LICENSES.md), regenerate the file and review the changes in **About → Licenses**.
 
 ## Source manifest versions
 
@@ -128,14 +135,25 @@ Historical removal of old version-only bump commits is a separate maintainer ope
 These are the usual checks; pick the ones that cover what you changed:
 
 ```bash
-# Compile the frontend
+# Stage the documentation and check the frontend
+pnpm release:docs
+pnpm exec tsc --noEmit
 pnpm build:frontend
 
 # Run frontend/store and integration regression tests
 node --test tests/*.test.mjs
 
-# Run the Rust library tests
+# Test and type-check the native code
 cargo test --workspace --lib --locked
+cargo test -p amp-core --tests --locked
+cargo check --workspace --all-targets --locked
+
+# For license or packaging changes, review the regenerated notices
+pnpm licenses:generate
+pnpm test:licenses
+pnpm test:release
 ```
+
+For a local [package check](native/transcriber/VERIFICATION.md#checking-desktop-packages), close AMP and run `node scripts/test-desktop-packages.mjs`. This uses disposable updater keys. Keep those builds for testing only. The manual [native workflow](.github/workflows/native-midi.yml) runs the same checks across the release targets.
 
 You can run an individual test file while working on one feature. Use `pnpm dev` to check the desktop app, and `pnpm build` when you need to verify native packaging. A browser capture or automated test doesn't verify physical MIDI input or in-game playback, so include a short manual check when your change depends on those.

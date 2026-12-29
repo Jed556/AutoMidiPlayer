@@ -826,13 +826,19 @@ pub struct AudioSynth {
 }
 
 impl AudioSynth {
-    pub fn open_midi_preview(&self, bytes: &[u8]) -> Result<super::MidiPreview, String> {
+    fn preview_fonts(&self) -> Result<(Vec<Arc<SoundFont>>, bool), String> {
         let engine = self.preview_engine.upgrade().ok_or("Audio output stopped")?;
-        let (fonts, normalize) = {
-            let engine = lock_engine(&engine);
-            let stack = engine.synth.as_ref().ok_or("No SoundFonts selected")?;
-            (stack.fonts.clone(), engine.normalizer.enabled)
-        };
+        let engine = lock_engine(&engine);
+        let stack = engine.synth.as_ref().ok_or("No SoundFonts selected")?;
+        Ok((stack.fonts.clone(), engine.normalizer.enabled))
+    }
+
+    pub fn open_review(&self, score: Arc<super::ReviewScore>, start_us: u64) -> Result<super::ReviewSynth, String> {
+        super::ReviewSynth::new(score, self.preview_fonts()?.0, start_us)
+    }
+
+    pub fn open_midi_preview(&self, bytes: &[u8]) -> Result<super::MidiPreview, String> {
+        let (fonts, normalize) = self.preview_fonts()?;
         super::MidiPreview::new(bytes, fonts, normalize)
     }
 

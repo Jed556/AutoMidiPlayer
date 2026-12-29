@@ -3,6 +3,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Directory names relative to the app data root, including portable test roots.
+pub const MODELS_DIR: &str = "Models";
+pub const DEFAULT_MODELS_DIR: &str = "Default";
+
 /// Single root for application-owned data, shared by the desktop and core.
 pub fn app_data_dir() -> PathBuf {
     data_base_dir().join("Jed556").join("AutoMIDIPlayer")

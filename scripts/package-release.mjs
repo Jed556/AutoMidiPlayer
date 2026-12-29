@@ -4,6 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { documents, releaseVersion, mergeManifests, sha256, verifyUpdaterSignature } from './release-lib.mjs';
 import { detachDmg } from './build-native-packages.mjs';
+import { verifyAuthenticode, verifyConverterPackage } from './verify-desktop-package.mjs';
+import { stagedWorker } from './transcriber-package.mjs';
 import { verifyReleaseFiles } from './release-paths.mjs';
 
 export function bundleTargets(target) {
@@ -38,7 +40,7 @@ async function files(root) {
   return result;
 }
 
-async function verifyPackageContents(root, format) {
+async function verifyPackageContents(root, format, target) {
   const contents = await files(root);
   await verifyReleaseFiles(contents, { root, format });
   for (const name of documents) {
@@ -47,12 +49,23 @@ async function verifyPackageContents(root, format) {
     if (!candidates.length || !(await Promise.all(candidates.map(path => readFile(path))))
       .some(bytes => bytes.equals(expected))) throw new Error(`Bundled ${name} is missing or differs from the staged document`);
   }
+  const verified = await verifyConverterPackage(root, format, target, contents);
+  if (target.includes('windows') && !process.env.AMP_WINDOWS_SIGNER) {
+    const source = await readFile(stagedWorker(process.cwd(), target));
+    if (!source.equals(await readFile(verified.worker))) throw new Error('Wrong transcription worker in ' + format);
+  }
+  if (process.argv.includes('--smoke-launch')) {
+    const { smokeDesktop } = await import('./test-desktop-packages.mjs');
+    await smokeDesktop(verified.app, format);
+  }
+  return verified;
 }
 
-async function inspectPackage(path, suffix) {
+export async function inspectPackage(path, suffix, target) {
   await mkdir('dist/package-inspection', { recursive: true });
   const inspection = await mkdtemp(resolve('dist/package-inspection', `${suffix.replaceAll('.', '').replaceAll('-', '')}-`));
-  if (suffix === '-setup.exe') {
+  if (suffix === '-setup.exe') verifyAuthenticode(path, process.env.AMP_WINDOWS_SIGNER);
+  if (suffix === '-setup.exe' || suffix === '.zip') {
     execFileSync('7z', ['x', '-y', path, `-o${inspection}`], { stdio: 'pipe' });
   } else if (suffix === '.deb') {
     execFileSync('dpkg-deb', ['--extract', path, inspection], { stdio: 'inherit' });
@@ -63,18 +76,39 @@ async function inspectPackage(path, suffix) {
     execFileSync('tar', ['-xf', path, '-C', inspection]);
   } else if (suffix === '.dmg') {
     execFileSync('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', inspection, path]);
-    try { await verifyPackageContents(inspection, suffix); }
+    try { await verifyPackageContents(inspection, suffix, target); }
     finally { await detachDmg(inspection); }
     return;
   }
-  await verifyPackageContents(inspection, suffix);
+  return verifyPackageContents(inspection, suffix, target);
+}
+
+// Use a fresh directory so a previous build or an unpacked user's portable
+// profile cannot contribute files to the new archive.
+export async function buildPortableZip(root, archive, target) {
+  await mkdir('dist/package-inspection', { recursive: true });
+  const portable = await mkdtemp(resolve('dist/package-inspection', 'portable-'));
+  try {
+    await cp(join(root, 'Auto MIDI Player Portable.exe'), join(portable, 'Auto MIDI Player.exe'));
+    // NSIS reads externalBin directly. Cargo's copy in target/release can
+    // predate a backend rebuild, so stage the very same input for both.
+    await cp(stagedWorker(process.cwd(), target), join(portable, 'amp-muscriptor.exe'));
+    await cp('src-tauri/resources', join(portable, 'resources'), { recursive: true });
+    await rm(archive, { force: true });
+    await rm(archive + '.sig', { force: true });
+    execFileSync('7z', ['a', '-tzip', '-mm=Deflate', archive, './*', '-mx=9'], { cwd: portable, stdio: 'inherit' });
+  } finally {
+    await rm(portable, { recursive: true, force: true });
+  }
+  // Read the ZIP back. Checking only its input directory misses archive errors.
+  return inspectPackage(archive, '.zip', target);
 }
 
 async function main() {
   const [command, input, target] = process.argv.slice(2);
   const version = releaseVersion(input);
   const repo = process.env.GITHUB_REPOSITORY || 'Jed556/AutoMidiPlayer';
-  const destination = resolve('dist/release-assets');
+  const destination = resolve(process.env.AMP_RELEASE_OUTPUT || 'dist/release-assets');
   await mkdir(destination, { recursive: true });
 
   if (command === 'stage') {
@@ -84,7 +118,7 @@ async function main() {
     const bundleRoot = join(root, 'bundle');
     for (const { directory, suffix } of bundleTargets(target)) {
       const path = await findBundlePackage(bundleRoot, directory, suffix);
-      await inspectPackage(path, suffix);
+      await inspectPackage(path, suffix, target);
       // macOS updater tarballs have identical source names for Intel and ARM.
       const assetName = `AutoMidiPlayer_v${version}_${platformName}${suffix}`;
       const asset = join(destination, assetName);
@@ -92,6 +126,7 @@ async function main() {
       if (suffix !== '.deb' && suffix !== '.dmg') {
         const signature = (await readFile(`${path}.sig`, 'utf8')).trim();
         if (!signature) throw new Error(`Missing updater signature for ${path}`);
+        verifyUpdaterSignature(await readFile(asset), signature, process.env.AMP_UPDATER_PUBLIC_KEY);
         await cp(`${path}.sig`, `${asset}.sig`);
         const platform = target.includes('windows') ? 'windows-x86_64' : target.includes('linux') ? 'linux-x86_64' : `darwin-${target.startsWith('aarch64') ? 'aarch64' : 'x86_64'}`;
         await writeFile(join(destination, `manifest-${platform}.json`), `${JSON.stringify({ version, platforms: {
@@ -100,28 +135,15 @@ async function main() {
       }
     }
     if (target.includes('windows')) {
-      const portable = resolve('dist/portable');
-      await rm(portable, { recursive: true, force: true });
-      await mkdir(portable, { recursive: true });
-      await cp(join(root, 'Auto MIDI Player Portable.exe'), join(portable, 'Auto MIDI Player.exe'));
-      await cp('src-tauri/resources', join(portable, 'resources'), { recursive: true });
-      await verifyPackageContents(portable, '.zip');
       const portableAssetName = `AutoMidiPlayer_v${version}_windows-x64-portable.zip`;
       const archive = join(destination, portableAssetName);
-      await rm(archive, { force: true });
-      await rm(`${archive}.sig`, { force: true });
-      execFileSync('7z', ['a', '-tzip', '-mm=Deflate', archive, './*', '-mx=9'], { cwd: portable, stdio: 'inherit' });
-      const listing = execFileSync('7z', ['l', '-slt', archive], { encoding: 'utf8' });
-      const soundfonts = ['GeneralUser GS.sf2', 'GeneralUser GS-LICENSE.txt', 'Roland GM.sf2']
-        .map(name => `resources/soundfonts/${name}`);
-      for (const name of [...documents, ...soundfonts, 'Auto MIDI Player.exe']) {
-        if (!listing.replaceAll('\\', '/').includes(name)) throw new Error(`Portable ZIP missing ${name}`);
-      }
+      await buildPortableZip(root, archive, target);
       if (!process.env.TAURI_SIGNING_PRIVATE_KEY) throw new Error('Missing TAURI_SIGNING_PRIVATE_KEY');
       const tauriCli = resolve('node_modules/@tauri-apps/cli/tauri.js');
       execFileSync(process.execPath, [tauriCli, 'signer', 'sign', '--app-version', version, archive], { stdio: 'inherit' });
       const portableSignature = (await readFile(`${archive}.sig`, 'utf8')).trim();
       if (!portableSignature) throw new Error(`Missing updater signature for ${archive}`);
+      verifyUpdaterSignature(await readFile(archive), portableSignature, process.env.AMP_UPDATER_PUBLIC_KEY);
       await writeFile(join(destination, 'manifest-windows-x86_64-portable.json'), `${JSON.stringify({ version, platforms: {
         'windows-x86_64-portable': { signature: portableSignature, url: `https://github.com/${repo}/releases/download/v${version}/${encodeURIComponent(portableAssetName)}` },
       } }, null, 2)}\n`);

@@ -90,6 +90,10 @@ pub fn handle_args<S: AsRef<str>>(app: &AppHandle, args: &[S]) -> usize {
 }
 
 pub fn register_current_executable_in_background() {
+    // A throwaway HOME does not isolate Windows URL handlers or macOS Launch Services.
+    if std::env::var("AMP_SKIP_PROTOCOL_REGISTRATION").as_deref() == Ok("1") {
+        return;
+    }
     let _ = std::thread::Builder::new()
         .name("deep-link-register".into())
         .spawn(|| {

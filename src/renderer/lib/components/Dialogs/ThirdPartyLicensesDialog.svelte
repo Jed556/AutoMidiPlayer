@@ -1,4 +1,7 @@
 <script lang="ts">
+  import LicenseGrid from '../About/LicenseGrid.svelte';
+  import { api } from '../../backend';
+  import { groupLicenses, linkedModelLicenses } from '$shared/licenses';
   import { onMount } from 'svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import { loadOpenSourceLicenses, type LicenseInfo } from '../../data/aboutData';
@@ -13,16 +16,18 @@
   let showAll = $state(uiStore.dialogData?.showAll === true);
   let visibleLicenses = $derived(showAll ? licenses : primaryLicenses);
   onMount(() => {
-    void Promise.all([loadOpenSourceLicenses(), loadOpenSourceLicenses(true)]).then(([primary, all]) => {
-      primaryLicenses = primary;
-      licenses = all;
+    void Promise.all([loadOpenSourceLicenses(), loadOpenSourceLicenses(true),
+      api.converter.localModels().catch(() => [])]).then(([primary, all, local]) => {
+      const linked = linkedModelLicenses(local);
+      primaryLicenses = [...primary, ...linked];
+      licenses = [...all, ...linked];
     });
   });
 
   let currentLicense = $derived.by<LicenseInfo | null>(() => {
     const data = uiStore.dialogData;
     if (!data) return null;
-    if (typeof data === 'object' && data.licenseText) {
+    if (typeof data === 'object' && (data.licenseText || data.noticeUrl)) {
       return data as LicenseInfo;
     }
     if (typeof data === 'string') {
@@ -81,26 +86,50 @@
           </InlineLink>
         </div>
       {/if}
-      <pre class="license-pre">{selectedLicense.licenseText}</pre>
+      {#if selectedLicense.notice}
+        <p class="license-notice">{selectedLicense.notice}</p>
+      {/if}
+      {#if selectedLicense.noticeUrl && selectedLicense.noticeUrl !== selectedLicense.url}
+        <div class="license-url-row">
+          <InlineLink href={selectedLicense.noticeUrl} class="license-link">
+            <span>{selectedLicense.noticeUrl}</span>
+            <FluentIcon name="Open" size={13} />
+          </InlineLink>
+        </div>
+      {/if}
+      {#if selectedLicense.licenseText}<pre class="license-pre">{selectedLicense.licenseText}</pre>{/if}
     </div>
   {:else}
-    <div class="licenses-list">
-      {#each visibleLicenses as item (`${item.name}@${item.version}`)}
-        <button class="license-item-btn" onclick={() => selectItem(item)}>
-          <div class="license-row">
-            <span class="lib-name">{item.name} {item.version}</span>
-            <span class="lib-type">{item.licenseName}</span>
+    {#each groupLicenses(visibleLicenses) as group (group.title)}
+      <section class="license-group">
+        <h3>{t(group.title)}</h3>
+        {#if group.isModelGroup}
+          <LicenseGrid entries={group.entries} models onselect={selectItem} />
+        {:else}
+          <div class="licenses-list">
+            {#each group.entries as item (`${item.name}@${item.version}`)}
+              <button class="license-item-btn" onclick={() => selectItem(item)}>
+                <div class="license-row">
+                  <span class="lib-name">{item.name} {item.version}</span>
+                  <span class="lib-type">{item.licenseName}</span>
+                </div>
+                {#if item.url}
+                  <span class="lib-url">{item.url}</span>
+                {/if}
+              </button>
+            {/each}
           </div>
-          {#if item.url}
-            <span class="lib-url">{item.url}</span>
-          {/if}
-        </button>
-      {/each}
-    </div>
+        {/if}
+      </section>
+    {/each}
   {/if}
 </ContentDialog>
 
 <style>
+  .license-group + .license-group { margin-top: 20px; }
+  .license-group h3 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+  .license-notice { margin: 0; font-size: 13px; line-height: 1.5; user-select: text; }
+
   .license-text-container {
     display: flex;
     flex-direction: column;

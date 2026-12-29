@@ -1,0 +1,67 @@
+name: Offline transcription
+
+on:
+  pull_request:
+    paths:
+      - 'native/transcriber/**'
+      - 'crates/amp-core/src/transcription/**'
+      - 'crates/amp-core/src/bin/amp-convert.rs'
+      - 'crates/amp-core/tests/transcription*.rs'
+      - 'crates/amp-core/tests/fixtures/transcription.json'
+      - 'crates/amp-core/examples/transcription_probe.rs'
+      - 'scripts/build-transcriber.mjs'
+      - 'scripts/transcriber-package.mjs'
+      - 'scripts/stage-vulkan-sdk.mjs'
+      - '.github/actions/desktop-transcriber/**'
+      - 'src-tauri/tauri.transcriber.conf.json'
+      - 'src-tauri/src/converter/default-manifest.json'
+      - '.github/workflows/transcription.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux libraries and C++23 compiler
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg ninja-build gcc-14 g++-14 libasound2-dev libudev-dev libdbus-1-dev libx11-dev libxtst-dev libxi-dev libxkbcommon-dev
+          echo 'CC=gcc-14' >> "$GITHUB_ENV"
+          echo 'CXX=g++-14' >> "$GITHUB_ENV"
+      - name: Ensure Ninja is available on macOS
+        if: runner.os == 'macOS'
+        run: command -v ninja || brew install ninja
+      - name: Build the standalone CPU kit without model weights
+        run: node scripts/build-transcriber.mjs
+      - name: Verify the packaged worker and AMP round trips
+        shell: bash
+        run: |
+          set -euo pipefail
+          triple="$(rustc -vV | awk '/^host:/ { print $2 }')"
+          export AMP_TRANSCRIBER_KIT="dist/transcriber/$triple"
+          "$AMP_TRANSCRIBER_KIT/amp-convert" --help
+          "$AMP_TRANSCRIBER_KIT/amp-muscriptor" --devices
+          "$AMP_TRANSCRIBER_KIT/amp-muscriptor" --instruments | grep 'acoustic_piano'
+          cargo test --locked --release -p amp-core --lib transcription::
+          cargo test --locked --release -p amp-core --test transcription --test transcription_catalog --test transcription_offline --test transcription_audio
+          cargo test --locked --release -p amp-core --test transcription_offline packaged_worker_rejects_a_malformed_gguf -- --ignored
+          AMP_VERIFY_TRANSCRIBER_NOTICES=1 node --test tests/licenses.test.mjs
+      - name: Verify compressed audio and video-first WebM seeks
+        if: runner.os == 'Linux'
+        run: cargo test --locked --release -p amp-core --test transcription_audio -- --ignored

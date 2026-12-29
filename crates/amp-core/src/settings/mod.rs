@@ -3,6 +3,7 @@ pub mod defaults;
 pub mod soundfonts;
 mod profile;
 mod sections;
+mod transcription;
 pub use profile::write_json_atomic;
 use profile::Files;
 
@@ -36,6 +37,7 @@ pub(crate) fn merge(target: &mut Value, patch: &Value) {
 }
 
 fn public_settings(mut document: Value) -> Value {
+    transcription::normalize(&mut document);
     document
         .as_object_mut()
         .unwrap()
@@ -186,6 +188,7 @@ impl SettingsStore {
             );
         }
         merge(&mut inherited, &existing);
+        transcription::normalize(&mut inherited);
         if importing {
             inherited["_migrations"]["userConfig"] = json!(true);
         }
@@ -205,6 +208,13 @@ impl SettingsStore {
         Ok(public_settings(settings))
     }
 
+    /// The native foreground poll needs one selection, not a copy of the
+    /// whole profile and all source and layout preferences every 50 ms.
+    pub fn active_game_id(&self) -> Result<Option<String>, String> {
+        let document = self.document.lock().map_err(|e| e.to_string())?;
+        Ok(document.get("activeGameId").and_then(Value::as_str).map(str::to_owned))
+    }
+
     pub fn update(&self, patch: &Value) -> Result<(), String> {
         if !patch.is_object()
             || patch
@@ -218,6 +228,7 @@ impl SettingsStore {
         // Normalize before merging so a partial section patch (such as one
         // game's location) keeps the other entries in the runtime map.
         profile::validate(patch)?;
+        transcription::validate_patch(patch)?;
         let mut patch = patch.clone();
         profile::restore_preferences(&mut patch);
         let mut current = self.document.lock().map_err(|e| e.to_string())?;
@@ -242,7 +253,7 @@ impl SettingsStore {
     pub fn reset(&self) -> Result<(), String> {
         let mut current = self.document.lock().map_err(|e| e.to_string())?;
         let mut next = Self::defaults();
-        merge(&mut next, &Files::split(&current)?.state);
+        merge(&mut next, &Files::split_flat(&current)?.state);
         if let Some(migrations) = next.get_mut("_migrations").and_then(Value::as_object_mut) {
             migrations.remove("seededMidiSources");
         }

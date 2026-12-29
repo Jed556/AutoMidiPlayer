@@ -20,6 +20,11 @@ class SettingsStore {
   settings = $state<AppSettings>(createDefaultSettings());
   isWindows = $state(false);
   isMacOS = $state(false);
+  isWayland = $state(false);
+  private transcriptionWrites = new Map<keyof AppSettings['midiTranscription'], {
+    saved: AppSettings['midiTranscription'][keyof AppSettings['midiTranscription']];
+    pending: number;
+  }>();
   isScanningFolder = $state(false);
   isResettingHotkeys = $state(false);
   hotkeyTriggers = $state<Record<string, string>>({});
@@ -90,6 +95,7 @@ class SettingsStore {
         const { desktopSession } = (await api.system.getSnapshot()).environment;
         this.isWindows = desktopSession === 'windows';
         this.isMacOS = desktopSession === 'macos';
+        this.isWayland = desktopSession === 'wayland';
       }
       this.dataLocationPath = await api.settings.getDataDirectory();
       const remote = await api.settings.getSettings();
@@ -97,6 +103,7 @@ class SettingsStore {
         this.settings = {
           ...createDefaultSettings(), ...remote,
           alerts: { ...DEFAULT_APP_SETTINGS.alerts, ...remote.alerts },
+          midiTranscription: { ...DEFAULT_APP_SETTINGS.midiTranscription, ...remote.midiTranscription },
         };
         this.settings.repressGapMs = normalizeRepressGapMs(remote.repressGapMs);
       }
@@ -242,7 +249,7 @@ class SettingsStore {
   private save() {
     try {
       // Only explicit setup and session writes may change onboarding and active selections.
-      const { ui, onboardingCompleted, activeGameId, selectedInstrumentIds, selectedLayoutIds, midiInputPortId, midiSources, ...settings } = this.settings;
+      const { ui, onboardingCompleted, activeGameId, selectedInstrumentIds, selectedLayoutIds, midiInputPortId, midiSources, midiTranscription, ...settings } = this.settings;
       api.settings.updateSettings(settings).catch((error) => console.error('[SettingsStore] Save failed:', error));
       this.syncSongDefaults();
     } catch (e) {
@@ -253,6 +260,33 @@ class SettingsStore {
   async saveMidiSources(midiSources: AppSettings['midiSources']) {
     await api.settings.updateSettings({ midiSources });
     this.settings.midiSources = midiSources;
+  }
+
+  /** Native writes are ordered. Remember the last successful value for each
+   * field so two failed rapid edits roll all the way back to the saved value. */
+  async setTranscription<K extends keyof AppSettings['midiTranscription']>(
+    key: K, value: AppSettings['midiTranscription'][K],
+  ): Promise<boolean> {
+    const prefs = this.settings.midiTranscription;
+    const entry = this.transcriptionWrites.get(key) ?? { saved: prefs[key], pending: 0 };
+    this.transcriptionWrites.set(key, entry);
+    entry.pending++;
+    prefs[key] = value;
+    try {
+      if (!await api.settings.updateSettings({ midiTranscription: { [key]: value } })) {
+        throw new Error(t('converter.preferenceError'));
+      }
+      entry.saved = value;
+      return true;
+    } catch (error) {
+      if (entry.pending === 1 && prefs[key] === value) {
+        prefs[key] = entry.saved as AppSettings['midiTranscription'][K];
+      }
+      notificationCenter.error(t('converter.preferenceError'), String(error));
+      return false;
+    } finally {
+      if (--entry.pending === 0) this.transcriptionWrites.delete(key);
+    }
   }
 
   async setPermissionAlert(key: keyof AppSettings['alerts'], enabled: boolean) {

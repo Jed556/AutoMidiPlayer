@@ -1,4 +1,5 @@
 fn main() {
+  println!("cargo:rustc-env=AMP_WORKER_TARGET={}", std::env::var("TARGET").unwrap());
   println!("cargo:rerun-if-env-changed=AMP_UPDATER_PUBLIC_KEY");
 
   if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")

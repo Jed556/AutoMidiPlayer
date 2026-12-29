@@ -3,15 +3,17 @@
   import { onMount, onDestroy } from 'svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
+  import type { OriginalTransport } from '../../state/originalTransport.svelte';
   import { themeStore } from '../../state/themeStore.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import { t } from '../../i18n';
   import type { StudioRenderTrack } from './studioNotes';
-  import { noteStart, noteDuration } from '../../utils/noteIndex';
+  import { appendedNotes, noteStart, noteDuration } from '../../utils/noteIndex';
   import type { KeyChangeMarker } from '$shared/types/midi';
   import MarkerActionPopup from './MarkerActionPopup.svelte';
 
   interface Props {
+    preview?: OriginalTransport;
     renderTracks: StudioRenderTrack[];
     scrollX: number;
     zoomX: number;
@@ -31,6 +33,7 @@
   }
 
   let {
+    preview,
     renderTracks,
     scrollX = 0,
     zoomX = DEFAULT_UI_PREFERENCES.studio.zoomX,
@@ -49,11 +52,28 @@
     isLockedToPlayhead = $bindable(DEFAULT_UI_PREFERENCES.studio.isLockedToPlayhead)
   }: Props = $props();
 
+  const transport = $derived(preview ?? playbackStore);
+
   let scrubberCanvas = $state<HTMLCanvasElement>();
   let scrubberContainer = $state<HTMLDivElement>();
   let canvasWrap = $state<HTMLDivElement>();
   let ctx: CanvasRenderingContext2D | null = null;
-  let animId: number;
+  let animId = 0;
+
+  function requestPaint() {
+    if (!ctx || animId || document.hidden || uiStore.activeTab !== (preview ? 'converter' : 'studio')) return;
+    animId = requestAnimationFrame(renderMiniMap);
+  }
+
+  function visibilityChanged() {
+    if (document.hidden) {
+      cancelAnimationFrame(animId);
+      animId = 0;
+    } else {
+      dirty = true;
+      requestPaint();
+    }
+  }
 
   const SCRUBBER_HEIGHT = 44;
 
@@ -77,7 +97,7 @@
       clearTimeout(markerHideTimeout);
       markerHideTimeout = null;
     }
-    if (!isDraggingViewport && !isDraggingScrubber && !isPointerDownViewport && !isPointerDownScrubber && !playbackStore.isPlaying && !playbackStore.isScrubbing) {
+    if (!isDraggingViewport && !isDraggingScrubber && !isPointerDownViewport && !isPointerDownScrubber && !transport.isPlaying && !transport.isScrubbing) {
       activePopupMarker = marker;
     }
   }
@@ -101,7 +121,7 @@
 
   // Dismiss marker popup during active playback, scrubbing, or when no song is active
   $effect(() => {
-    if (playbackStore.isPlaying || playbackStore.isScrubbing || !playbackStore.activeSong) {
+    if (transport.isPlaying || transport.isScrubbing || !transport.activeSong) {
       hideMarkerPopupImmediate();
     }
   });
@@ -117,28 +137,31 @@
   let pixelRatio = 1;
   let sizeDirty = false;
   $effect(() => {
-    renderTracks; playbackStore.durationSeconds;
+    renderTracks; transport.durationSeconds;
     notesDirty = true;
     dirty = true;
+    requestPaint();
   });
   $effect(() => {
     uiStore.activeTab;
     scrollX; zoomX; viewportWidth; hoverTime;
     themeStore.themeProgress; themeStore.accentColor;
-    playbackStore.currentTimeSeconds; playbackStore.selectedMarkerId;
-    JSON.stringify(playbackStore.activeSong?.keyMarkers);
+    transport.currentTimeSeconds; playbackStore.selectedMarkerId;
+    JSON.stringify(transport.activeSong?.keyMarkers);
+    preview?.confirmedSeconds; transport.isPlaying;
     dirty = true;
+    requestPaint();
   });
 
   function getTotalDuration(): number {
-    return Math.max(1, playbackStore.durationSeconds);
+    return Math.max(1, transport.durationSeconds);
   }
 
   function renderMiniMap() {
-    if (!ctx || !scrubberCanvas || !canvasWrap) return;
-
-    animId = requestAnimationFrame(renderMiniMap);
-    const renderTime = playbackStore.getAnimatedTime(isDraggingScrubber);
+    animId = 0;
+    if (!ctx || !scrubberCanvas || !canvasWrap || document.hidden || uiStore.activeTab !== (preview ? 'converter' : 'studio')) return;
+    if (!preview || transport.isPlaying) requestPaint();
+    const renderTime = transport.getAnimatedTime(isDraggingScrubber);
     if (renderTime !== renderedTime) dirty = true;
     // Timing projections replace the index even when the source MIDI is unchanged.
     // Check the cache identity before the dirty guard so threshold edits repaint it.
@@ -146,14 +169,14 @@
       notesDirty = true;
       dirty = true;
     }
-    if (uiStore.activeTab !== 'studio' || !dirty || width <= 0 || height <= 0 || document.hidden) return;
+    if (!dirty || width <= 0 || height <= 0) return;
     if (sizeDirty) applyCanvasSize();
     dirty = false;
     renderedTime = renderTime;
     const w = width;
     const h = height;
 
-    const song = playbackStore.activeSong;
+    const song = transport.activeSong;
     const tp = themeStore.themeProgress; // 0 = dark, 1 = light
     const isDark = tp < 0.5;
 
@@ -167,11 +190,12 @@
     if (song) {
       if (notesDirty) {
         const layer = noteLayer.getContext('2d')!;
-        layer.clearRect(0, 0, w, h);
-        for (const track of renderTracks) {
+        const additions = preview && cachedDuration === totalDur ? appendedNotes(cachedTracks, renderTracks) : null;
+        if (!additions) layer.clearRect(0, 0, w, h);
+        for (const [i, track] of renderTracks.entries()) {
           if (track.muted) continue;
           layer.fillStyle = track.color;
-          for (const note of track.notes) {
+          for (const note of additions?.[i] ?? track.notes) {
             const nx = noteStart(note) / totalDur * w;
             const nw = Math.max(1, noteDuration(note) / totalDur * w);
             const pitch = note.pitch ?? note.noteNumber;
@@ -184,6 +208,12 @@
         cachedDuration = totalDur;
       }
       ctx.drawImage(noteLayer, 0, 0, w, h);
+
+      const through = preview?.confirmedSeconds;
+      if (through != null && through > 0) {
+        ctx.fillStyle = themeStore.accentColor || '#1db954';
+        ctx.fillRect(0, 0, through / totalDur * w, 2);
+      }
 
       // 2. Ruler ticks and timestamps (every 10s, 30s, or 60s)
       const stepSec = totalDur <= 60 ? 10 : totalDur <= 180 ? 30 : totalDur <= 600 ? 60 : 120;
@@ -329,7 +359,7 @@
   }
 
   function hitTestMarker(canvasX: number, canvasY?: number): { marker: KeyChangeMarker; isBadge: boolean } | null {
-    const song = playbackStore.activeSong;
+    const song = transport.activeSong;
     if (!song?.keyMarkers || !canvasWrap) return null;
     const w = canvasWrap.clientWidth;
     const totalDur = getTotalDuration();
@@ -367,16 +397,16 @@
       const isSelected = playbackStore.toggleMarker(hit.marker);
       if (isSelected && !hit.isBadge) {
         const mTime = hit.marker.time ?? (hit.marker.timeMs / 1000);
-        playbackStore.seek(mTime);
+        transport.seek(mTime);
       }
       return;
     }
 
     // 2. Check if clicked directly on or near the playhead needle
-    const renderTime = playbackStore.getAnimatedTime(isDraggingScrubber);
+    const renderTime = transport.getAnimatedTime(isDraggingScrubber);
     const px = (renderTime / totalDur) * w;
     if (Math.abs(x - px) <= 6) {
-      playbackStore.beginScrub();
+      transport.beginScrub();
       isPointerDownScrubber = true;
       isDraggingScrubber = true;
       startMouseX = e.clientX;
@@ -401,7 +431,7 @@
     }
 
     // 4. Playhead click / scrub outside viewport
-    playbackStore.beginScrub();
+    transport.beginScrub();
     isPointerDownScrubber = true;
     isDraggingScrubber = false;
     startMouseX = e.clientX;
@@ -501,10 +531,11 @@
       isDraggingViewport = false;
     }
 
-    if (isPointerDownScrubber) playbackStore.endScrub();
+    if (isPointerDownScrubber) transport.endScrub();
     isPointerDownScrubber = false;
     isDraggingScrubber = false;
     dirty = true;
+    requestPaint();
   }
 
   function updateScrubberPosition(canvasX: number, immediate = false) {
@@ -515,7 +546,8 @@
 
     const ratio = Math.max(0, Math.min(1, canvasX / w));
     const seekSec = ratio * totalDur;
-    playbackStore.seek(seekSec, { immediate });
+    if (preview) preview.seek(seekSec);
+    else playbackStore.seek(seekSec, { immediate });
   }
 
   function zoomInX() {
@@ -598,6 +630,8 @@
     dirty = true;
     notesDirty = true;
     sizeDirty = true;
+    cachedTracks = undefined;
+    requestPaint();
   }
 
   function applyCanvasSize() {
@@ -633,10 +667,12 @@
     window.addEventListener('mousemove', handleWindowMouseMove);
     window.addEventListener('mouseup', handleWindowMouseUp);
     window.addEventListener('blur', handleWindowMouseUp);
-    animId = requestAnimationFrame(renderMiniMap);
+    document.addEventListener('visibilitychange', visibilityChanged);
+    requestPaint();
   });
 
   onDestroy(() => {
+    document.removeEventListener('visibilitychange', visibilityChanged);
     hideMarkerPopupImmediate();
     if (animId) cancelAnimationFrame(animId);
     if (resizeObserver) {

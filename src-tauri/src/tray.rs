@@ -16,6 +16,7 @@ const ID: &str = "main-tray";
 
 struct TrayState {
     exit_requested: AtomicBool,
+    hidden_on_close: AtomicBool,
     chinese: AtomicBool,
     items: [MenuItem<tauri::Wry>; 4],
 }
@@ -65,16 +66,54 @@ fn hide_for(window: &Window, key: &str) -> bool {
     )
 }
 
+// Minimizing or hiding the HWND leaves WebView2's child controller visible.
+// Notify it on transitions so document.hidden suspends the piano roll while
+// native playback and conversion continue. Ordinary resizing needs no work.
+#[cfg(windows)]
+#[derive(Default)]
+struct WebviewHidden(AtomicBool);
+
+#[cfg(windows)]
+fn set_webview_hidden(app: &AppHandle, hidden: bool) {
+    let Some(state) = app.try_state::<WebviewHidden>() else {
+        return;
+    };
+    if state.0.load(Ordering::Relaxed) == hidden {
+        return;
+    }
+    let Some(main) = app.get_webview_window("main") else {
+        return;
+    };
+    let view = main.as_ref();
+    let result = if hidden { view.hide() } else { view.show() };
+    match result {
+        Ok(()) => state.0.store(hidden, Ordering::Relaxed),
+        // Preserve the window close handshake if the optimization fails.
+        Err(error) => log::warn!("Unable to update WebView visibility: {error}"),
+    }
+}
+
+fn hide_to_tray(window: &Window) -> tauri::Result<()> {
+    window.hide()?;
+    #[cfg(windows)]
+    set_webview_hidden(window.app_handle(), true);
+    Ok(())
+}
+
 pub fn show(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window("main") {
         window.show()?;
         window.unminimize()?;
+        #[cfg(windows)]
+        set_webview_hidden(app, false);
         window.set_focus()?;
     }
     Ok(())
 }
 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
+    #[cfg(windows)]
+    app.manage(WebviewHidden::default());
     let settings = preferences(app);
     let chinese = settings.pointer("/ui/locale").and_then(Value::as_str) == Some("zh-CN");
     let text = labels(chinese);
@@ -156,6 +195,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let _ = tray;
     app.manage(TrayState {
         exit_requested: AtomicBool::new(false),
+        hidden_on_close: AtomicBool::new(false),
         chinese: AtomicBool::new(chinese),
         items: [play, next, show, exit],
     });
@@ -185,7 +225,7 @@ pub fn refresh(app: &AppHandle, settings: &Value) {
 
 pub fn minimize(window: &Window) -> tauri::Result<()> {
     if hide_for(window, "minimizeToTray") {
-        window.hide()
+        hide_to_tray(window)
     } else {
         window.minimize()
     }
@@ -196,21 +236,36 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         return;
     }
     let result = match event {
-        WindowEvent::CloseRequested { api, .. } if hide_for(window, "closeToTray") => {
-            // Also covers Alt+F4 and closing before the renderer has subscribed.
-            match window.hide() {
-                Ok(()) => {
-                    api.prevent_close();
-                    Ok(())
-                }
-                Err(error) => Err(error),
+        WindowEvent::CloseRequested { api, .. } => {
+            // Native close requests can arrive before the renderer subscribes.
+            // Record a successful hide so a delayed session flush cannot hide
+            // the window a second time after the user has already restored it.
+            let state = window.app_handle().try_state::<TrayState>();
+            if let Some(state) = &state {
+                state.hidden_on_close.store(false, Ordering::SeqCst);
             }
+            if !hide_for(window, "closeToTray") {
+                return;
+            }
+            hide_to_tray(window).map(|()| {
+                if let Some(state) = state {
+                    state.hidden_on_close.store(true, Ordering::SeqCst);
+                }
+                api.prevent_close();
+            })
         }
         // Taskbar/system-menu minimization does not call our title-bar command.
-        WindowEvent::Resized(_)
-            if window.is_minimized().unwrap_or(false) && hide_for(window, "minimizeToTray") =>
-        {
-            window.hide()
+        WindowEvent::Resized(_) => {
+            let minimized = window.is_minimized().unwrap_or(false);
+            if minimized && hide_for(window, "minimizeToTray") {
+                hide_to_tray(window)
+            } else {
+                #[cfg(windows)]
+                if minimized || window.is_visible().unwrap_or(false) {
+                    set_webview_hidden(window.app_handle(), minimized);
+                }
+                Ok(())
+            }
         }
         _ => Ok(()),
     };
@@ -219,25 +274,43 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum CloseAction {
+    Restore,
+    AlreadyHidden,
+    Hide,
+    Destroy,
+}
+
+fn after_flush(cancel: bool, to_tray: bool, hidden_on_close: bool) -> CloseAction {
+    match (cancel, to_tray, hidden_on_close) {
+        (true, _, _) => CloseAction::Restore,
+        (_, false, _) => CloseAction::Destroy,
+        (_, _, true) => CloseAction::AlreadyHidden,
+        _ => CloseAction::Hide,
+    }
+}
+
 #[tauri::command]
 pub fn complete_window_close(window: Window, cancel: bool) -> Result<(), String> {
     let app = window.app_handle();
-    let exiting = app
-        .try_state::<TrayState>()
+    let state = app.try_state::<TrayState>();
+    let exiting = state
+        .as_ref()
         .is_some_and(|state| state.exit_requested.swap(false, Ordering::SeqCst));
-    if cancel {
-        return show(app).map_err(|error| error.to_string());
-    }
-    if should_hide(
+    let hidden = state.is_some_and(|state| state.hidden_on_close.swap(false, Ordering::SeqCst));
+    let to_tray = should_hide(
         &preferences(app),
         "closeToTray",
         app.tray_by_id(ID).is_some(),
         exiting,
-    ) {
-        window.hide()
-    } else {
-        // Destroy only after the renderer has flushed; close() would repeat the handshake.
-        window.destroy()
+    );
+    match after_flush(cancel, to_tray, hidden) {
+        CloseAction::Restore => show(app),
+        CloseAction::AlreadyHidden => Ok(()),
+        CloseAction::Hide => hide_to_tray(&window),
+        // Destroy only after the renderer has flushed. close() repeats the handshake.
+        CloseAction::Destroy => window.destroy(),
     }
     .map_err(|error| error.to_string())
 }
@@ -247,4 +320,6 @@ pub fn complete_window_close(window: Window, cancel: bool) -> Result<(), String>
 mod tests;
 
 /// Passive availability check; never creates a tray icon.
-pub fn is_available(app: &AppHandle) -> bool { app.tray_by_id(ID).is_some() }
+pub fn is_available(app: &AppHandle) -> bool {
+    app.tray_by_id(ID).is_some()
+}

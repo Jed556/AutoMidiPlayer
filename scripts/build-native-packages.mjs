@@ -1,8 +1,10 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { releaseEnvironment, verifyNativeBuild } from './release-paths.mjs';
+import { probeWorker, stagedWorker } from './transcriber-package.mjs';
 
 const macTargets = new Set(['aarch64-apple-darwin', 'x86_64-apple-darwin']);
 
@@ -109,7 +111,33 @@ export async function buildNativePackages(args, {
   return result.status ?? 1;
 }
 
+// Keep ordinary dev, debug and unit-test builds independent of the C++ kit.
+// Release builds use the last staged portable backend, or build a baseline
+// worker on a clean checkout. Release CI explicitly stages the platform backend.
+export function desktopBuildArgs(args, {
+  cwd = process.cwd(), has = existsSync, run = execFileSync, probe = probeWorker,
+} = {}) {
+  const split = args.indexOf('--');
+  const options = split < 0 ? args : args.slice(0, split);
+  if (options.some(arg => ['--debug', '-d', '--help', '-h'].includes(arg))) return args;
+  const host = run('rustc', ['-vV'], { encoding: 'utf8' }).match(/^host: ([\w-]+)/m)?.[1];
+  const i = options.indexOf('--target');
+  const target = i !== -1 ? options[i + 1] :
+    options.find(arg => arg.startsWith('--target='))?.slice(9) ?? process.env.CARGO_BUILD_TARGET ?? host;
+  if (!host || !target || !/^[\w-]+$/.test(target)) throw new Error('Missing or invalid desktop target.');
+  const worker = stagedWorker(cwd, target);
+  if (!has(worker)) {
+    if (target !== host) throw new Error('Stage the transcription worker for ' + target + ' before cross-compiling.');
+    run(process.execPath, [resolve(cwd, 'scripts/build-transcriber.mjs'), '--worker-only',
+      ...(args.includes('--offline') ? ['--offline'] : [])], { cwd, stdio: 'inherit' });
+  }
+  if (target === host) probe(worker);
+  const config = 'src-tauri/tauri.transcriber.conf.json';
+  if (options.some(arg => resolve(cwd, arg.replace(/^--config=/, '')) === resolve(cwd, config))) return args;
+  return ['--config', config, ...args];
+}
+
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  try { process.exitCode = await buildNativePackages(process.argv.slice(2)); }
+  try { process.exitCode = await buildNativePackages(desktopBuildArgs(process.argv.slice(2))); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

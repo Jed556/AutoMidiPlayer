@@ -168,7 +168,7 @@ fn public_address(ip: IpAddr) -> bool {
     }
 }
 
-fn check_url(url: &Url) -> Result<(), String> {
+pub(crate) fn check_url(url: &Url) -> Result<(), String> {
     let host = url
         .host_str()
         .ok_or("Missing source host")?
@@ -187,7 +187,7 @@ fn check_url(url: &Url) -> Result<(), String> {
 }
 
 // Validate the addresses the connector actually uses, including hosts returned by media APIs.
-struct PublicDns;
+pub(crate) struct PublicDns;
 impl Resolve for PublicDns {
     fn resolve(&self, name: Name) -> Resolving {
         Box::pin(async move {

@@ -4,6 +4,7 @@ import { notificationCenter } from '../ui/notificationCenter.svelte';
 import { t } from '../i18n';
 import { isAccessibilityError } from '../utils/accessibility.js';
 import { settingsStore } from './settingsStore.svelte.js';
+import { conversionProtection } from './conversionProtection.js';
 import { playbackStore } from './playbackStore.svelte.js';
 
 /** The connection belongs to the native runtime, never to a mounted view. */
@@ -18,6 +19,10 @@ export class MidiInputStore {
 
   private accept = (state: MidiInputState) => {
     this.revision++;
+    if (state.selectedPortId !== this.state.selectedPortId ||
+        (this.state.active || this.state.starting) && !(state.active || state.starting)) {
+      conversionProtection.endLive();
+    }
     if (state.error && state.error !== this.state.error) {
       void this.notifyError(state.error, state.listenMode);
     }
@@ -56,12 +61,28 @@ export class MidiInputStore {
     catch (error) { this.report(error); }
     finally { this.busy = false; }
   }
+  private async activate(state: MidiInputState) {
+    if (state.selectedPortId && !(playbackStore.isListenMode ?? state.listenMode)) {
+      const port = state.selectedPortId;
+      const song = playbackStore.activeSong?.id;
+      const playing = playbackStore.isPlaying;
+      const valid = () => this.state.selectedPortId === port && !playbackStore.isListenMode &&
+        this.state.ports.some(p => p.id === port) && playbackStore.activeSong?.id === song;
+      if (!await conversionProtection.beforeOutput({ song: false, live: true, playing, valid }) || !valid()) {
+        return this.state;
+      }
+      if (playing && (conversionProtection.heldSong || !playbackStore.isPlaying) &&
+          (!await playbackStore.play() || !valid())) return this.state;
+    }
+    return api.midiInput.start();
+  }
+
   select(portId: string | null) {
     return this.run(async () => {
       const state = await api.midiInput.selectPort(portId);
       // Keep the selection visible even if opening the device fails.
       this.accept(state);
-      return portId ? api.midiInput.start() : state;
+      return portId ? this.activate(state) : state;
     });
   }
   private startSelected() {
@@ -74,10 +95,14 @@ export class MidiInputStore {
     return this.run(() => {
       // A new attempt can fail with the exact same permission message.
       if (settingsStore.isMacOS && this.state.error) this.state.error = null;
-      return api.midiInput.start();
+      return this.activate(this.state);
     });
   }
-  stop() { return this.run(() => api.midiInput.stop()); }
+  stop() {
+    if (this.busy) conversionProtection.interrupt();
+    conversionProtection.endLive();
+    return this.run(() => api.midiInput.stop());
+  }
   async refresh() {
     this.refreshing = true;
     try {

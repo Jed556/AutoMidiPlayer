@@ -7,6 +7,7 @@
 | Player | `player` | Key delay, overlap behavior, auto-correction |
 | Audio | `audio` | Synth mode, SoundFonts, volume and normalization |
 | MIDI input | `input` | MIDI port and `pedalsEnabled` |
+| MIDI Transcription | `midiTranscription` | Processing device, CPU limit, GPU pacing, game protection and idle delay |
 | Hotkeys | `shortcuts` | `enabled`, `bindings` and `mouseStopClick` |
 | New Song Defaults | `songDefaults` | Speed, transpose, note merging and song details |
 | MIDI Sources | `midiSources` | Ordered list of sources and their enabled status |
@@ -20,3 +21,9 @@
 | Debug | `debug` | Debug mode and logging |
 
 `settings.json` stores `accentColor`, `customAccentColor` and `useCustomAccentColor` under `ui`. The `ui` section in `state.json` holds scroll positions, the selected playlist, song sorting, Studio layout and playback progress.
+
+The conversion controls in Alerts share `midiTranscription.whenModelCanPause` and `midiTranscription.whenModelCannotPause` with MIDI Transcription. AMP stores no duplicate choices under `alerts`. The defaults are `pauseConversion` and `alwaysAsk`, respectively. Turning off `playbackProtection` preserves both choices and `resumeDelaySeconds` (300 by default).
+
+## Game selections
+
+AMP stores `activeGameId`, `selectedInstrumentIds` and `selectedLayoutIds` under `game` in `state.json`. Each field appears only when saved. AMP moves older root-level selections into `game` on startup. If a field appears in both places, the value under `game` wins. Resetting preferences preserves these selections.

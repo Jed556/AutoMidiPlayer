@@ -89,6 +89,71 @@ test('Studio and Tracks share empty-track visibility across navigation in both d
   assert.equal(ui.showEmptyTracks, false);
 });
 
+test('Studio and Transcription coordinate both sidebars at the same width threshold', async () => {
+  for (const page of ['studio', 'converter']) {
+    const { ui } = await createUi({ libraryWidth: 247, studioSidebarCollapsed: false });
+    ui.setConverterSidebarAvailable(true);
+    ui.updateWindowWidth(1099);
+    ui.activeTab = page;
+    const collapsed = () => page === 'studio' ? ui.studioSidebarCollapsed : ui.converterSidebarCollapsed;
+    const toggle = () => page === 'studio' ? ui.toggleStudioSidebar() : ui.setConverterSidebarCollapsed(!collapsed());
+    assert.equal(ui.libraryWidth, 80);
+    toggle();
+    assert.equal(ui.libraryWidth, 247);
+    toggle();
+    assert.equal(ui.libraryWidth, 80);
+    ui.toggleLibraryExpanded();
+    assert.equal(ui.libraryWidth, 247);
+    assert.equal(collapsed(), true);
+    ui.setLibraryWidth(230);
+    toggle();
+    assert.equal(ui.libraryWidth, 80);
+    toggle();
+    assert.equal(ui.libraryWidth, 230);
+    ui.updateWindowWidth(1100);
+    toggle();
+    assert.equal(ui.libraryWidth, 230);
+    assert.equal(collapsed(), false);
+    ui.updateWindowWidth(930);
+    assert.equal(collapsed(), true);
+    assert.equal(ui.libraryWidth, 230);
+  }
+});
+
+test('Transcription only compresses navigation with a draft and restores it across pages and history', async () => {
+  const { ui, saved } = await createUi({ libraryWidth: 265, studioSidebarCollapsed: false });
+  ui.updateWindowWidth(912);
+  ui.activeTab = 'converter';
+  assert.equal(ui.libraryWidth, 265);
+  ui.setConverterSidebarAvailable(true);
+  assert.equal(ui.libraryWidth, 80);
+  ui.activeTab = 'studio';
+  assert.equal(ui.libraryWidth, 80);
+  ui.activeTab = 'settings';
+  assert.equal(ui.libraryWidth, 80);
+  ui.goBack();
+  ui.goBack();
+  assert.equal(ui.activeTab, 'converter');
+  assert.equal(ui.libraryWidth, 80);
+  ui.setConverterSidebarCollapsed(true);
+  assert.equal(ui.libraryWidth, 265);
+  assert.equal(ui.studioSidebarCollapsed, false);
+  ui.goForward();
+  assert.equal(ui.libraryWidth, 80);
+  ui.goBack();
+  assert.equal(ui.libraryWidth, 265);
+  ui.setConverterSidebarCollapsed(false);
+  ui.activeTab = 'settings';
+  ui.activeTab = 'converter';
+  assert.equal(ui.libraryWidth, 80);
+  ui.setConverterSidebarAvailable(false);
+  assert.equal(ui.libraryWidth, 265);
+  ui.setConverterSidebarAvailable(true);
+  ui.activeTab = 'songs';
+  assert.equal(ui.libraryWidth, 265);
+  assert.equal(saved.length, 0, 'temporary sidebar changes do not overwrite saved navigation width');
+});
+
 test('transient pages and invalid saved values use usable defaults', async () => {
   const { ui } = await createUi({ lastViewedPage: 'new-playlist', libraryWidth: NaN, libraryExpandedWidth: 'bad',
     studio: { zoomX: Infinity, zoomY: -12, displayMode: 'bad', isLockedToPlayhead: 'false' }, songsSortMode: 'bad' });
@@ -101,6 +166,7 @@ test('transient pages and invalid saved values use usable defaults', async () =>
   assert.equal(ui.studio.isLockedToPlayhead, true);
   assert.equal(ui.songsSortMode, 'title');
   assert.equal(normalization.normalizePage('Studio'), 'studio');
+  assert.equal(normalization.normalizePage('Converter'), 'converter');
 });
 
 test('the Note Modifiers display selection survives restart', async () => {

@@ -15,7 +15,9 @@ use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
     SeekDirection,
 };
-use tauri::{AppHandle, Emitter, Manager};
+#[cfg(windows)]
+use tauri::Manager;
+use tauri::{AppHandle, Emitter};
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
 const FALLBACK_ICON_FILE_NAME: &str = "media-controls-icon.png";
@@ -134,10 +136,8 @@ fn create_session(app: &AppHandle) -> Result<Session, String> {
     controls
         .attach(move |event| {
             if event == MediaControlEvent::Raise {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
+                if let Err(error) = crate::tray::show(&app) {
+                    log::warn!("Unable to restore the window from media controls: {error}");
                 }
             } else if let Some(action) = action_for(event) {
                 log::debug!("System media control: {action:?}");

@@ -53,7 +53,10 @@ fn holds_taps_stale_connections_and_focus_loss() {
     };
     input.message(0, on, now, &settings(&mapping, true), &mut sim, &None);
     assert!(input.snapshot.pitches.is_empty());
+    assert_eq!(input.snapshot.mapped_presses, 0);
     input.message(1, on, now, &settings(&mapping, false), &mut sim, &None);
+    assert!(input.snapshot.mapped_held);
+    assert_eq!(input.snapshot.mapped_presses, 1);
     input.message(
         1,
         MidiMessage::Off {
@@ -68,10 +71,19 @@ fn holds_taps_stale_connections_and_focus_loss() {
     assert_eq!(input.snapshot.pitches, [60]);
     input.tick(now + Duration::from_millis(51), &mut sim, &None, 20, None);
     assert!(input.snapshot.pitches.is_empty());
+    assert!(!input.snapshot.mapped_held);
+    assert_eq!(input.snapshot.mapped_presses, 1);
     input.message(1, on, now, &settings(&mapping, true), &mut sim, &None);
     input.tick(now + Duration::from_secs(10), &mut sim, &None, 20, None);
     assert_eq!(input.snapshot.pitches, [60]);
+    assert!(input.snapshot.mapped_held);
     input.gate(false, &mut sim, &None);
+    assert!(!input.snapshot.mapped_held);
+    let presses = input.snapshot.mapped_presses;
+    input.message(1, on, now, &settings(&mapping, true), &mut sim, &None);
+    input.gate(true, &mut sim, &None);
+    assert_eq!(input.snapshot.mapped_presses, presses);
+    assert!(!input.snapshot.mapped_held);
     assert!(input.snapshot.pitches.is_empty());
     assert!(input.snapshot.active);
 }
@@ -98,6 +110,8 @@ fn exact_mapping_repeated_notes_channel_panic_and_disconnect() {
     for ch in [0, 0, 1] {
         input.message(7, on(ch, 60), now, &settings, &mut sim, &None);
     }
+    assert_eq!(input.snapshot.mapped_presses, 0);
+    assert!(!input.snapshot.mapped_held);
     input.message(
         7,
         MidiMessage::Off {
@@ -143,4 +157,36 @@ fn exact_mapping_repeated_notes_channel_panic_and_disconnect() {
         [61],
         "raw Listen Mode stays chromatic"
     );
+}
+
+#[test]
+fn blocked_live_output_clears_held_preview_and_cannot_reopen_on_focus() {
+    let mapping = NoteKeyMapping::new(KeyboardLayout::Diatonic21);
+    let mut sim = KeySimulator::new();
+    let mut input = LiveInput::default();
+    let mut config = settings(&mapping, true);
+    config.listen = true;
+    let now = Instant::now();
+    let note = MidiMessage::On {
+        channel: 0,
+        pitch: 60,
+        velocity: 100,
+    };
+    input.start(1, &mut sim, &None);
+    input.message(1, note, now, &config, &mut sim, &None);
+    assert_eq!(input.snapshot.pitches, [60]);
+    input.block(true, &mut sim, &None);
+    assert!(input.snapshot.pitches.is_empty());
+    input.gate(true, &mut sim, &None);
+    assert!(!input.snapshot.game_allowed);
+    input.message(1, note, now, &config, &mut sim, &None);
+    assert!(input.snapshot.pitches.is_empty());
+    config.listen = false;
+    input.message(1, note, now, &config, &mut sim, &None);
+    input.block(false, &mut sim, &None);
+    input.gate(true, &mut sim, &None);
+    assert!(input.snapshot.game_allowed);
+    assert!(input.snapshot.pitches.is_empty());
+    assert_eq!(input.snapshot.mapped_presses, 0);
+    assert!(!input.snapshot.mapped_held);
 }

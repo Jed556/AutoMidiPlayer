@@ -18,7 +18,10 @@ pub struct ExtractedMetadata {
 
 /// Computes SHA-256 hash of a file
 pub fn compute_file_hash(path: &Path) -> Result<String, std::io::Error> {
-    let mut file = File::open(path)?;
+    compute_reader_hash(&mut File::open(path)?)
+}
+
+pub(crate) fn compute_reader_hash(file: &mut impl Read) -> Result<String, std::io::Error> {
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 8192];
     loop {

@@ -6,6 +6,7 @@ use std::{fs, io::Write, path::Path};
 
 const STATE: &str = "state.json";
 const PENDING: &str = ".amp-profile-upgrade.json";
+const GAME_FIELDS: [&str; 3] = ["activeGameId", "selectedInstrumentIds", "selectedLayoutIds"];
 const ACCENT_FIELDS: [&str; 3] = ["accentColor", "customAccentColor", "useCustomAccentColor"];
 const AUDIO_FIELDS: [&str; 5] = [
     "synthMode",
@@ -57,7 +58,7 @@ pub(super) fn validate(value: &Value) -> Result<(), String> {
         return Err("Expected a JSON object".into());
     }
     sections::validate(value)?;
-    for key in ["/ui/playback", "/_migrations"] {
+    for key in ["/game", "/ui/playback", "/_migrations"] {
         if value.pointer(key).is_some_and(|v| !v.is_object()) {
             return Err(format!("Expected an object at {key}"));
         }
@@ -80,6 +81,7 @@ pub(super) fn validate(value: &Value) -> Result<(), String> {
 /// Leave unknown fields in their original section for future versions.
 pub(super) fn restore_preferences(document: &mut Value) {
     sections::flatten(document);
+    restore_game(document);
     restore_accents(document);
     restore_audio_and_input(document);
 }
@@ -95,17 +97,25 @@ fn restore_accents(document: &mut Value) {
     }
 }
 
-fn restore_audio_and_input(document: &mut Value) {
-    fn take(document: &mut Value, section: &str, key: &str) -> Option<Value> {
-        let root = document.as_object_mut()?;
-        let fields = root.get_mut(section)?.as_object_mut()?;
-        let value = fields.remove(key);
-        if fields.is_empty() {
-            root.remove(section);
-        }
-        value
+fn take(document: &mut Value, section: &str, key: &str) -> Option<Value> {
+    let root = document.as_object_mut()?;
+    let fields = root.get_mut(section)?.as_object_mut()?;
+    let value = fields.remove(key);
+    if fields.is_empty() {
+        root.remove(section);
     }
+    value
+}
 
+fn restore_game(document: &mut Value) {
+    for key in GAME_FIELDS {
+        if let Some(value) = take(document, "game", key) {
+            document[key] = value;
+        }
+    }
+}
+
+fn restore_audio_and_input(document: &mut Value) {
     for key in AUDIO_FIELDS {
         if let Some(value) = take(document, "audio", key) {
             document["ui"]["playback"][key] = value;
@@ -145,6 +155,11 @@ impl Files {
     pub(super) fn split(document: &Value) -> Result<Self, String> {
         let mut files = Self::split_flat(document)?;
         sections::group(&mut files.settings);
+        for key in GAME_FIELDS {
+            if let Some(value) = files.state.as_object_mut().unwrap().remove(key) {
+                files.state["game"][key] = value;
+            }
+        }
         Ok(files)
     }
 
@@ -186,11 +201,10 @@ impl Files {
                         settings[key][field] = v.clone();
                     }
                 }
-                "onboardingCompleted"
-                | "activeGameId"
-                | "selectedInstrumentIds"
-                | "selectedLayoutIds" => state[key] = value.clone(),
-                _ if key.starts_with('_') => state[key] = value.clone(),
+                "onboardingCompleted" | "game" => state[key] = value.clone(),
+                key if key.starts_with('_') || GAME_FIELDS.contains(&key) => {
+                    state[key] = value.clone()
+                }
                 _ => settings[key] = value.clone(),
             }
         }
@@ -238,6 +252,7 @@ impl Upgrade {
     fn install(&self, path: &Path, db: &LibraryDatabase) -> Result<Value, String> {
         let mut document = self.document.clone();
         validate(&document)?;
+        restore_game(&mut document);
         restore_audio_and_input(&mut document);
         let songs = take_ids(&mut document, "/ui", "librarySongOrder")?;
         let queue = take_ids(&mut document, "/ui/playback", "shuffledSongIds")?;
@@ -262,17 +277,17 @@ impl Upgrade {
         let current = Files::load(path)?;
         // A previous build may have installed its split settings just before
         // interruption. Accept only that exact layout, never unrelated edits.
-        let mut previous_settings = match prior {
-            Some(previous) => previous,
-            None => Files::split_flat(&document)?.settings,
-        };
+        let flat = Files::split_flat(&document)?;
+        let mut previous_settings = prior.unwrap_or(flat.settings);
         let installed = current.settings == previous_settings;
         restore_audio_and_input(&mut previous_settings);
         if (current.settings != self.original.settings
             && current.settings != expected.settings
             && !installed
             && current.settings != previous_settings)
-            || (current.state != self.original.state && current.state != expected.state)
+            || (current.state != self.original.state
+                && current.state != expected.state
+                && current.state != flat.state)
         {
             return Err(
                 "App data changed during an interrupted upgrade. Both versions were kept.".into(),

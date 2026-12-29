@@ -4,6 +4,7 @@ mod bitmidi;
 pub(crate) mod cloudflare;
 mod compatibility;
 mod custom;
+pub(crate) use custom::{check_url as check_public_url, PublicDns};
 pub(crate) mod health;
 pub(crate) mod matching;
 use compatibility::{Versions, Warning as SourceWarning};
@@ -664,7 +665,7 @@ pub enum DownloadResult {
     Conflict { path: PathBuf, replaceable: bool },
 }
 
-fn download_folder(root: &Path, settings: &Value) -> PathBuf {
+pub(super) fn download_folder(root: &Path, settings: &Value) -> PathBuf {
     if settings["downloadToMidiFolder"].as_bool().unwrap_or(true) {
         if let Some(folder) = settings["midiFolder"]
             .as_str()
@@ -907,7 +908,7 @@ fn media_url(s: &Source, data: Vec<u8>) -> Result<Url, String> {
     }
 }
 
-fn download_stem(title: &str) -> String {
+pub(super) fn download_stem(title: &str) -> String {
     let title = title.trim();
     let title = title
         .rsplit_once('.')

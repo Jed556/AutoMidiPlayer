@@ -99,7 +99,8 @@ export async function verifyNativeBuild(cwd, args, target) {
   const windows = target ? target.includes('windows') : process.platform === 'win32';
   const output = resolve(cwd, process.env.CARGO_TARGET_DIR || 'target', target || '', 'release');
   const binary = join(output, mainBinaryName + (windows ? '.exe' : ''));
-  await verifyReleaseFiles([binary]);
+  const sidecar = args.some(arg => arg.endsWith('tauri.transcriber.conf.json'));
+  await verifyReleaseFiles(sidecar ? [binary, join(output, 'amp-muscriptor' + (windows ? '.exe' : ''))] : [binary]);
   // Web assets are compressed into the native app, so check the uncompressed inputs too.
   for (const directory of ['src-tauri/resources', 'dist/renderer']) {
     const entries = await readdir(join(cwd, directory), { recursive: true, withFileTypes: true });

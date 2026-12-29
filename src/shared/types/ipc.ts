@@ -2,7 +2,7 @@ import type { MidiFile } from './midi.js';
 import type { PlaybackStatus } from './playback.js';
 import type { MediaControlAction, MediaControlsSnapshot } from './mediaControls.js';
 import type { GameInfo, GameStatus, GameConfigState, GuitarTimbre, GuitarTimbreMode, KeyboardLayoutConfig, DefaultConfigUpdates, DefaultConfigChoice } from './games.js';
-import type { AppSettings, HotkeyBinding, DesktopHotkeyBinding, PedalBindings } from './settings.js';
+import type { AppSettings, SettingsPatch, HotkeyBinding, DesktopHotkeyBinding, PedalBindings } from './settings.js';
 import type { DiscoveryFilterField, DiscoveryPage, DiscoverySource, MidiSourceInstallation, OnlineMidiItem, SourceAccount, SourceConnectionCheck, SourceHealthResponse } from './onlineMidi.js';
 
 /** Native Tauri backend API exposed to the renderer. */
@@ -238,6 +238,7 @@ export interface StorageUsage {
   appDataBytes: number;
   webViewCacheBytes: number;
   onlineMidiBytes: number;
+  modelsBytes: number;
   discoverCacheBytes: number;
   totalBytes: number;
 }
@@ -266,7 +267,7 @@ export interface SettingsApi {
   getLegacyDataStatus: () => Promise<LegacyDataStatus>;
   migrateLegacyData: (importData: boolean, removeLegacy: boolean) => Promise<LegacyMigrationResult>;
   getSettings: () => Promise<Partial<AppSettings>>;
-  updateSettings: (partial: Partial<AppSettings>) => Promise<boolean>;
+  updateSettings: (partial: SettingsPatch) => Promise<boolean>;
   resetSettings: () => Promise<boolean>;
   clearAppData: () => Promise<void>;
   browseFolder: (title?: string) => Promise<string | null>;
@@ -327,6 +328,7 @@ export interface TelemetryApi {
 
 // Full typed API exposed to renderer window.api
 export interface AppWindowApi {
+  converter: import('./converter').ConverterApi;
   system: import('./system').SystemApi;
   midiInput: import('./midiInput').MidiInputApi;
   updates: import('./update').UpdatesApi;

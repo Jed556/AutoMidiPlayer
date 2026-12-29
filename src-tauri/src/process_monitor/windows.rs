@@ -1,6 +1,18 @@
 use super::{GameWindow, WindowSnapshot};
 use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
 
+// The fast live input / conversion poll only needs the foreground PID.
+pub(crate) fn foreground_pid() -> Option<u32> {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        let mut pid = 0;
+        if !hwnd.is_null() {
+            GetWindowThreadProcessId(hwnd, &mut pid);
+        }
+        (pid != 0).then_some(pid)
+    }
+}
+
 pub(super) fn snapshot() -> WindowSnapshot {
     unsafe extern "system" fn visit(hwnd: HWND, data: isize) -> i32 {
         if IsWindowVisible(hwnd) == 0 {
@@ -26,14 +38,11 @@ pub(super) fn snapshot() -> WindowSnapshot {
         }
         1
     }
-    let mut snapshot = WindowSnapshot::default();
+    let mut snapshot = WindowSnapshot {
+        foreground_pid: foreground_pid(),
+        ..Default::default()
+    };
     unsafe {
-        let hwnd = GetForegroundWindow();
-        let mut pid = 0;
-        if !hwnd.is_null() {
-            GetWindowThreadProcessId(hwnd, &mut pid);
-        }
-        snapshot.foreground_pid = (pid != 0).then_some(pid);
         EnumWindows(Some(visit), &mut snapshot as *mut WindowSnapshot as isize);
     }
     snapshot

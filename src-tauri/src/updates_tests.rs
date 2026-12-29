@@ -102,6 +102,7 @@ mod portable_tests {
         let valid_bytes = build_portable_zip(
             &[
                 ("Auto MIDI Player.exe", Some(b"MZvalid-portable-binary"), zip::CompressionMethod::Deflated),
+                ("amp-muscriptor.exe", Some(b"MZworker"), zip::CompressionMethod::Deflated),
                 ("resources/", None, zip::CompressionMethod::Stored),
                 ("resources/soundfonts/test.sf2", Some(b"sf2-data"), zip::CompressionMethod::Deflated),
             ],
@@ -110,6 +111,7 @@ mod portable_tests {
         let valid_stage = TempDir::new("valid-stage");
         extract_and_validate_archive(&valid_bytes, valid_stage.path()).unwrap();
         assert_eq!(fs::read(valid_stage.path().join("Auto MIDI Player.exe")).unwrap(), b"MZvalid-portable-binary");
+        assert_eq!(fs::read(valid_stage.path().join("amp-muscriptor.exe")).unwrap(), b"MZworker");
         assert_eq!(fs::read(valid_stage.path().join("resources/soundfonts/test.sf2")).unwrap(), b"sf2-data");
 
         let traversal_parent = TempDir::new("traversal");
@@ -157,6 +159,31 @@ mod portable_tests {
     }
 
     #[test]
+    #[ignore = "set AMP_PORTABLE_ZIP to a locally built and verified Windows release"]
+    fn packaged_portable_converter_survives_update_and_rollback() {
+        let zip = std::env::var_os("AMP_PORTABLE_ZIP").unwrap();
+        let root = TempDir::new("portable-package");
+        let dir = root.path();
+        let current = dir.join("Renamed AMP.exe");
+        let worker = dir.join("amp-muscriptor.exe");
+        let staging = dir.join(".amp-update-staging-verified");
+        fs::create_dir(&staging).unwrap();
+        fs::write(&current, b"MZprevious").unwrap();
+        fs::write(&worker, b"MZprevious-worker").unwrap();
+        fs::write(dir.join("user.mid"), b"user-file").unwrap();
+        extract_and_validate_archive(&fs::read(zip).unwrap(), &staging).unwrap();
+
+        let tx = swap_in_place(&current, dir, &staging).unwrap();
+        assert!(fs::metadata(&current).unwrap().len() > 1_000_000);
+        assert!(fs::metadata(&worker).unwrap().len() > 1_000_000);
+        assert!(dir.join("resources/docs/THIRD-PARTY-LICENSES.md").is_file());
+        tx.rollback();
+        assert_eq!(fs::read(current).unwrap(), b"MZprevious");
+        assert_eq!(fs::read(worker).unwrap(), b"MZprevious-worker");
+        assert_eq!(fs::read(dir.join("user.mid")).unwrap(), b"user-file");
+    }
+
+    #[test]
     fn portable_swap_preserves_user_files_supports_renamed_exe_and_rolls_back_on_lock() {
         let root = TempDir::new("swap");
         let portable_dir = root.path().join("portable");
@@ -167,6 +194,9 @@ mod portable_tests {
 
         let renamed_exe = portable_dir.join("AMP.exe");
         fs::write(&renamed_exe, b"MZold-exe").unwrap();
+        let worker = portable_dir.join("amp-muscriptor.exe");
+        fs::write(&worker, b"MZold-worker").unwrap();
+        fs::write(staging_dir.join("amp-muscriptor.exe"), b"MZnew-worker").unwrap();
         fs::write(portable_dir.join("resources/old.sf2"), b"old-sf2").unwrap();
         fs::write(portable_dir.join("resources/subdir/keep.txt"), b"old-sub").unwrap();
         fs::write(portable_dir.join("my-song.mid"), b"user-midi").unwrap();
@@ -177,6 +207,7 @@ mod portable_tests {
 
         let tx = swap_in_place(&renamed_exe, &portable_dir, &staging_dir).unwrap();
         assert_eq!(fs::read(&renamed_exe).unwrap(), b"MZnew-exe");
+        assert_eq!(fs::read(&worker).unwrap(), b"MZnew-worker");
         assert!(!portable_dir.join("Auto MIDI Player.exe").exists());
         assert_eq!(fs::read(portable_dir.join("resources/new.sf2")).unwrap(), b"new-sf2");
         assert!(!portable_dir.join("resources/old.sf2").exists());
@@ -190,6 +221,13 @@ mod portable_tests {
         assert!(!portable_dir.join("resources/new.sf2").exists());
         assert_eq!(fs::read(staging_dir.join("Auto MIDI Player.exe")).unwrap(), b"MZnew-exe");
 
+        assert_eq!(fs::read(&worker).unwrap(), b"MZold-worker");
+        let busy = fs::OpenOptions::new().read(true).share_mode(0).open(&worker).unwrap();
+        assert!(swap_in_place(&renamed_exe, &portable_dir, &staging_dir).is_err());
+        drop(busy);
+        assert_eq!(fs::read(&worker).unwrap(), b"MZold-worker");
+        assert_eq!(fs::read(&renamed_exe).unwrap(), b"MZold-exe");
+        assert_eq!(fs::read(staging_dir.join("amp-muscriptor.exe")).unwrap(), b"MZnew-worker");
         let locked = fs::OpenOptions::new()
             .read(true)
             .share_mode(0)

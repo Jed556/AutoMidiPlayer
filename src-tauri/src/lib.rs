@@ -23,6 +23,7 @@ const PORTABLE_BUILD: bool = cfg!(all(windows, feature = "portable"));
 mod discovery;
 mod deep_link;
 mod storage;
+mod converter;
 mod profile;
 #[cfg(windows)]
 mod webview_data;
@@ -1230,6 +1231,11 @@ async fn update_app_settings(
             preferences.update(&settings)?;
         }
         if matching_enabled { let _ = app.emit("library:updated", ()); }
+        if settings.get("midiTranscription").is_some() {
+            if let Some(service) = app.try_state::<converter::Converter>() {
+                service.configure(&preferences.get().map_err(|e| e.to_string())?);
+            }
+        }
         if settings.get("debugModeEnabled").is_some() || settings.get("logPlayedNotes").is_some() {
             engine.set_note_logging(played_note_logging_enabled(&preferences.get().map_err(|e| e.to_string())?));
         }
@@ -1276,6 +1282,9 @@ async fn reset_app_settings(state: State<'_, AppState>, app: AppHandle) -> Resul
         discovery::auth::change_sources(&preferences, &serde_json::Value::Null, || preferences.reset())
     ).await.map_err(|e| e.to_string())??;
     discovery::seed_default_sources(&state.settings)?;
+    if let Some(service) = app.try_state::<converter::Converter>() {
+        service.configure(defaults::document());
+    }
     tray::refresh(&app, defaults::document());
     *state.song_defaults.write().map_err(|e| e.to_string())? = SongDefaults::default();
     state.engine.set_hold_delay_ms(defaults::value("/keyPressDelayMs"));
@@ -1330,6 +1339,9 @@ async fn clear_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<()
         *song.lock().map_err(|e| e.to_string())? = None;
         *song_defaults.write().map_err(|e| e.to_string())? = SongDefaults::default();
         discovery::auth::change_sources(&settings, &serde_json::Value::Null, || settings.clear_data())?;
+        if let Some(service) = app.try_state::<converter::Converter>() {
+            service.configure(defaults::document());
+        }
         discovery::seed_default_sources(&settings)?;
         tray::refresh(&app, defaults::document());
         engine.set_hold_delay_ms(defaults::value("/keyPressDelayMs"));
@@ -2745,6 +2757,11 @@ pub fn run() {
                                 let _ = app_handle.emit("playback:track_notes", notes);
                             }
                             PlayerEvent::StateChanged(status) => {
+                                if let Some(service) = app_handle.try_state::<converter::Converter>() {
+                                    let playing = status == PlaybackStatus::Playing && app_handle.try_state::<AppState>()
+                                        .is_some_and(|s| !s.engine.midi_snapshot().listen_mode);
+                                    service.observe_song(playing);
+                                }
                                 match status {
                                     PlaybackStatus::Playing => {
                                         let metric_event = playback_telemetry_cb
@@ -2934,6 +2951,9 @@ pub fn run() {
                     }).ok();
 
                     // Manage AppState in Tauri
+                    let converter = converter::Converter::new(amp_core::paths::app_data_dir());
+                    converter.configure(&settings);
+                    app.manage(converter);
                     let midi_input = Arc::new(midi_input::MidiInputService::new(app.clone(), Arc::clone(&engine),
                         Arc::clone(&preferences), Arc::clone(&process_monitor)));
                     app.manage(AppState {
@@ -3000,6 +3020,9 @@ pub fn run() {
                     tauri::WindowEvent::Destroyed => state.midi_input.window_focus(window.label(), false),
                     _ => {}
                 }
+            }
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                let _ = window.emit("converter:dismiss", ());
             }
             tray::on_window_event(window, event);
         })
@@ -3106,6 +3129,35 @@ pub fn run() {
             check_legacy_data,
             migrate_legacy_data,
             get_data_directory,
+            converter::converter_snapshot,
+            converter::converter_addon,
+            converter::converter_local_models,
+            converter::converter_verify_local,
+            converter::converter_refresh,
+            converter::converter_import,
+            converter::converter_waveform,
+            converter::converter_result,
+            converter::converter_review,
+            converter::converter_combine,
+            converter::converter_remove_version,
+            converter::save::converter_save,
+            converter::converter_discard,
+            converter::converter_hardware,
+            converter::converter_visibility,
+            converter::converter_prepare,
+            converter::converter_upload_offer,
+            converter::converter_remote,
+            converter::converter_execute,
+            converter::converter_progress,
+            converter::stream::converter_notes,
+            converter::converter_control,
+            converter::converter_hold,
+            converter::converter_locate,
+            converter::converter_cancel,
+            converter::converter_preview,
+            converter::converter_midi_peaks,
+            converter::converter_release_score,
+            converter::open_models_folder,
             get_storage_usage,
             clear_discover_cache,
             webview_cache::clear_webview_cache,

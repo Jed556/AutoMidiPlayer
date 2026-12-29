@@ -1,0 +1,33 @@
+name: Stage desktop transcription worker
+description: Build the pinned native backend on its target runner without model weights
+runs:
+  using: composite
+  steps:
+    - name: Install Linux compiler tools
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get install -y clang-19 llvm-19 ninja-build
+    - name: Stage the Vulkan compiler
+      if: runner.os == 'Linux' || runner.os == 'Windows'
+      shell: bash
+      run: node scripts/stage-vulkan-sdk.mjs
+    - name: Build the desktop worker with CPU fallback
+      shell: bash
+      run: |
+        set -euo pipefail
+        args=(--worker-only)
+        case "$RUNNER_OS" in
+          Windows)
+            args+=(--gpu --variants)
+            ;;
+          Linux)
+            export CC=/usr/lib/llvm-19/bin/clang CXX=/usr/lib/llvm-19/bin/clang++
+            args+=(--gpu --variants)
+            ;;
+          macOS)
+            command -v ninja || brew install ninja
+            if [[ "$(uname -m)" == arm64 ]]; then args+=(--gpu); fi
+            ;;
+        esac
+        node scripts/build-transcriber.mjs "${args[@]}"
+        AMP_VERIFY_TRANSCRIBER_NOTICES=1 node --test tests/licenses.test.mjs

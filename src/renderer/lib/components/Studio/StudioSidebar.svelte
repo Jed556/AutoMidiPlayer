@@ -16,6 +16,7 @@
   import HoldNotesControl from '../Common/HoldNotesControl.svelte';
   import Dropdown from '../Common/Dropdown.svelte';
   import CustomScrollViewer from '../Common/CustomScrollViewer.svelte';
+  import SidebarPanels from '../Common/SidebarPanels.svelte';
   import SlidingTabs from '../Common/SlidingTabs.svelte';
 
   let {
@@ -30,7 +31,12 @@
   });
 
   let isCollapsed = $derived(uiStore.studioSidebarCollapsed);
-  let viewer = $state<ReturnType<typeof CustomScrollViewer>>();
+  const tabs = $derived([
+    { id: 'tracks', label: t('studio.tracks'), icon: 'Layer' },
+    { id: 'settings', label: t('studio.songSettings'), icon: 'Settings' },
+    { id: 'markers', label: t('studio.timelineMarkers'), icon: 'Pin' },
+  ]);
+  const viewers = $state<Record<string, ReturnType<typeof CustomScrollViewer> | undefined>>({});
   const tracksTab = $derived(uiStore.studio.sidebarTab === 'tracks');
   const rows = $derived(trackRows(playbackStore.activeSong?.tracks ?? []));
   const hasEmptyTracks = $derived(rows.some(row => row.empty));
@@ -121,35 +127,32 @@
 </script>
 
 <RightSidebar collapsed={isCollapsed} ontoggle={toggleSidebar} disabled={playbackStore.isChangingSongContext} label="Studio">
-      <div class="sidebar-tabs">
-        <SlidingTabs
-          label="Studio panels"
-          value={uiStore.studio.sidebarTab}
-          onselect={id => uiStore.studio.sidebarTab = id as typeof uiStore.studio.sidebarTab}
-          tabs={[
-            { id: 'tracks', label: t('studio.tracks'), icon: 'Layer' },
-            { id: 'settings', label: t('studio.songSettings'), icon: 'Settings' },
-            { id: 'markers', label: t('studio.timelineMarkers'), icon: 'Pin' },
-          ]}
-        />
-        {#if hasEmptyTracks}
-          <div class="track-filter">
-            <EmptyTracksToggle />
-          </div>
-        {/if}
+  <div class="sidebar-tabs">
+    <SlidingTabs
+      label="Studio panels"
+      value={uiStore.studio.sidebarTab}
+      onselect={id => uiStore.studio.sidebarTab = id as typeof uiStore.studio.sidebarTab}
+      {tabs}
+    />
+    {#if hasEmptyTracks}
+      <div class="track-filter">
+        <EmptyTracksToggle />
       </div>
+    {/if}
+  </div>
 
-      <!-- Tab Contents -->
+  <SidebarPanels {tabs} value={uiStore.studio.sidebarTab}>
+    {#snippet children(tab)}
       <CustomScrollViewer
-        persistenceKey={`studio-sidebar:${playbackStore.activeSong?.id ?? 'none'}:${uiStore.studio.sidebarTab}`}
+        persistenceKey={`studio-sidebar:${playbackStore.activeSong?.id ?? 'none'}:${tab}`}
         class="sidebar-content-viewer"
         contentClass="sidebar-content"
-        padding={tracksTab ? `${padding}px ${padding}px ${padding - gap}px` : `${padding}px`}
-        bind:this={viewer}
+        padding={tab === 'tracks' ? `${padding}px ${padding}px ${padding - gap}px` : `${padding}px`}
+        bind:this={viewers[tab]}
       >
-        {#if tracksTab}
+        {#if tab === 'tracks'}
           {#if playbackStore.activeSong}
-            <VirtualTrackList {viewer} {rows} step={height + gap}>
+            <VirtualTrackList viewer={viewers.tracks} {rows} step={height + gap}>
               {#snippet children(i)}
                 {@const track = rows[i].track}
                 {@const trackIndex = track.index}
@@ -215,7 +218,7 @@
           {:else}
             <div class="empty-hint">{t('studio.noTracksLoaded')}</div>
           {/if}
-        {:else if uiStore.studio.sidebarTab === 'settings'}
+        {:else if tab === 'settings'}
           <!-- Song Settings Tab (Faithful to original WPF AutoMidiPlayer) -->
           <div class="settings-tab">
             <p class="settings-scope"><WrappingText text={t('studio.settingsScope', {
@@ -411,6 +414,8 @@
                 </div>
         {/if}
       </CustomScrollViewer>
+    {/snippet}
+  </SidebarPanels>
 </RightSidebar>
 
 <style>

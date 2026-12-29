@@ -16,17 +16,19 @@ mod platform {
     pub(super) fn snapshot() -> super::WindowSnapshot {
         super::WindowSnapshot::default()
     }
+    pub(crate) fn foreground_pid() -> Option<u32> {
+        None
+    }
     pub fn focus_window_by_pid(_: u32) -> bool {
         false
     }
 }
 pub use platform::focus_window_by_pid;
 #[cfg(target_os = "macos")]
-pub(crate) use platform::{foreground_pid, request_screen_recording, screen_recording_granted};
+pub(crate) use platform::{request_screen_recording, screen_recording_granted};
 
-/// Native live input does not depend on renderer process-status subscriptions.
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn foreground_pid() -> Option<u32> { platform::snapshot().foreground_pid }
+/// Live input and GPU pacing poll focus more often than the window list.
+pub(crate) use platform::foreground_pid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

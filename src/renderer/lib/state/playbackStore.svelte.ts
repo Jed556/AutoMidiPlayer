@@ -14,6 +14,7 @@ import { notificationCenter } from '../ui/notificationCenter.svelte';
 import { PlaybackPositionGate } from '../utils/playbackPosition.js';
 import { isAccessibilityError, permissionAlertKey, readMacosPermissions } from '../utils/accessibility.js';
 import { uiStore } from './uiStore.svelte.js';
+import { conversionProtection } from './conversionProtection.js';
 import { gameStore } from './gameStore.svelte.js';
 import { libraryStore } from './libraryStore.svelte.js';
 import { settingsStore } from './settingsStore.svelte.js';
@@ -461,6 +462,7 @@ class PlaybackStore {
             listen('playback:speed_down', () => {
               this.decreaseSpeed().catch(console.error);
             }),
+            listen('converter:dismiss', () => { conversionProtection.interrupt(); }),
             listen('playback:panic', () => {
               this.stop().catch(console.error);
             }),
@@ -1070,12 +1072,38 @@ class PlaybackStore {
 
   async setListenMode(enabled: boolean) {
     if (this.isListenMode === enabled) return true;
-    if (settingsStore.isWindows) {
-      this.isListenMode = enabled;
-      await api.playback.setListenMode(this.isListenMode);
+    if (!enabled && conversionProtection.pending) return false;
+    if (settingsStore.isWindows && !conversionProtection.active && !enabled) {
+      conversionProtection.heldSong = false;
+      this.isListenMode = false;
+      try { await api.playback.setListenMode(false); }
+      catch (e) { this.isListenMode = true; throw e; }
+      if (this.isPlaying && gameStore.activeGame?.isRunning && !gameStore.activeGame.isFocused &&
+          !gameStore.activeGame.requiresManualFocus) await gameStore.focusActiveGame();
       return true;
     }
     if (!enabled && settingsStore.isMacOS && !await this.refreshMacosPermissions('toggle')) return false;
+    if (!enabled) {
+      const revision = this.playRequestRevision;
+      const song = this.activeSong?.id;
+      const valid = () => this.isListenMode && this.playRequestRevision === revision && this.activeSong?.id === song;
+      const game = gameStore.activeGame;
+      const routesSong = this.isPlaying && !!(game?.isRunning || game?.requiresManualFocus);
+      if (!await conversionProtection.beforeMode(routesSong, valid) || !valid()) return false;
+      if (this.isPlaying && settingsStore.isWindows && gameStore.activeGame?.isRunning &&
+          !gameStore.activeGame.isFocused && !gameStore.activeGame.requiresManualFocus && !conversionProtection.restoredFocus) {
+        if (!await gameStore.focusActiveGame() || !valid()) return false;
+      }
+    } else {
+      conversionProtection.interrupt();
+      conversionProtection.endSong();
+      conversionProtection.endLive();
+    }
+    if (settingsStore.isWindows) {
+      await api.playback.setListenMode(enabled);
+      this.isListenMode = enabled;
+      return true;
+    }
     if (!await this.syncListenMode(enabled)) return false;
     if (!enabled && this.listenModeLocked) {
       await this.syncListenMode(true);
@@ -1107,13 +1135,8 @@ class PlaybackStore {
 
     if (!await this.setListenMode(target)) return;
 
-    if (!settingsStore.isWindows && !target && wasPlaying) {
+    if (!target && wasPlaying && (!settingsStore.isWindows || !this.isPlaying || conversionProtection.heldSong)) {
       await this.play();
-    } else if (!target && this.isPlaying) {
-      const isGameRunning = gameStore.activeGame?.isRunning ?? false;
-      if (isGameRunning) {
-        await gameStore.focusActiveGame();
-      }
     }
   }
 
@@ -1126,7 +1149,7 @@ class PlaybackStore {
     const gameName = activeGame?.displayName || 'Game';
 
     // Mid-playback checks when playing in Game Mode (keystroke simulation):
-    if (this.isPlaying && !this.isListenMode && !activeGame.requiresManualFocus) {
+    if (!conversionProtection.pending && this.isPlaying && !this.isListenMode && !activeGame.requiresManualFocus) {
       if (this._lastActiveGameRunning === true && !isRunning) {
         this.pause();
         notificationCenter.info('Playback paused', `${gameName} is not running.`);
@@ -1458,6 +1481,10 @@ class PlaybackStore {
     song?: MidiFile,
     options?: { source?: 'queue' | 'autoplay'; autoplayUid?: string | null },
   ): Promise<boolean> {
+    if (conversionProtection.pending) {
+      if (song) conversionProtection.interrupt();
+      return false;
+    }
     const playRequest = ++this.playRequestRevision;
     const originalContext = this.contextRevision;
     const wasChangingContext = this.isChangingSongContext;
@@ -1515,7 +1542,18 @@ class PlaybackStore {
         if (settingsStore.isMacOS) {
           if (uiStore.activeDialog === 'accessibility' || !await this.refreshMacosPermissions('play', playRequest)) return false;
         }
-        await gameStore.focusActiveGame();
+      }
+    }
+    if (!this.isListenMode) {
+      const originalSong = this.activeSong?.id;
+      const valid = () => playRequest === this.playRequestRevision && !this.isListenMode &&
+        originalSong === this.activeSong?.id && originalContext === this.contextRevision;
+      if (!await conversionProtection.beforeOutput({ song: true, live: false, playing: this.isPlaying, valid }) || !valid()) return false;
+      if (!gameStore.activeGame?.requiresManualFocus && !gameStore.activeGame?.isFocused && !conversionProtection.restoredFocus) {
+        if (!await gameStore.focusActiveGame()) {
+          notificationCenter.error(t('player.playbackUnavailable'), t('converter.focusFailed'));
+          return false;
+        }
       }
     }
 
@@ -1619,7 +1657,7 @@ class PlaybackStore {
     if (song && !isNewSong && isPathLoaded) await this.seek(0);
 
     // The selection or transport request can change while a MIDI file is loading.
-    if (!await this.canStartPlayback(playRequest)) {
+    if (!await this.canStartPlayback(playRequest) || (!this.isListenMode && !conversionProtection.sameGame())) {
       if (loadedFreshFile && playRequest === this.playRequestRevision) this.status = 'Stopped';
       restoreSourceState();
       return false;
@@ -1664,6 +1702,8 @@ class PlaybackStore {
   }
 
   async pause() {
+    conversionProtection.interrupt();
+    conversionProtection.endSong();
     this.playRequestRevision++;
     this._transitioningPlayRequest = null;
     this.cancelSongFinish();
@@ -1672,6 +1712,7 @@ class PlaybackStore {
   }
 
   async togglePlay() {
+    if (conversionProtection.pending) return;
     if (this.isPlaying) {
       await this.pause();
     } else {
@@ -1701,6 +1742,8 @@ class PlaybackStore {
   }
 
   async stop() {
+    conversionProtection.interrupt();
+    conversionProtection.endSong();
     this.playRequestRevision++;
     this._transitioningPlayRequest = null;
     this.cancelSongFinish();

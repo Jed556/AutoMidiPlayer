@@ -692,11 +692,6 @@
                     <FluentIcon name={opt.actionIcon} size={13} />
                   </span>
                 {/if}
-                {#if isSelected}
-                  <div class="check-indicator">
-                    <FluentIcon name="Checkmark" size={13} />
-                  </div>
-                {/if}
               {/if}
             </button>
           {/if}
@@ -742,11 +737,6 @@
                 {/if}
                 <span class="item-label"><OverflowText text={subOpt.label} hoverTarget="button" showTooltip={showTooltips} /></span>
               </div>
-              {#if isSubSelected}
-                <div class="check-indicator">
-                  <FluentIcon name="Checkmark" size={13} />
-                </div>
-              {/if}
             </button>
           {/each}
         </div>
@@ -1109,14 +1099,6 @@
     color: var(--text-secondary);
     opacity: 0.75;
     white-space: normal;
-  }
-
-  .check-indicator {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--accent);
-    flex-shrink: 0;
   }
 
   .item-action-btn {

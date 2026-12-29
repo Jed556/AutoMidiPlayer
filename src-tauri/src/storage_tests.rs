@@ -49,6 +49,9 @@ fn categories_are_disjoint_and_missing_root_is_empty() {
     assert_eq!(measure(&root).unwrap().total_bytes, 0);
     fs::create_dir_all(root.join("MIDIs")).unwrap();
     fs::create_dir_all(root.join("cache/discover/MidiShow")).unwrap();
+    fs::create_dir_all(root.join("Models/Default")).unwrap();
+    fs::write(root.join("Models/Default/manifest.json"), [0; 13]).unwrap();
+    fs::write(root.join("Models/custom.gguf"), [0; 21]).unwrap();
     fs::create_dir_all(root.join("cache/update")).unwrap();
     fs::create_dir_all(root.join("EBWebView/Default/Cache")).unwrap();
     fs::write(root.join("AutoMidiPlayer.db"), [0; 11]).unwrap();
@@ -64,9 +67,10 @@ fn categories_are_disjoint_and_missing_root_is_empty() {
             usage.web_view_cache_bytes,
             usage.online_midi_bytes,
             usage.discover_cache_bytes,
+            usage.models_bytes,
             usage.total_bytes
         ),
-        (19, 42, 23, 37, 121)
+        (19, 42, 23, 37, 34, 155)
     );
     fs::remove_dir_all(root).unwrap();
 }
@@ -127,6 +131,9 @@ fn cleanup_policy_preserves_saved_files_and_only_advances_marker_on_success() {
             .as_nanos()
     ));
     fs::create_dir_all(root.join("cache/discover/MidiShow")).unwrap();
+    fs::create_dir_all(root.join("Models/Default")).unwrap();
+    fs::write(root.join("Models/Default/manifest.json"), [0; 13]).unwrap();
+    fs::write(root.join("Models/custom.gguf"), [0; 21]).unwrap();
     fs::create_dir_all(root.join("cache/update")).unwrap();
     fs::create_dir_all(root.join("MIDIs")).unwrap();
     let cached = root.join("cache/discover/MidiShow/preview.mid");
@@ -159,6 +166,7 @@ fn cleanup_policy_preserves_saved_files_and_only_advances_marker_on_success() {
     assert_eq!(removed, 37);
     assert!(!cached.exists());
     assert_eq!(measure(&root).unwrap().online_midi_bytes, 23);
+    assert_eq!(measure(&root).unwrap().models_bytes, 34);
     assert!(root.join("AutoMidiPlayer.db").exists());
     assert!(root.join("cache/update/installer.exe").exists());
     assert_ne!(fs::read_to_string(marker).unwrap(), "0");

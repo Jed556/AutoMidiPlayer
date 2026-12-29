@@ -1,5 +1,5 @@
 import type { MidiFile, RollNote } from '$shared/types/midi';
-import { createNoteIndex } from '../../utils/noteIndex';
+import { createNoteIndex, type NoteLayer } from '../../utils/noteIndex';
 import { getTrackColor } from '../../utils/musicConstants';
 import { getNoteTextColor } from '../../utils/noteAppearance';
 import { projectNoteTiming, type NoteTimingSettings } from '../../utils/noteTiming';
@@ -29,4 +29,4 @@ export function indexSongTracks(song: MidiFile | null, accent?: string, displayP
   });
 }
 
-export type StudioRenderTrack = ReturnType<typeof indexSongTracks>[number];
+export type StudioRenderTrack = ReturnType<typeof indexSongTracks>[number] & NoteLayer;

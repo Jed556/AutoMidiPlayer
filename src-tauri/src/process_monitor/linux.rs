@@ -39,6 +39,19 @@ fn window_pid(connection: &RustConnection, window: Window) -> Option<u32> {
         .filter(|pid| *pid != 0)
 }
 
+fn active_pid(connection: &RustConnection, root: Window) -> Option<u32> {
+    let active = *property(connection, root, b"_NET_ACTIVE_WINDOW")?.first()?;
+    window_pid(connection, active)
+}
+
+pub(crate) fn foreground_pid() -> Option<u32> {
+    if crate::midi_input::is_wayland() {
+        return None;
+    }
+    let (connection, screen) = x11rb::connect(None).ok()?;
+    active_pid(&connection, connection.setup().roots[screen].root)
+}
+
 pub(super) fn snapshot() -> WindowSnapshot {
     let mut snapshot = WindowSnapshot::default();
     let Ok((connection, screen)) = x11rb::connect(None) else {
@@ -48,9 +61,7 @@ pub(super) fn snapshot() -> WindowSnapshot {
     // XWayland may retain a stale active-window property when a native Wayland
     // window has focus. Do not report that as current foreground focus.
     if !crate::midi_input::is_wayland() {
-        snapshot.foreground_pid = property(&connection, root, b"_NET_ACTIVE_WINDOW")
-            .and_then(|ids| ids.first().copied())
-            .and_then(|id| window_pid(&connection, id));
+        snapshot.foreground_pid = active_pid(&connection, root);
     }
     for window in window_ids(&connection, root) {
         let Some(pid) = window_pid(&connection, window) else {

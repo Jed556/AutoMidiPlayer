@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { folderBackMaskHeight, folderCover } from '../src/renderer/lib/components/Icons/folderMotion.ts';
 import { paperFlight, paperPosition } from '../src/renderer/lib/components/Icons/deleteMotion.ts';
+import { compile } from 'svelte/compiler';
+import { leftPath, rightPath } from '../src/renderer/lib/components/Icons/playPauseMotion.ts';
+import { downloadMotion } from '../src/renderer/lib/components/Icons/downloadMotion.ts';
 import { iconButton } from '../src/renderer/lib/components/Icons/iconButton.ts';
 
 test('button animations follow rapid skips, ignore disabled controls and replay once per preview trigger', () => {
@@ -32,6 +35,121 @@ test('button animations follow rapid skips, ignore disabled controls and replay 
   preview.update({ click, trigger: 1 });
   assert.equal(plays, 3);
   preview.destroy();
+});
+
+test('Play and Pause keep drawable SVG geometry with and without CSS path transitions', () => {
+  const filename = 'PlayPauseIcon.svelte';
+  const source = readFileSync(new URL('../src/renderer/lib/components/Icons/' + filename, import.meta.url), 'utf8');
+  const { css, warnings } = compile(source, { filename, generate: 'client', css: 'external' });
+  assert.deepEqual(warnings.filter(w => w.code === 'css_unused_selector'), []);
+  assert.match(source, /<path [^>]*d=\{leftPath\(/);
+  assert.match(source, /<path [^>]*d=\{rightPath\(/);
+  assert.match(css.code, /transition:\s*d\s/);
+
+  for (const [path, startX, endX] of [[leftPath, 3, 2], [rightPath, 7.9, 10]]) {
+    const points = progress => {
+      const d = path(progress);
+      assert.match(d, /^M [\d.]+ [\d.]+ C [\d. ]+ Z$/);
+      const coords = d.match(/[\d.]+/g).map(Number);
+      assert.equal(coords.length, 2 + 8 * 6);
+      assert.deepEqual(coords.slice(-2), coords.slice(0, 2));
+      return coords;
+    };
+    const play = points(0), pause = points(1);
+    assert.equal(play[0], startX);
+    assert.equal(pause[0], endX);
+    points(0.5).forEach((v, i) => assert.ok(Math.abs(v - (play[i] + pause[i]) / 2) < 1e-8));
+  }
+});
+
+test('download hover runs once across re-entry, respects keyboard intent, and detaches cleanly', async t => {
+  const previous = globalThis.CSSAnimation;
+  globalThis.CSSAnimation = class {
+    constructor(finished) { this.finished = finished; }
+  };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.CSSAnimation;
+    else globalThis.CSSAnimation = previous;
+  });
+  const control = new EventTarget();
+  let keyboard = false, disabled = false, moving = false;
+  const passes = [];
+  control.matches = selector => selector === ':focus-visible' && keyboard;
+  control.closest = () => disabled ? control : null;
+  const svg = {
+    closest: selector => {
+      assert.ok(selector.includes('[role="button"]'), 'the inner model action is its own target');
+      return control;
+    },
+    hasAttribute: () => moving,
+    setAttribute: () => { moving = true; },
+    removeAttribute: () => { moving = false; },
+    getAnimations: options => {
+      assert.equal(options.subtree, true);
+      const pass = Promise.withResolvers();
+      passes.push(pass);
+      return [new CSSAnimation(Promise.resolve()), new CSSAnimation(pass.promise)];
+    },
+  };
+  const enter = () => control.dispatchEvent(new Event('pointerenter'));
+  const focus = () => control.dispatchEvent(new Event('focus'));
+  const finish = async i => {
+    passes[i].resolve();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+
+  const binding = downloadMotion(svg, { reduced: false });
+  focus();
+  assert.equal(passes.length, 0, 'mouse focus should not trigger a second pass');
+  enter();
+  control.dispatchEvent(new Event('pointerleave'));
+  enter();
+  assert.equal(passes.length, 1);
+  assert.equal(moving, true);
+  await finish(0);
+  assert.equal(moving, false);
+  keyboard = true;
+  focus();
+  assert.equal(passes.length, 2);
+  binding.update({ reduced: true });
+  assert.equal(moving, false, 'turning animations off stops the current pass');
+  enter();
+  assert.equal(passes.length, 2);
+  binding.update({ reduced: false });
+  disabled = true;
+  enter();
+  focus();
+  assert.equal(passes.length, 2);
+  disabled = false;
+  enter();
+  await finish(1);
+  assert.equal(moving, true, 'the previous pass cannot clear the new animation');
+  await finish(2);
+  binding.destroy();
+  enter();
+  assert.equal(passes.length, 3);
+
+  const button = downloadMotion(svg, { hovered: false, reduced: false, trigger: 0 });
+  enter();
+  assert.equal(passes.length, 3, 'shared Button supplies its own hover state');
+  button.update({ hovered: true, reduced: false, trigger: 0 });
+  await finish(3);
+  button.update({ hovered: true, reduced: false, trigger: 0 });
+  assert.equal(passes.length, 4);
+  button.update({ hovered: false, reduced: false, trigger: 1 });
+  await finish(4);
+  assert.equal(passes.length, 5);
+  button.destroy();
+});
+
+test('Svelte preserves all the download animation selectors on the SVG', () => {
+  const filename = 'ArrowDownloadIcon.svelte';
+  const source = readFileSync(new URL('../src/renderer/lib/components/Icons/' + filename, import.meta.url), 'utf8');
+  const { css, warnings } = compile(source, { filename, generate: 'client', css: 'external' });
+  assert.deepEqual(warnings.filter(w => w.code === 'css_unused_selector'), []);
+  for (const stroke of ['download-arrow', 'download-shaft', 'download-wing']) {
+    assert.ok(css.code.includes('[data-motion] .' + stroke));
+  }
 });
 
 test('location paths use the same field and Browse is a labeled ghost icon button', () => {

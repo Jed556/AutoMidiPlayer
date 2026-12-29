@@ -1,5 +1,8 @@
 <script lang="ts">
   import WrappingText from '../components/Common/WrappingText.svelte';
+  import LicenseGrid from '../components/About/LicenseGrid.svelte';
+  import { api } from '../backend';
+  import { groupLicenses, linkedModelLicenses } from '$shared/licenses';
   import { onMount } from 'svelte';
   import { createFrameResizeObserver } from '../utils/frameResizeObserver';
   import { openExternalLink } from '../utils/openExternalLink';
@@ -20,7 +23,8 @@
   let licenses = $state<LicenseInfo[]>([]);
 
   onMount(() => {
-    void loadOpenSourceLicenses().then(items => { licenses = items; });
+    void Promise.all([loadOpenSourceLicenses(), api.converter.localModels().catch(() => [])])
+      .then(([items, local]) => { licenses = [...items, ...linkedModelLicenses(local)]; });
   });
 
   let contributors = $state<ContributorInfo[]>(contributorLoader.readCached());
@@ -153,29 +157,14 @@
       </div>
     </section>
 
-    <!-- Open Source Licenses Section -->
     <section class="about-section">
-      <h2 class="section-title">{t('about.openSourceLicenses')}</h2>
-      <div class="licenses-grid">
-        {#each licenses as lic (`${lic.name}@${lic.version}`)}
-          <button
-            type="button"
-            class="license-chip"
-            onclick={() => openLicense(lic)}
-            title="Click to view license details"
-          >
-            <div class="chip-top">
-              <span class="chip-name">{lic.name}</span>
-              {#if lic.version}
-                <span class="chip-version">{lic.version}</span>
-              {/if}
-            </div>
-            <div class="chip-bottom">
-              <span class="chip-license">{lic.licenseName}</span>
-            </div>
-          </button>
-        {/each}
-      </div>
+      <h2 class="section-title">{t('about.licenses')}</h2>
+      {#each groupLicenses(licenses) as group (group.title)}
+        <section class="license-group">
+          <h3>{t(group.title)}</h3>
+          <LicenseGrid entries={group.entries} models={group.isModelGroup} onselect={openLicense} />
+        </section>
+      {/each}
 
       <InlineLink class="all-licenses-button" onclick={() => uiStore.openDialog('licenses', { showAll: true })}>
         {t('about.showAllLicenses')}
@@ -417,78 +406,13 @@
     display: inline-block;
   }
 
-  /* Licenses Grid (Faithful to WPF LicenseChipButtonStyle) */
-  .licenses-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 12px;
-    margin-top: 2px;
-  }
+  .license-group + .license-group { margin-top: 22px; }
 
-  @media (max-width: 860px) {
-    .licenses-grid {
-      grid-template-columns: repeat(2, 1fr);
-    }
-  }
-
-  @media (max-width: 480px) {
-    .licenses-grid {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .license-chip {
-    width: 100%;
-    padding: 14px 18px;
-    background: var(--control-fill, rgba(255, 255, 255, 0.05));
-    border: none;
-    border-radius: 4px;
-    color: var(--text-primary);
-    text-align: left;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    cursor: pointer;
-    box-sizing: border-box;
-    transition: background 0.16s ease;
-  }
-
-  .license-chip:hover {
-    background: var(--bg-hover, rgba(255, 255, 255, 0.08));
-  }
-
-  .license-chip:active {
-    background: rgba(255, 255, 255, 0.03);
-  }
-
-  .chip-top {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-  }
-
-  .chip-name {
-    font-size: 14px;
+  .license-group h3 {
+    font-size: 15px;
     font-weight: 600;
     color: var(--text-primary);
-    margin-right: 8px;
-  }
-
-  .chip-version {
-    font-size: 13px;
-    opacity: 0.65;
-    color: var(--text-secondary);
-  }
-
-  .chip-bottom {
-    display: flex;
-    align-items: center;
-  }
-
-  .chip-license {
-    font-size: 13px;
-    opacity: 0.75;
-    color: var(--text-secondary);
+    margin: 0 0 10px;
   }
 
   /* Disclaimer Text */

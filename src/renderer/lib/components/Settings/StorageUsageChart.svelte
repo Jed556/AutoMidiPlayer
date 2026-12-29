@@ -36,6 +36,11 @@
       bytes: usage?.onlineMidiBytes ?? 0,
     },
     {
+      key: "models",
+      label: t("converter.models"),
+      bytes: usage?.modelsBytes ?? 0,
+    },
+    {
       key: "cache",
       label: t("settings.discoverCacheSize"),
       bytes: usage?.discoverCacheBytes ?? 0,
@@ -189,6 +194,9 @@
   }
   .online {
     background: var(--text-secondary);
+  }
+  .models {
+    background: #a686df;
   }
   .cache {
     background: var(--warning-color, #d5a85f);

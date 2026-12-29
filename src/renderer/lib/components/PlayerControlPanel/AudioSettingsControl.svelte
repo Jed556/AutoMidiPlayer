@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
   import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { gameStore } from '../../state/gameStore.svelte';
@@ -15,6 +16,7 @@
   import PedalIcon from '../Icons/PedalIcon.svelte';
   import Slider from '../Common/Slider.svelte';
   import GradientSweep from '../Common/GradientSweep.svelte';
+  import ComparisonMix from '../Converter/ComparisonMix.svelte';
   import CustomScrollViewer from '../Common/CustomScrollViewer.svelte';
   import { tooltipManager } from '../../ui/tooltipManager.svelte';
   import type { TransposeMode } from '$shared/types/midi';
@@ -34,7 +36,15 @@
 
   let prevVolume = $state(0.85);
   let isVolumeInline = $state(false);
+  const inTranscription = $derived(uiStore.activeTab === 'converter');
   const pedalsActive = $derived(playbackStore.supportsPedals && playbackStore.pedals.enabled);
+
+  $effect(() => {
+    if (inTranscription) {
+      keyDropdown.isOpen = false;
+      transposeDropdown.isOpen = false;
+    }
+  });
 
   function handlePedalClick() {
     playbackStore.togglePedals();
@@ -250,7 +260,7 @@
         const currentVisualWidth = node.getBoundingClientRect().width;
         const startWidth = currentVisualWidth >= 0 ? currentVisualWidth : targetWidth;
 
-        const isOff = animationStore.isOff || document.documentElement.classList.contains('no-animations');
+        const isOff = prefersReducedMotion.current || animationStore.isOff || document.documentElement.classList.contains('no-animations');
         if (isOff || Math.abs(startWidth - targetWidth) < 0.5) {
           node.style.transition = 'none';
           node.style.width = `${targetWidth}px`;
@@ -371,94 +381,106 @@
 }} />
 
 <div class="audio-settings-control" class:compact={isCompact} data-tooltip-disabled={isAnyMenuOpen ? 'true' : undefined}>
-  <!-- Pedal Status Button -->
-  <div
-    class="pedal-anchor"
-    use:tooltip={playbackStore.supportsPedals
-      ? {
-          contentType: 'pedals',
-          position: 'top',
-          text: t('player.pedals') || 'Pedals',
-          arrow: false
-        }
-      : {
-          position: 'top',
-          text: t('instrument.noPedalSupport') || 'Selected instrument does not support pedals.'
-        }}
-  >
-    <button
-      type="button"
-      class="pedal-btn"
-      class:pedals-on={pedalsActive}
-      class:pedals-off={!pedalsActive}
-      onclick={handlePedalClick}
-      aria-label={playbackStore.supportsPedals ? t('player.pedalsTooltip') : (t('instrument.noPedalSupport') || 'Selected instrument does not support pedals.')}
-      aria-pressed={pedalsActive}
-      disabled={!playbackStore.supportsPedals}
-    >
-      <PedalIcon
-        isSoftActive={playbackStore.pedals.unaCorda}
-        isSostenutoActive={playbackStore.pedals.sostenuto}
-        isSustainActive={playbackStore.pedals.sustain}
-        isActive={pedalsActive}
-        size={15}
-      />
-    </button>
-  </div>
+  <GradientSweep visible={inTranscription} collapseMargin="right" marginAmount="var(--control-gap)"
+    reducedMotion={prefersReducedMotion.current}>
+    <div inert={!inTranscription}>
+      <ComparisonMix compact={isCompact} />
+    </div>
+  </GradientSweep>
 
-  <!-- Key Dropdown -->
-  <div class="selector-dropdown">
-    <button
-      class="pill-btn"
-      class:compact={isCompact}
-      class:active={isKeyActive}
-      class:open={keyMenuOpen}
-      data-tooltip-disabled={keyMenuOpen || isAnyMenuOpen ? 'true' : undefined}
-      onclick={(e) => { e.stopPropagation(); tooltipManager.hide(); checkAvailableSpace(e); keyDropdown.isOpen = !keyMenuOpen; }}
-      title={keyMenuOpen || isAnyMenuOpen ? undefined : `${t('player.keyOffsetTooltip')} (${currentKeyNote})`}
-    >
-      <FluentIcon name="MusicNote1" size={18} class="btn-icon" />
-      <span class="btn-text" use:smoothWidth={{ text: currentKeyNote, compact: isCompact }}>{currentKeyNote}</span>
-    </button>
-
-    {#if adjustment}
-      <span class="key-adjustment" title={adjustment.tooltip} aria-label={adjustment.tooltip}>
-        <FluentIcon name={adjustment.marker ? 'Location' : 'Checkmark'} filled={Boolean(adjustment.marker)} size={10} />
-        <span class="btn-text adjustment-text" use:smoothWidth={{ text: adjustment.value, compact: isCompact }}>{adjustment.value}</span>
-      </span>
-    {/if}
-
-    {#if keyMenuOpen}
+  <GradientSweep visible={!inTranscription} collapseMargin="right" marginAmount="var(--control-gap)"
+    reducedMotion={prefersReducedMotion.current}>
+    <div class="song-controls" inert={inTranscription}>
+      <!-- Pedal Status Button -->
       <div
-        class="dropdown-popup key-popup"
-        use:keyDropdown.layer
-        class:open-downward={openDownward}
-        in:popupScaleIn
-        out:keyDropdown.outro
+        class="pedal-anchor"
+        use:tooltip={playbackStore.supportsPedals
+          ? {
+              contentType: 'pedals',
+              position: 'top',
+              text: t('player.pedals') || 'Pedals',
+              arrow: false
+            }
+          : {
+              position: 'top',
+              text: t('instrument.noPedalSupport') || 'Selected instrument does not support pedals.'
+            }}
       >
-        <CustomScrollViewer
-          class="audio-popup-scroll-viewer"
-          contentClass="popup-scroll"
-          padding="4px"
-          gap="1px"
-          fadeHeight={20}
-          fadeRampDistance={18}
+        <button
+          type="button"
+          class="pedal-btn"
+          class:pedals-on={pedalsActive}
+          class:pedals-off={!pedalsActive}
+          onclick={handlePedalClick}
+          aria-label={playbackStore.supportsPedals ? t('player.pedalsTooltip') : (t('instrument.noPedalSupport') || 'Selected instrument does not support pedals.')}
+          aria-pressed={pedalsActive}
+          disabled={!playbackStore.supportsPedals}
         >
-          {#each keyOffsets as item}
-            {@const isSelected = item.offset === playbackStore.keyOffset}
-            <button
-              class="menu-item key-item"
-              class:selected={isSelected}
-              onclick={() => selectKey(item.offset)}
-            >
-              <span class="offset-val">{item.offset > 0 ? `+${item.offset}` : item.offset}</span>
-              <span class="note-val">{item.note}</span>
-            </button>
-          {/each}
-        </CustomScrollViewer>
+          <PedalIcon
+            isSoftActive={playbackStore.pedals.unaCorda}
+            isSostenutoActive={playbackStore.pedals.sostenuto}
+            isSustainActive={playbackStore.pedals.sustain}
+            isActive={pedalsActive}
+            size={15}
+          />
+        </button>
       </div>
-    {/if}
-  </div>
+
+      <!-- Key Dropdown -->
+      <div class="selector-dropdown">
+        <button
+          class="pill-btn"
+          class:compact={isCompact}
+          class:active={isKeyActive}
+          class:open={keyMenuOpen}
+          data-tooltip-disabled={keyMenuOpen || isAnyMenuOpen ? 'true' : undefined}
+          onclick={(e) => { e.stopPropagation(); tooltipManager.hide(); checkAvailableSpace(e); keyDropdown.isOpen = !keyMenuOpen; }}
+          title={keyMenuOpen || isAnyMenuOpen ? undefined : `${t('player.keyOffsetTooltip')} (${currentKeyNote})`}
+        >
+          <FluentIcon name="MusicNote1" size={18} class="btn-icon" />
+          <span class="btn-text" use:smoothWidth={{ text: currentKeyNote, compact: isCompact }}>{currentKeyNote}</span>
+        </button>
+
+        {#if adjustment}
+          <span class="key-adjustment" title={adjustment.tooltip} aria-label={adjustment.tooltip}>
+            <FluentIcon name={adjustment.marker ? 'Location' : 'Checkmark'} filled={Boolean(adjustment.marker)} size={10} />
+            <span class="btn-text adjustment-text" use:smoothWidth={{ text: adjustment.value, compact: isCompact }}>{adjustment.value}</span>
+          </span>
+        {/if}
+
+        {#if keyMenuOpen}
+          <div
+            class="dropdown-popup key-popup"
+            use:keyDropdown.layer
+            class:open-downward={openDownward}
+            in:popupScaleIn
+            out:keyDropdown.outro
+          >
+            <CustomScrollViewer
+              class="audio-popup-scroll-viewer"
+              contentClass="popup-scroll"
+              padding="4px"
+              gap="1px"
+              fadeHeight={20}
+              fadeRampDistance={18}
+            >
+              {#each keyOffsets as item}
+                {@const isSelected = item.offset === playbackStore.keyOffset}
+                <button
+                  class="menu-item key-item"
+                  class:selected={isSelected}
+                  onclick={() => selectKey(item.offset)}
+                >
+                  <span class="offset-val">{item.offset > 0 ? `+${item.offset}` : item.offset}</span>
+                  <span class="note-val">{item.note}</span>
+                </button>
+              {/each}
+            </CustomScrollViewer>
+          </div>
+        {/if}
+      </div>
+    </div>
+  </GradientSweep>
 
   <!-- Speed Dropdown -->
   <div class="selector-dropdown">
@@ -506,53 +528,58 @@
     {/if}
   </div>
 
-  <!-- Transpose Mode Dropdown -->
-  <div class="selector-dropdown">
-    <button
-      class="pill-btn"
-      class:compact={isCompact}
-      class:active={isTransposeActive}
-      class:open={transposeMenuOpen}
-      disabled={gameStore.isChordPadsMode}
-      data-tooltip-disabled={transposeMenuOpen || isAnyMenuOpen ? 'true' : undefined}
-      onclick={(e) => { e.stopPropagation(); tooltipManager.hide(); checkAvailableSpace(e); transposeDropdown.isOpen = !transposeMenuOpen; }}
-      title={transposeMenuOpen || isAnyMenuOpen ? undefined : `${t('player.transposeTooltip')} (${t('player.transpose' + playbackStore.effectiveTransposeMode)})`}
-    >
-      <FluentIcon name={currentTransposeIcon} size={20} class="btn-icon" />
-      <span class="btn-text" use:smoothWidth={{ text: t('player.transpose' + playbackStore.effectiveTransposeMode), compact: isCompact }}>{t('player.transpose' + playbackStore.effectiveTransposeMode)}</span>
-    </button>
-
-    {#if transposeMenuOpen && !gameStore.isChordPadsMode}
-      <div
-        class="dropdown-popup transpose-popup"
-        use:transposeDropdown.layer
-        class:open-downward={openDownward}
-        in:popupScaleIn
-        out:transposeDropdown.outro
-      >
-        <CustomScrollViewer
-          class="audio-popup-scroll-viewer"
-          contentClass="popup-scroll"
-          padding="4px"
-          gap="1px"
-          fadeHeight={20}
-          fadeRampDistance={18}
+  <GradientSweep visible={!inTranscription} collapseMargin="left" marginAmount="var(--control-gap)"
+    reducedMotion={prefersReducedMotion.current}>
+    <div class="song-controls" inert={inTranscription}>
+      <!-- Transpose Mode Dropdown -->
+      <div class="selector-dropdown">
+        <button
+          class="pill-btn"
+          class:compact={isCompact}
+          class:active={isTransposeActive}
+          class:open={transposeMenuOpen}
+          disabled={gameStore.isChordPadsMode}
+          data-tooltip-disabled={transposeMenuOpen || isAnyMenuOpen ? 'true' : undefined}
+          onclick={(e) => { e.stopPropagation(); tooltipManager.hide(); checkAvailableSpace(e); transposeDropdown.isOpen = !transposeMenuOpen; }}
+          title={transposeMenuOpen || isAnyMenuOpen ? undefined : `${t('player.transposeTooltip')} (${t('player.transpose' + playbackStore.effectiveTransposeMode)})`}
         >
-          {#each transposeModes as item}
-            {@const isSelected = item.id === playbackStore.transposeMode}
-            <button
-              class="menu-item transpose-item"
-              class:selected={isSelected}
-              onclick={() => selectTranspose(item.id)}
+          <FluentIcon name={currentTransposeIcon} size={20} class="btn-icon" />
+          <span class="btn-text" use:smoothWidth={{ text: t('player.transpose' + playbackStore.effectiveTransposeMode), compact: isCompact }}>{t('player.transpose' + playbackStore.effectiveTransposeMode)}</span>
+        </button>
+
+        {#if transposeMenuOpen && !gameStore.isChordPadsMode}
+          <div
+            class="dropdown-popup transpose-popup"
+            use:transposeDropdown.layer
+            class:open-downward={openDownward}
+            in:popupScaleIn
+            out:transposeDropdown.outro
+          >
+            <CustomScrollViewer
+              class="audio-popup-scroll-viewer"
+              contentClass="popup-scroll"
+              padding="4px"
+              gap="1px"
+              fadeHeight={20}
+              fadeRampDistance={18}
             >
-              <FluentIcon name={item.icon} size={18} />
-              <span class="transpose-text">{t('player.transpose' + item.id)}</span>
-            </button>
-          {/each}
-        </CustomScrollViewer>
+              {#each transposeModes as item}
+                {@const isSelected = item.id === playbackStore.transposeMode}
+                <button
+                  class="menu-item transpose-item"
+                  class:selected={isSelected}
+                  onclick={() => selectTranspose(item.id)}
+                >
+                  <FluentIcon name={item.icon} size={18} />
+                  <span class="transpose-text">{t('player.transpose' + item.id)}</span>
+                </button>
+              {/each}
+            </CustomScrollViewer>
+          </div>
+        {/if}
       </div>
-    {/if}
-  </div>
+    </div>
+  </GradientSweep>
 
   <!-- Volume stays inline on wide panels and uses a popup on smaller panels. -->
   <div class="selector-dropdown volume-selector" use:observePanelWidth>
@@ -583,7 +610,7 @@
       <span class="btn-text" use:smoothWidth={{ text: `${Math.round(playbackStore.volume * 100)}%`, compact: isCompact || isVolumeInline }}>{Math.round(playbackStore.volume * 100)}%</span>
     </button>
 
-    <GradientSweep visible={isVolumeInline} anchor="left" overflowVisibleOnComplete={false}>
+    <GradientSweep visible={isVolumeInline} anchor="left" overflowVisibleOnComplete={false} reducedMotion={prefersReducedMotion.current}>
       <div class="inline-volume-slider" inert={!isVolumeInline}>
         {@render volumeSlider()}
       </div>
@@ -607,19 +634,30 @@
 
 <style>
   .audio-settings-control {
+    --control-gap: 8px;
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 8px;
     width: 100%;
     min-width: 0;
     user-select: none;
     justify-self: end;
-    transition: gap var(--anim-duration, 0.25s) cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   .audio-settings-control.compact {
-    gap: 4px;
+    --control-gap: 4px;
+  }
+
+  .song-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--control-gap);
+    transition: gap var(--transition-normal);
+  }
+
+  .volume-selector {
+    margin-left: var(--control-gap);
+    transition: margin-left var(--transition-normal);
   }
 
   .selector-dropdown {

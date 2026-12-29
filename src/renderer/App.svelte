@@ -34,7 +34,8 @@
   import { handleAppContextMenu } from './lib/utils/contextMenu';
   import { handleInstantWheel } from './lib/utils/instantWheel';
   import { viewEntrance } from './lib/utils/transitions';
-  import { filterMidiFilePaths, resolveDropTargetPlaylistId } from './lib/utils/midiImport';
+  import { converterStore } from './lib/state/converterStore.svelte';
+  import { createDropRouter, filterAudioPaths, filterMidiFilePaths, resolveDropTargetPlaylistId } from './lib/utils/midiImport';
   import { importMidiFilesWithFeedback } from './lib/utils/playlistActions';
   import FluentIcon from './lib/components/Icons/FluentIcon.svelte';
 
@@ -127,6 +128,7 @@
       updateStore.configureTimer({ ...settingsStore.settings, autoCheckUpdates: false });
       await scheduledPlaybackStore.cancelAndWait();
       discoveryPreviewStore.stop();
+      await converterStore.transport.pause();
       await playbackStore.stop();
       await playbackStore.flushPersistence().catch(error => console.warn('Unable to flush data before clearing:', error));
       await api.settings.clearAppData();
@@ -403,8 +405,15 @@
     if (isInput) return;
 
     if (e.code === 'Space') {
-      e.preventDefault();
-      playbackStore.togglePlay();
+      if (activeEl?.closest('.preview-bubble-btn')) return;
+      if (converterStore.mainPreview) {
+        if (uiStore.activeDialog || activeEl?.closest('button, [role="button"], [role="option"]')) return;
+        e.preventDefault();
+        if (!e.repeat) void converterStore.mainPreview.togglePlay();
+      } else {
+        e.preventDefault();
+        playbackStore.togglePlay();
+      }
     }
   }
 
@@ -429,7 +438,9 @@
     return () => { cancelled = true; };
   });
 
+  const routeDrop = createDropRouter();
   let isMidiDragActive = $state(false);
+  let isAudioDragActive = $state(false);
   let dragHoveredPlaylistId = $state<string | null>(null);
   let dropTargetPlaylistId = $derived(resolveDropTargetPlaylistId({
     activeTab: currentTab,
@@ -449,29 +460,33 @@
     return el?.closest<HTMLElement>('[data-playlist-id]')?.dataset.playlistId ?? null;
   }
 
-  function handleDroppedMidiPaths(
+  function handleDroppedPaths(
+    origin: 'native' | 'webview',
     paths: readonly string[] | undefined,
     position?: { x: number; y: number },
   ) {
-    const hoveredId = findHoveredPlaylistId(position);
-    isMidiDragActive = false;
+    const hoveredId = findHoveredPlaylistId(position) ?? dragHoveredPlaylistId;
+    isMidiDragActive = isAudioDragActive = false;
     dragHoveredPlaylistId = null;
-    const midiPaths = filterMidiFilePaths(paths);
-    if (midiPaths.length === 0) return;
+    const { songs, audio } = routeDrop(paths, origin);
+    // Opening Converter changes the active tab. Resolve the playlist first.
 
     const targetPlaylistId = resolveDropTargetPlaylistId({
       activeTab: uiStore.activeTab,
       selectedPlaylistId: libraryStore.selectedPlaylistId,
       hoveredPlaylistId: hoveredId,
     });
-    void importMidiFilesWithFeedback(midiPaths, targetPlaylistId).catch((error) => {
-      notificationCenter.error(t('common.error'), String(error));
-    });
+    if (songs.length) {
+      void importMidiFilesWithFeedback(songs, targetPlaylistId).catch((error) => {
+        notificationCenter.error(t('common.error'), String(error));
+      });
+    }
+    if (audio.length) void converterStore.importAudio(audio);
   }
 
   $effect(() => {
     if (!isTauri || !startupReady || showOnboarding || clearingAppData || updateStore.isApplyingUpdate) {
-      isMidiDragActive = false;
+      isMidiDragActive = isAudioDragActive = false;
       dragHoveredPlaylistId = null;
       return;
     }
@@ -486,6 +501,7 @@
           if (disposed) return;
           const payload = event.payload;
           if (payload.type === 'enter') {
+            isAudioDragActive = filterAudioPaths(payload.paths).length > 0;
             const midiPaths = filterMidiFilePaths(payload.paths);
             if (midiPaths.length > 0) {
               isMidiDragActive = true;
@@ -499,17 +515,17 @@
               dragHoveredPlaylistId = findHoveredPlaylistId(payload.position);
             }
           } else if (payload.type === 'leave') {
-            isMidiDragActive = false;
+            isMidiDragActive = isAudioDragActive = false;
             dragHoveredPlaylistId = null;
           } else if (payload.type === 'drop') {
-            handleDroppedMidiPaths(payload.paths, payload.position);
+            handleDroppedPaths('webview', payload.paths, payload.position);
           }
         })
       ),
       import('@tauri-apps/api/event').then(({ listen }) =>
         listen<{ paths: string[]; position?: { x: number; y: number } }>('window:file-drop', (event) => {
           if (disposed) return;
-          handleDroppedMidiPaths(event.payload?.paths, event.payload?.position);
+          handleDroppedPaths('native', event.payload?.paths, event.payload?.position);
         })
       ),
     ]).then(([stopDragDrop, stopNativeFileDrop]) => {
@@ -526,7 +542,7 @@
 
     return () => {
       disposed = true;
-      isMidiDragActive = false;
+      isMidiDragActive = isAudioDragActive = false;
       dragHoveredPlaylistId = null;
       unlistenDragDrop?.();
       unlistenNativeFileDrop?.();
@@ -632,7 +648,7 @@
     <GameSelectorPopup />
 
     <!-- Active View Area with Centralized Entrance Transition -->
-    <main class="view-viewport" class:split-view={renderedView?.tab === 'studio' || renderedView?.tab === 'discover'}>
+    <main class="view-viewport" class:split-view={renderedView?.tab === 'studio' || renderedView?.tab === 'converter' || renderedView?.tab === 'discover'}>
       {#if renderedView}
         {#key renderedView.tab}
           <div class="view-container" in:viewEntrance>
@@ -651,16 +667,19 @@
   <!-- Bottom Player Bar -->
   <PlayerControlPanel />
 
-  {#if isMidiDragActive}
+  {#if isMidiDragActive || isAudioDragActive}
     <div class="midi-drag-overlay" aria-hidden="true">
       <div class="midi-drag-card">
         <div class="midi-drag-icon">
           <FluentIcon name="MusicNote2" size={28} />
         </div>
         <span class="midi-drag-label">
-          {dropTargetPlaylist
-            ? t('songs.dropMidiToPlaylist', { playlist: dropTargetPlaylist.title })
-            : t('songs.dropMidiToImport')}
+          {#if isMidiDragActive}
+            {dropTargetPlaylist
+              ? t('songs.dropMidiToPlaylist', { playlist: dropTargetPlaylist.title })
+              : t('songs.dropMidiToImport')}
+          {/if}
+          {#if isAudioDragActive}<span>{t('converter.drop')}</span>{/if}
         </span>
       </div>
     </div>

@@ -1,4 +1,5 @@
 pub mod midi;
+pub mod transcription;
 pub mod diagnostics;
 pub mod input;
 pub mod player;

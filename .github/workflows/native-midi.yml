@@ -1,4 +1,4 @@
-name: Cross-platform playback checks
+name: Cross-platform playback and transcription checks
 
 on:
   pull_request:
@@ -7,14 +7,21 @@ on:
       - 'src/**'
       - 'src-tauri/**'
       - 'tests/**'
-      - 'scripts/release-paths.mjs'
-      - 'scripts/build-native-packages.mjs'
-      - 'scripts/package-release.mjs'
+      - 'native/transcriber/**'
+      - 'scripts/**'
+      - 'THIRD-PARTY-LICENSES.md'
+      - '.github/actions/desktop-transcriber/**'
+      - '.github/workflows/release.yml'
       - 'Cargo.*'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/native-midi.yml'
   workflow_dispatch:
+    inputs:
+      with_medium:
+        description: 'Download Medium for offline package checks on each runner (CC BY-NC 4.0, 618 MB each)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-22.04, macos-15, macos-15-intel]
+        os: [windows-latest, ubuntu-24.04, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -38,19 +45,46 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libayatana-appindicator3-dev libasound2-dev libudev-dev libdbus-1-dev libx11-dev libxtst-dev libxi-dev libxkbcommon-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev patchelf ffmpeg openssl xvfb libssl-dev librsvg2-dev libayatana-appindicator3-dev libasound2-dev libudev-dev libdbus-1-dev libx11-dev libxtst-dev libxi-dev libxkbcommon-dev
       - run: pnpm install --frozen-lockfile
       - name: Check source and release path privacy
         run: node --test tests/release-paths.test.mjs
+      - name: Test Converter, playback protection, packages and model credits
+        run: node --test tests/animated-action-icons.test.mjs tests/converter.test.mjs tests/conversion-protection.test.mjs tests/converter-packages.test.mjs tests/native-packages.test.mjs tests/licenses.test.mjs
       - name: Test renderer lifecycle and playback
         run: node --test tests/system-info.test.mjs tests/midi-input.test.mjs tests/instrument-input.test.mjs tests/hotkey-bindings.test.mjs tests/game-settings.test.mjs tests/queue.test.mjs tests/settings.test.mjs tests/startup.test.mjs tests/i18n.test.mjs
       - name: Check renderer types
         run: pnpm exec tsc --noEmit
       - run: pnpm release:docs
       - run: pnpm build:frontend
+      - name: Run Windows test harnesses without requesting elevation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"__COMPAT_LAYER=RunAsInvoker" >> $env:GITHUB_ENV'
       - name: Test native code without physical input
         run: cargo test --workspace --lib --locked -j 2
       - name: Test core integration
         run: cargo test -p amp-core --tests --locked -j 2
       - name: Check desktop and CLI binaries
         run: cargo check --workspace --all-targets --locked -j 2
+      - name: Test compressed audio and the loopback provider
+        if: runner.os == 'Linux'
+        run: |
+          cargo test -p amp-core --locked --test transcription_audio -- --ignored
+          node scripts/test-hosted-provider.mjs
+      - name: Compile the release backend for package checks
+        if: github.event_name == 'workflow_dispatch'
+        uses: ./.github/actions/desktop-transcriber
+      - name: Build and inspect installers with a disposable updater key
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          WITH_MEDIUM: ${{ inputs.with_medium }}
+        run: |
+          args=()
+          if [[ "$WITH_MEDIUM" == true ]]; then args+=(--download-medium); fi
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a node scripts/test-desktop-packages.mjs "${args[@]}"
+          else
+            node scripts/test-desktop-packages.mjs "${args[@]}"
+          fi

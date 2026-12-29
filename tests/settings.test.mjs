@@ -848,3 +848,66 @@ test('Windows hotkey sync keeps its native bindings and does not invoke a portal
   assert.ok(calls.every(call => call[1] === h.store.settings.hotkeys));
   assert.deepEqual(h.errors, []);
 });
+
+test('model retention remembers the custom time across modes without changing the playback delay', async () => {
+  const { store, api } = await harness();
+  const writes = [];
+  api.settings.updateSettings = async patch => { writes.push(patch); return true; };
+  const prefs = store.settings.midiTranscription;
+  assert.equal(prefs.modelRetention, 'adaptive');
+  assert.equal(prefs.modelRetentionSeconds, 120);
+  await store.setTranscription('modelRetention', 'custom');
+  await store.setTranscription('modelRetentionSeconds', 137);
+  await store.setTranscription('modelRetention', 'immediate');
+  await store.setTranscription('modelRetention', 'adaptive');
+  await store.setTranscription('modelRetention', 'custom');
+  assert.equal(prefs.modelRetention, 'custom');
+  assert.equal(prefs.modelRetentionSeconds, 137);
+  assert.equal(prefs.resumeDelaySeconds, 300);
+  assert.deepEqual(writes, [
+    { midiTranscription: { modelRetention: 'custom' } },
+    { midiTranscription: { modelRetentionSeconds: 137 } },
+    { midiTranscription: { modelRetention: 'immediate' } },
+    { midiTranscription: { modelRetention: 'adaptive' } },
+    { midiTranscription: { modelRetention: 'custom' } },
+  ]);
+});
+
+test('transcription patches roll back failed edits per field without undoing another dropdown', async () => {
+  const { store, api, errors } = await harness();
+  const saved = store.settings.midiTranscription;
+  assert.equal(saved.playbackProtection, true);
+  assert.equal(saved.resumeDelaySeconds, 300);
+  assert.equal(saved.whenModelCanPause, 'pauseConversion');
+  assert.equal(saved.whenModelCannotPause, 'alwaysAsk');
+  const writes = [];
+  const pending = [];
+  api.settings.updateSettings = async patch => {
+    writes.push(patch);
+    const d = Promise.withResolvers();
+    pending.push(d);
+    return d.promise;
+  };
+  const a = store.setTranscription('whenModelCanPause', 'alwaysAsk');
+  const b = store.setTranscription('whenModelCannotPause', 'keepConverting');
+  const c = store.setTranscription('whenModelCanPause', 'stopConversion');
+  assert.equal(saved.whenModelCanPause, 'stopConversion');
+  assert.deepEqual(writes, [
+    { midiTranscription: { whenModelCanPause: 'alwaysAsk' } },
+    { midiTranscription: { whenModelCannotPause: 'keepConverting' } },
+    { midiTranscription: { whenModelCanPause: 'stopConversion' } },
+  ]);
+  pending[0].reject(Error('first save failed'));
+  pending[1].resolve(true);
+  assert.equal(await a, false);
+  assert.equal(await b, true);
+  assert.equal(saved.whenModelCanPause, 'stopConversion');
+  pending[2].resolve(false);
+  assert.equal(await c, false);
+  assert.equal(saved.whenModelCanPause, 'pauseConversion');
+  assert.equal(saved.whenModelCannotPause, 'keepConverting');
+  assert.equal(errors.length, 2);
+  assert.equal(saved.resumeDelaySeconds, 300);
+  assert.equal(saved.playbackProtection, true);
+  assert.equal(store.settings.alerts.whenModelCanPause, undefined);
+});

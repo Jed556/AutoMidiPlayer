@@ -59,7 +59,7 @@
       {#if updateStore.updateAvailable}
         <Button variant="secondary" onclick={() => uiStore.closeDialog()}>{t('dialogs.remindLater')}</Button>
         <Button
-          variant="accent"
+          variant="accent" icon={updateStore.updateDownloaded ? undefined : 'ArrowDownload'}
           disabled={updateStore.isPreparingUpdate || updateStore.isApplyingUpdate}
           onclick={downloadUpdate}
         >

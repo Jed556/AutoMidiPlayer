@@ -1,0 +1,578 @@
+//! Only an explicit desktop command can request weights or start a job.
+mod control;
+mod provider;
+pub(super) mod remote;
+mod runner;
+use super::protection::{Policy, Reason, Routes};
+pub use control::Command;
+#[cfg(test)]
+mod tests;
+
+use super::{
+    addons::{Resolved, Runtime},
+    background,
+    devices::{Hardware, Processing},
+    drafts::{self, Status, Version},
+    lock,
+    models::Revision,
+    network,
+    stream::{Stream, Summary},
+    Converter, Result,
+};
+use amp_core::transcription::{
+    Device, Job, Progress as WorkerEvent, TrackDelta, TranscriptionError,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    num::NonZeroUsize,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
+
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Action {
+    Download,
+    Delete,
+    Convert,
+    DownloadAndConvert,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Request {
+    pub action: Action,
+    pub model_id: String,
+    pub sha256: String,
+    pub draft_id: Option<String>,
+    pub version_id: Option<String>,
+    #[serde(default)]
+    pub instruments: Vec<String>,
+    #[serde(default)]
+    pub protect: Routes,
+    pub can_pause: Option<bool>,
+    pub upload: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    pub draft_id: Option<String>,
+    pub version_id: Option<String>,
+    pub(super) model_id: String,
+    pub attempt: String,
+    can_pause: bool,
+    can_resume: bool,
+    can_cancel: bool,
+    reason: Option<Reason>,
+    remaining_seconds: Option<u64>,
+    duty: u8,
+    unloaded: bool,
+    stage: &'static str,
+    fraction: f32,
+    device: Option<String>,
+    pub live: Option<Summary>,
+}
+
+pub(super) struct Active {
+    progress: Progress,
+    cancel: Arc<AtomicBool>,
+    stream: Option<Stream>,
+    policy: Policy,
+    confirmed: Arc<AtomicBool>,
+    started: bool,
+    loaded: bool,
+    cpu_threads: Option<NonZeroUsize>,
+}
+
+impl Active {
+    pub(super) fn stream_for(&self, draft: &str, version: &str) -> Option<&Stream> {
+        if self.progress.draft_id.as_deref() == Some(draft)
+            && self.progress.version_id.as_deref() == Some(version)
+        {
+            self.stream.as_ref()
+        } else {
+            None
+        }
+    }
+
+    fn request_stop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+        self.progress.stage = "cancelling";
+    }
+
+    fn begin_version(&mut self, id: String, duration_us: u64, progressive: bool) {
+        self.started = true;
+        self.progress.version_id = Some(id);
+        self.stream = progressive.then(|| Stream::new(duration_us));
+        self.progress.live = progressive.then(Summary::default);
+    }
+
+    fn chunk(&mut self, fraction: f32, through_us: u64, tracks: Vec<TrackDelta>) -> Result<()> {
+        if !self.cancel.load(Ordering::Relaxed) {
+            if let Some(stream) = &mut self.stream {
+                self.progress.live = Some(stream.publish(through_us, tracks)?);
+            }
+            self.progress.stage = "running";
+            self.progress.fraction = fraction;
+        }
+        Ok(())
+    }
+}
+
+struct Slot(Converter);
+impl Drop for Slot {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.0 .0.operation.lock() {
+            if let Some(op) = active.as_ref() {
+                if op.cancel.load(Ordering::Acquire) && !op.started {
+                    op.confirmed.store(true, Ordering::Release);
+                }
+            }
+            *active = None;
+        }
+    }
+}
+
+impl Converter {
+    pub fn progress(&self) -> Result<Option<Progress>> {
+        Ok(lock(&self.0.operation)?
+            .as_ref()
+            .map(|a| a.progress.clone()))
+    }
+
+    /// Cancel is for preflight/download only. A stale click must never
+    /// stop an inference job or another request that has since taken its slot.
+    pub fn cancel(&self, attempt: &str) -> Result<()> {
+        let mut slot = lock(&self.0.operation)?;
+        let active = slot
+            .as_mut()
+            .filter(|a| {
+                a.progress.attempt == attempt
+                    && !a.started
+                    && (matches!(a.progress.stage, "starting" | "downloading")
+                        || a.progress.stage == "paused" && a.progress.version_id.is_none())
+            })
+            .ok_or("The download has already ended or changed.")?;
+        active.request_stop();
+        Ok(())
+    }
+
+    fn report(&self, stage: &'static str, fraction: f32, device: Option<String>) {
+        if let Ok(mut op) = self.0.operation.lock() {
+            if let Some(active) = op.as_mut().filter(|a| !a.cancel.load(Ordering::Relaxed)) {
+                active.progress.stage = stage;
+                active.progress.fraction = fraction;
+                if device.is_some() {
+                    active.progress.device = device;
+                }
+            }
+        }
+    }
+
+    fn reserve(&self, request: &Request) -> Result<(Slot, Arc<AtomicBool>)> {
+        let mut op = lock(&self.0.operation)?;
+        if op.is_some() {
+            return Err("Another model operation is already running.".into());
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stage = if request.action == Action::Delete {
+            "deleting"
+        } else {
+            "starting"
+        };
+        let mut policy = Policy::default();
+        policy.can_pause = request.can_pause.unwrap_or(false);
+        policy.arm(request.protect, true, std::time::Instant::now());
+        *op = Some(Active {
+            started: false,
+            loaded: false,
+            confirmed: Arc::new(AtomicBool::new(false)),
+            cpu_threads: None,
+            progress: Progress {
+                attempt: drafts::id()?,
+                can_pause: policy.can_pause,
+                can_resume: false,
+                can_cancel: true,
+                reason: None,
+                remaining_seconds: None,
+                duty: 100,
+                unloaded: false,
+                draft_id: request.draft_id.clone(),
+                version_id: request.version_id.clone(),
+                model_id: request.model_id.clone(),
+                stage,
+                fraction: 0.,
+                device: None,
+                live: None,
+            },
+            policy,
+            cancel: cancel.clone(),
+            stream: None,
+        });
+        Ok((Slot(self.clone()), cancel))
+    }
+
+    pub(super) async fn execute(&self, request: Request, settings: Processing) -> Result<()> {
+        // An approval is good for one submission, even when a different
+        // operation has taken the slot or the catalog has changed since then.
+        let permit = if request.upload.is_some() {
+            Some(
+                lock(&self.0.offer)?
+                    .take()
+                    .ok_or("Approve this upload first.")?,
+            )
+        } else {
+            None
+        };
+        let (_slot, cancel) = self.reserve(&request)?;
+        self.0
+            .startup
+            .before_request(request.action, &request.model_id, &request.sha256);
+        let c = self.clone();
+        if super::published::split(&request.model_id).is_some() {
+            let existing =
+                if let (Some(key), Some(version)) = (&request.draft_id, &request.version_id) {
+                    self.store()?
+                        .draft(key)?
+                        .versions
+                        .iter()
+                        .any(|v| &v.id == version && v.remote.is_some())
+                } else {
+                    false
+                };
+            if existing {
+                return background(move || c.resume_remote(request, &cancel)).await;
+            }
+            if matches!(
+                self.store()?.published_entry(&request.model_id),
+                Ok(super::published::Entry::Remote(_))
+            ) {
+                let permit = permit.ok_or("Approve this upload first.")?;
+                return background(move || c.start_remote(request, settings, &cancel, permit))
+                    .await;
+            }
+        }
+        if request.upload.is_some() {
+            return Err("The selected provider changed. No audio was sent.".into());
+        }
+        let local = if request.model_id.starts_with("local:") {
+            if request.action != Action::Convert {
+                return Err("Linked models cannot be downloaded or deleted.".into());
+            }
+            let root = self.store()?.root.clone();
+            Some(
+                self.0
+                    .addons
+                    .resolve(&root, &request.model_id, &request.sha256)?,
+            )
+        } else {
+            None
+        };
+        if request.action == Action::Delete {
+            return background(move || {
+                let store = c.store()?;
+                store.delete(&request.model_id, &request.sha256, &store.used()?)
+            })
+            .await;
+        }
+        let converting = matches!(request.action, Action::Convert | Action::DownloadAndConvert);
+        let service = local.as_ref().and_then(|item| match &item.runtime {
+            Runtime::Api(service) => Some(service),
+            _ => None,
+        });
+        let provider = service.is_some();
+        let hardware = if converting {
+            let key = request
+                .draft_id
+                .clone()
+                .ok_or("Select a recording first.")?;
+            let hw = background(move || {
+                let (info, path) = {
+                    let store = c.store()?;
+                    (store.info(&key)?, store.draft(&key)?.path)
+                };
+                info.verify_source(&path).map_err(|e| e.to_string())?;
+                if provider {
+                    return Ok(None);
+                }
+                let hw = c.0.startup.hardware.detect();
+                if let Some(message) = hw.warning {
+                    return Err(message);
+                }
+                Ok(Some(hw))
+            })
+            .await?;
+            let instruments = service
+                .map(|s| &s.instruments)
+                .or_else(|| hw.as_ref().map(|h| &h.instruments))
+                .ok_or("The selected model is unavailable.")?;
+            if request.instruments.len() > instruments.len()
+                || request
+                    .instruments
+                    .iter()
+                    .any(|name| !instruments.contains(name))
+                || request
+                    .instruments
+                    .iter()
+                    .collect::<std::collections::HashSet<_>>()
+                    .len()
+                    != request.instruments.len()
+            {
+                return Err("An instrument is not supported by this model.".into());
+            }
+            hw
+        } else {
+            None
+        };
+
+        if matches!(
+            request.action,
+            Action::Download | Action::DownloadAndConvert
+        ) {
+            let c = self.clone();
+            let id = request.model_id.clone();
+            let digest = request.sha256.clone();
+            let retry = request.version_id.clone().zip(request.draft_id.clone());
+            let custom = super::published::split(&id).is_some();
+            let (root, entry) = background(move || {
+                let store = c.store()?;
+                let entry = if custom {
+                    match store.published_entry(&id)? {
+                        super::published::Entry::Weights(m) if m.sha256 == digest => *m,
+                        _ => {
+                            return Err("The publication changed. Check the download again.".into())
+                        }
+                    }
+                } else {
+                    store.advertised(&id, &digest)?
+                };
+                if let Some((version, draft)) = retry {
+                    let original = store
+                        .draft(&draft)?
+                        .versions
+                        .into_iter()
+                        .find(|v| v.id == version && v.status.unfinished())
+                        .and_then(|v| v.model);
+                    if original != Some(Revision::scoped(&id, &entry)) {
+                        return Err(
+                            "The original model revision is no longer available to download."
+                                .into(),
+                        );
+                    }
+                }
+                Ok((store.installations(&id)?.root, entry))
+            })
+            .await?;
+            self.report("downloading", 0., None);
+            let report = |p| self.report("downloading", p, None);
+            let verified = if custom {
+                network::fetch_weight(&root, entry, &cancel, report, true).await?
+            } else {
+                network::download(&root, entry, &cancel, report).await?
+            };
+            if cancel.load(Ordering::Relaxed) {
+                return Err("Download cancelled.".into());
+            }
+            let c = self.clone();
+            let id = request.model_id.clone();
+            background(move || {
+                if custom {
+                    amp_core::transcription::gguf::inspect(verified.file.path())
+                        .map_err(str::to_string)?;
+                }
+                let store = c.store()?;
+                if custom {
+                    store.installations(&id)?.install(verified)?;
+                } else {
+                    store.install(verified)?;
+                }
+                store.prune_unused()
+            })
+            .await?;
+        }
+        if converting {
+            let c = self.clone();
+            background(move || c.convert(request, settings, hardware.as_ref(), local, &cancel))
+                .await?;
+        }
+        Ok(())
+    }
+
+    fn convert(
+        &self,
+        request: Request,
+        settings: Processing,
+        hw: Option<&Hardware>,
+        local: Option<Resolved>,
+        cancel: &AtomicBool,
+    ) -> Result<()> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Conversion cancelled.".into());
+        }
+        let key = request
+            .draft_id
+            .as_deref()
+            .ok_or("Select a recording first.")?;
+        let worker = hw.and_then(|h| h.worker.as_deref());
+        let engine = hw.map_or("amp-provider/1", |h| &h.engine);
+        let (runtime, info, path, version, device) = {
+            let store = self.store()?;
+            let mut draft = store.draft(key)?;
+            let info = store.info(key)?;
+            let pending = request
+                .version_id
+                .as_ref()
+                .map(|id| {
+                    draft
+                        .versions
+                        .iter()
+                        .find(|v| v.id == *id && v.status.unfinished())
+                        .cloned()
+                        .ok_or("This conversion is no longer pending.")
+                })
+                .transpose()?;
+            let expected_revision = pending.as_ref().and_then(|v| v.model.as_ref());
+            let model = if let Some(local) = local {
+                local
+            } else {
+                let record = store.installed(&request.model_id, expected_revision)?;
+                Resolved {
+                    revision: Revision::scoped(&request.model_id, &record.model),
+                    runtime: Runtime::File(
+                        record.file(&store.installations(&request.model_id)?.root)?,
+                    ),
+                    caps: record.model.capabilities,
+                    name: record.model.name,
+                }
+            };
+            if request.sha256 != model.revision.sha256
+                || expected_revision.is_some_and(|r| *r != model.revision)
+            {
+                return Err(
+                    "The selected model changed. Check your selection and try again.".into(),
+                );
+            }
+            let caps = &model.caps;
+            if !caps.instrument_targeting && !request.instruments.is_empty() {
+                return Err("This model only supports automatic instrument detection.".into());
+            }
+            if request.can_pause.is_some_and(|value| value != caps.pause) {
+                return Err("The selected model capabilities changed. Start again.".into());
+            }
+            let mut processing = pending
+                .as_ref()
+                .map_or_else(|| settings.clone(), |v| v.processing.clone());
+            processing.cpu_threads = settings.cpu_threads;
+            let (device, name, threads) = match hw {
+                Some(hw) => hw.resolve(&processing),
+                None => (Device::Cpu, "Local API".to_owned(), 0),
+            };
+            let mut version = if let Some(mut v) = pending {
+                if v.instruments != request.instruments {
+                    return Err("Use this version’s original instruments to continue.".into());
+                }
+                v.processing = processing;
+                v.status = Status::Pending;
+                v.error = None;
+                v.device = name;
+                v.threads = threads;
+                v
+            } else {
+                Version {
+                    id: drafts::id()?,
+                    model: Some(model.revision),
+                    number: draft.next_number(),
+                    parts: vec![],
+                    name: model.name,
+                    processing: settings,
+                    instruments: request.instruments,
+                    device: name,
+                    threads,
+                    status: Status::Pending,
+                    checkpoint: None,
+                    remote: None,
+                    notes: 0,
+                    tracks: 0,
+                    error: None,
+                }
+            };
+            let expected =
+                super::recovery::Checkpoint::new(key, &version, &info.source_hash, engine, caps)?;
+            let seed = if let Some(cursor) = &version.checkpoint {
+                cursor.matches(&expected)?;
+                Some(store.recover(&version)?)
+            } else {
+                version.checkpoint = Some(expected);
+                None
+            };
+            // Close the unconfirmed download-cancel window before creating
+            // the durable version. From here, only a confirmed Stop applies.
+            {
+                let mut slot = lock(&self.0.operation)?;
+                if cancel.load(Ordering::Acquire) {
+                    return Err("Conversion cancelled.".into());
+                }
+                if let Some(active) = slot.as_mut() {
+                    active.progress.stage = "verifying";
+                    active.progress.fraction = 0.;
+                }
+            }
+            if let Some(slot) = draft.versions.iter_mut().find(|v| v.id == version.id) {
+                *slot = version.clone();
+            } else {
+                draft.versions.push(version.clone());
+            }
+            store.save(&draft)?;
+            self.clear_review(key, Some(&version.id))?;
+            if let Some(active) = lock(&self.0.operation)?.as_mut() {
+                active.policy.can_pause = caps.pause;
+                active.policy.can_resume = caps.resume;
+                active.policy.gpu = matches!(device, Device::Index(_));
+                active.progress.can_pause = caps.pause;
+                active.progress.can_resume = caps.resume;
+                active.progress.can_cancel = caps.cancel;
+                active.progress.device = Some(version.device.clone());
+                active.cpu_threads = version.processing.cpu_threads;
+                active.begin_version(version.id.clone(), info.duration_us, caps.progressive);
+                if let Some(seed) = seed.filter(|s| !s.point.is_empty()) {
+                    let tracks = seed
+                        .tracks
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, track)| TrackDelta { index, track })
+                        .collect();
+                    active.chunk(seed.fraction, seed.through_us, tracks)?;
+                }
+            }
+            (model.runtime, info, draft.path, version, device)
+        };
+        let mut version = version;
+        let mut finished = None;
+        let outcome = match runtime {
+            Runtime::Api(service) => {
+                self.run_provider(key, &path, &info, &version, &service, cancel)
+            }
+            Runtime::File(file) => {
+                let session = runner::Session {
+                    key,
+                    path: &path,
+                    info: &info,
+                    worker: worker.ok_or("Missing transcription worker.")?,
+                    file: &file,
+                    cancel,
+                    hw: hw.ok_or("Missing worker configuration.")?,
+                };
+                self.run_until_done(&session, &mut version, device, &mut finished)
+            }
+        };
+        let device = version.processing.processing_device.clone();
+        self.finish_run(key, version, outcome)?;
+        if let Some(worker) = finished {
+            self.keep_worker(worker, &request.model_id, &request.sha256, &device);
+        }
+        Ok(())
+    }
+}

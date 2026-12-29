@@ -122,6 +122,7 @@ fn portable_config_imports_preferences_selections_and_session_without_changing_l
         assert_eq!(settings[key], value, "{key}");
     }
     assert_eq!(settings["activeGameId"], "Genshin Impact");
+    assert_eq!(store.active_game_id().unwrap().as_deref(), Some("Genshin Impact"));
     assert_eq!(
         settings["selectedInstrumentIds"]["Genshin Impact"],
         "djem-djem-drum"
@@ -372,6 +373,7 @@ fn archived_game_and_layout_selections_can_resolve_after_preferences_were_alread
     let first =
         SettingsStore::open(f.root.join("settings.json"), &db, &[], &HashMap::new()).unwrap();
     assert!(first.get().unwrap().get("activeGameId").is_none());
+    assert_eq!(first.active_game_id().unwrap(), None);
     let resolved = f.open(&db).unwrap().get().unwrap();
     assert_eq!(resolved["activeGameId"], "Genshin Impact");
     assert_eq!(
@@ -444,6 +446,7 @@ fn missing_legacy_settings_use_app_defaults_and_are_written_to_json() {
         "shortcuts",
         "songDefaults",
         "midiSources",
+        "midiTranscription",
         "ui",
         "system",
         "updates",
@@ -468,6 +471,57 @@ fn missing_legacy_settings_use_app_defaults_and_are_written_to_json() {
     assert_eq!(saved["songDefaults"]["holdNotes"], false);
     assert_eq!(saved["shortcuts"]["bindings"], defaults["hotkeys"]);
     assert_eq!(saved["midiSources"], defaults["midiSources"]);
+    assert_eq!(
+        saved["midiTranscription"],
+        json!({
+            "processingDevice":"auto","cpuThreads":null,"playbackProtection":true,
+            "whenModelCanPause":"pauseConversion","whenModelCannotPause":"alwaysAsk",
+            "resumeDelaySeconds":300,"gameFocus":"throttle","backgroundSpeed":null,
+            "paceWhenBackgrounded":false,"modelRetention":"adaptive","modelRetentionSeconds":120
+        })
+    );
+    store.update(&json!({"midiTranscription":{"processingDevice":"cpu","cpuThreads":4}})).unwrap();
+    store.update(&json!({"midiTranscription":{"modelRetention":"custom","modelRetentionSeconds":95}})).unwrap();
+    let reopened = f.open(&db).unwrap();
+    let mut expected = saved["midiTranscription"].clone();
+    expected["processingDevice"] = json!("cpu");
+    expected["cpuThreads"] = json!(4);
+    expected["modelRetention"] = json!("custom");
+    expected["modelRetentionSeconds"] = json!(95);
+    assert_eq!(reopened.get().unwrap()["midiTranscription"], expected);
     store.update(&json!({"repressGapMs": 75})).unwrap();
     assert_eq!(f.open(&db).unwrap().get().unwrap()["repressGapMs"], 75);
+}
+
+#[test]
+fn playback_choices_persist_in_one_section_and_malformed_values_recover_on_open() {
+    let f = Fixture::new();
+    let db = f.db();
+    let store = f.open(&db).unwrap();
+    let path = f.root.join("settings.json");
+    for can in ["alwaysAsk", "keepConverting", "pauseConversion", "stopConversion"] {
+        for cannot in ["alwaysAsk", "keepConverting", "stopConversion"] {
+            store.update(&json!({"midiTranscription":{"whenModelCanPause":can}})).unwrap();
+            store.update(&json!({"midiTranscription":{"whenModelCannotPause":cannot}})).unwrap();
+            let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            let reopened = f.open(&db).unwrap().get().unwrap();
+            assert_eq!(saved["midiTranscription"], reopened["midiTranscription"]);
+            assert_eq!(saved["midiTranscription"]["whenModelCanPause"], can);
+            assert_eq!(saved["midiTranscription"]["whenModelCannotPause"], cannot);
+            assert_eq!(saved["midiTranscription"]["resumeDelaySeconds"], 300);
+            assert_eq!(saved["midiTranscription"]["playbackProtection"], true);
+            assert!(saved["alerts"].get("whenModelCanPause").is_none());
+            assert!(saved["alerts"].get("whenModelCannotPause").is_none());
+        }
+    }
+    assert!(store.update(&json!({"midiTranscription":{"whenModelCannotPause":"pauseConversion"}})).is_err());
+    let mut saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    saved["midiTranscription"]["whenModelCanPause"] = json!(false);
+    saved["midiTranscription"]["whenModelCannotPause"] = json!("pauseConversion");
+    saved["midiTranscription"]["backgroundSpeed"] = json!(37);
+    fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let repaired = f.open(&db).unwrap().get().unwrap();
+    assert_eq!(repaired["midiTranscription"]["whenModelCanPause"], "pauseConversion");
+    assert_eq!(repaired["midiTranscription"]["whenModelCannotPause"], "alwaysAsk");
+    assert_eq!(repaired["midiTranscription"]["backgroundSpeed"], 37);
 }

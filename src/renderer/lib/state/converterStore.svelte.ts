@@ -1,0 +1,872 @@
+import type {
+  AddonAction, Catalog, ConverterProgress, ConversionVersion, Draft, Hardware, ModelChoice, ModelRequest,
+  RemoteAction, SaveDestination, TrackControls, Transcription, Waveform,
+} from '$shared/types/converter';
+import { api } from '../backend';
+import { default as UploadConsent } from '../components/Converter/UploadConsent.svelte';
+import { t } from '../i18n';
+import { notificationCenter } from '../ui/notificationCenter.svelte';
+import { AUDIO_EXTENSIONS, filterAudioPaths } from '../utils/midiImport';
+import { OriginalTransport } from './originalTransport.svelte';
+import { ConverterReview, levelsFor } from './converterReview.svelte';
+import { CombinePreview } from './combinePreview.svelte';
+import { LiveNotes, type NoteChange } from './liveNotes';
+import { settingsStore } from './settingsStore.svelte';
+import { uiStore } from './uiStore.svelte';
+import { conversionProtection } from './conversionProtection.js';
+import { playbackStore } from './playbackStore.svelte';
+import { discoveryPreviewStore } from './discoveryPreviewStore.svelte';
+
+function report(error: unknown) {
+  notificationCenter.error(t('nav.converter'), String(error));
+}
+
+function countdown(seconds: number) {
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(part => String(part).padStart(2, '0')).join(':');
+}
+
+function percentage(fraction?: number) {
+  return fraction && fraction > 0 ? Math.floor(fraction * 100) + '%' : '';
+}
+
+class ConverterStore {
+  readonly transport = new OriginalTransport();
+  readonly review = new ConverterReview();
+  readonly comparison = new CombinePreview();
+  readonly mixControls = $derived(this.comparison.expanded ? this.comparison.controls : this.review.controls);
+  readonly mixLevels = $derived(levelsFor(this.mixControls));
+  drafts = $state.raw<Draft[]>([]);
+  draft = $state.raw<Draft | null>(null);
+  // The main button follows the page. The seekbar and song details follow audible playback.
+  readonly mainPreview = $derived(uiStore.activeTab === 'converter' && this.draft ? this.transport : null);
+  playerActive = $derived((!!this.mainPreview || this.transport.playRequested || this.transport.isScrubbing) && !!this.draft &&
+    !playbackStore.isPlaying && !discoveryPreviewStore.isPlaying);
+  waveform = $state.raw<Waveform | null>(null);
+  result = $state.raw<Transcription | null>(null);
+  version = $state.raw<ConversionVersion | null>(null);
+  stream = $state.raw<LiveNotes | null>(null);
+  change = $state.raw<NoteChange | null>(null);
+  backgrounded = $state(false);
+  readonly parts = $derived(this.version && this.version.status !== 'complete' ? this.result?.tracks.map((track, i) => ({
+    id: this.version!.id + '-' + i, name: track.name, source: null,
+  })) ?? [] : this.version?.parts ?? []);
+  catalog = $state.raw<Catalog | null>(null);
+  hardware = $state.raw<Hardware | null>(null);
+  selectedModel = $state('medium');
+  selected = $derived(this.catalog?.choices.find(m => m.entry.id === this.selectedModel));
+  readonly service = $derived(this.selected?.published?.endpoint ? this.selected.published
+    : this.selected?.local?.endpoint ? this.selected.local : undefined);
+  readonly targets = $derived(this.service?.instruments ?? this.hardware?.instruments ?? []);
+  readonly recoveryModel = $derived.by(() => {
+    const saved = this.version?.model;
+    if (!saved) return;
+    const remote = this.version?.remote;
+    if (remote && this.version) {
+      // Continue is tied to the saved server job, even if the publisher now
+      // advertises a different version. This entry never starts a new upload.
+      return {
+        entry: { id: saved.model, name: this.version.name, sha256: saved.sha256, revision: saved.revision,
+          capabilities: remote.capabilities, bytes: 0, license: null },
+        published: { source: saved.source, name: remote.provider, endpoint: remote.endpoint, version: saved.revision,
+          retention: null, privacy: null, error: null, instruments: this.version.instruments },
+        inUse: true,
+      } satisfies ModelChoice;
+    }
+    return this.catalog?.choices.find(({ entry }) => entry.id === saved.model &&
+      (!saved.source?.startsWith('local:') || (entry.revision === saved.revision && entry.sha256 === saved.sha256)));
+  });
+  readonly recoveryDownload = $derived.by(() => {
+    const saved = this.version?.model;
+    if (!saved || this.version?.remote || (saved.source !== 'default' && !saved.source.startsWith('published:'))) return;
+    return this.catalog?.choices.find(({ entry, installed }) => !installed &&
+      entry.id === saved.model && entry.revision === saved.revision && entry.sha256 === saved.sha256);
+  });
+  instruments = $state<string[]>([]);
+  manualTargets = $state(false);
+  needsTarget = $derived(this.manualTargets && !this.instruments.length);
+  checkingLocal = $state(false);
+  private checkedLocal = new Set<string>();
+  operation = $state.raw<ConverterProgress | null>(null);
+  readonly operationMatchesSelection = $derived(!!this.operation?.draftId && this.operation.draftId === this.draft?.id &&
+    (!this.operation.versionId || this.operation.versionId === this.version?.id));
+  readonly operationStage = $derived(this.operation?.stage === 'running' && this.operation.fraction >= 1
+    ? 'finalizing' : this.operation?.stage);
+  readonly operationLabel = $derived.by(() => {
+    const stage = this.operationStage;
+    if (!stage) return '';
+    if (stage === 'paused') {
+      const reason = this.operation?.reason;
+      if (reason === 'idle') return t('converter.resumeIn', { time: countdown(this.operation?.remainingSeconds ?? 0) });
+      if (reason === 'focus') return t('converter.pausedFocus');
+      if (reason === 'playback') return t('converter.pausedGame');
+    }
+    return t('converter.' + stage);
+  });
+  readonly operationPercent = $derived(percentage(this.operation?.fraction));
+  readonly playerTranscribing = $derived(this.playerActive && this.operationMatchesSelection && this.operationStage === 'running');
+  // Never attach another draft's progress to the recording in the player.
+  readonly playerStatus = $derived.by(() => {
+    if (!this.playerActive) return null;
+    const run = this.operationMatchesSelection ? this.operation : null;
+    const saved = this.version?.status;
+    const stage = run ? this.operationStage : saved === 'interrupted' ? 'pending' : saved;
+    if (!stage || stage === 'complete') return null;
+    const percent = run ? this.operationPercent : percentage(this.version?.checkpoint?.fraction);
+    // The badge covers normal inference. A waiting preview must never hide a setup or pause stage.
+    if (stage === 'running') {
+      const label = this.transport.playRequested && this.transport.waiting ? t('converter.waitingMidiShort') : '';
+      return label || percent ? { percent, label } : null;
+    }
+    if (stage === 'paused' && run?.reason === 'idle') {
+      const time = countdown(run.remainingSeconds ?? 0).replace(/^00:/, '');
+      return { percent, label: t('converter.resumeIn', { time }), brief: time };
+    }
+    const short = ['verifying', 'loading', 'checking', 'uploading'].includes(stage);
+    return { percent, label: t('converter.' + stage + (short ? 'Short' : '')) };
+  });
+  activeDraft = $derived(this.drafts.find(d => d.id === this.operation?.draftId));
+  importing = $state(0);
+  refreshing = $state(false);
+  changingModels = $state(false);
+  checkingJobs = $state(false);
+  private retryTimer?: ReturnType<typeof setTimeout>;
+  private retrySeconds = 4;
+  scanning = $state(false);
+  private rescan = false;
+  error = $state('');
+  combining = $state(false);
+  private followRun = false;
+  private deferredVersion?: string;
+  private deferredNewest = false;
+  private liveRead = 0;
+  private remembered = new Map<string, string>();
+  private attached = false;
+  changingJob = $state(false);
+  warning = $state('');
+  readonly canPark = $derived(this.operation?.stage === 'paused' &&
+    this.operation.reason === 'manual' && !!this.operation.versionId && !!this.operation.canResume);
+  private parking = false;
+  private executing = false;
+  private finished?: Promise<void>;
+  private pollTimer?: ReturnType<typeof setTimeout>;
+  private loading = Promise.resolve();
+  private selection = 0;
+  private pollId = 0;
+  private preparedKey?: string;
+
+  async detect() {
+    try { this.hardware = await api.converter.hardware(); }
+    catch (error) { report(error); }
+  }
+
+  enter() {
+    this.attached = true;
+    this.preparedKey = undefined;
+    this.backgrounded = typeof document !== 'undefined' && document.hidden;
+    void api.converter.visibility(!this.backgrounded).catch(report);
+    const visibility = () => this.setBackgrounded(document.hidden);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibility);
+    this.checkedLocal.clear();
+    void this.detect();
+    void this.scanModels(false);
+    // A hidden visit still reconnects providers. reload() defers waveform and score work.
+    void this.restore().then(() => this.refresh(false)).catch(report);
+    return () => {
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visibility);
+      clearTimeout(this.retryTimer);
+      this.attached = false;
+      // A preview may finish in the background, where Loop controls the library again.
+      this.transport.looping = false;
+      this.setBackgrounded(true);
+    };
+  }
+
+  setBackgrounded(hidden: boolean) {
+    if (this.backgrounded === hidden) return;
+    this.backgrounded = hidden;
+    void api.converter.visibility(this.attached && !hidden).catch(report);
+    this.liveRead++;
+    if (hidden) {
+      void this.review.persist();
+      if (this.version) void api.converter.releaseScore(this.version.id).catch(report);
+      if (this.operation) this.scheduleProgress();
+    } else if (this.attached) {
+      void this.restore().then(() => this.checkRemote()).catch(report);
+    }
+  }
+
+  private restore() {
+    const versionId = this.deferredVersion ?? (this.followRun && this.operation?.draftId === this.draft?.id
+      ? this.operation?.versionId ?? undefined : undefined);
+    const newest = this.deferredNewest;
+    this.deferredVersion = undefined;
+    this.deferredNewest = false;
+    return this.reload({ recheckLink: true, versionId, newest });
+  }
+
+  private prepareSelection() {
+    if (!this.attached) return;
+    const choice = this.selected;
+    const model = this.service ? undefined : choice?.local ? choice.entry : choice?.installed?.model;
+    const selection = model ? { modelId: choice!.entry.id, sha256: model.sha256 } : null;
+    // Ignore unrelated snapshots and progress updates. A new visit, a
+    // different selection or a replaced installation gets a fresh check.
+    const key = JSON.stringify(selection);
+    if (this.preparedKey === key) return;
+    this.preparedKey = key;
+    void api.converter.prepare(selection).catch(() => {
+      if (this.preparedKey === key) this.preparedKey = undefined;
+    });
+  }
+
+  chooseModel(id: string) {
+    if (this.selectedModel === id || !this.catalog?.choices.some(c => c.entry.id === id)) return;
+    const previous = this.selected;
+    this.selectedModel = id;
+    this.prepareSelection();
+    if (!previous || previous.local?.endpoint || previous.published?.endpoint || this.service ||
+        !this.selected?.entry.capabilities?.instrumentTargeting) {
+      this.instruments = [];
+      this.manualTargets = false;
+    }
+  }
+
+  private async scanModels(manual: boolean) {
+    if (this.scanning) {
+      this.rescan = true;
+      return;
+    }
+    this.scanning = true;
+    try {
+      do {
+        this.rescan = false;
+        const result = await api.converter.addon({ kind: 'scan' });
+        if (manual && result.warnings.length) report(result.warnings.join('\n'));
+        await this.reload();
+      } while (this.rescan);
+    } catch (error) { report(error); }
+    finally { this.scanning = false; }
+  }
+
+  async changeModel(action: Exclude<AddonAction, { kind: 'scan' }>) {
+    if (this.changingModels) return false;
+    this.changingModels = true;
+    const previous = this.selectedModel;
+    const removedCurrent = action.kind === 'remove' &&
+      (this.selected?.local?.source ?? this.selected?.published?.source) === action.source;
+    try {
+      const result = await api.converter.addon(action);
+      await this.reload();
+      if (action.kind === 'subscribe' && !result.selected) {
+        throw new Error(result.warnings.join('\n') || t('converter.checkFailed'));
+      }
+      if (this.selectedModel === previous) {
+        if (result.selected) this.chooseModel(result.selected);
+        else if (removedCurrent && this.catalog?.defaultModel) this.chooseModel(this.catalog.defaultModel);
+      }
+      if (result.warnings.length) report(result.warnings.join('\n'));
+      return true;
+    } finally { this.changingModels = false; }
+  }
+
+  async refresh(manual: boolean) {
+    if (this.refreshing) return;
+    if (manual) {
+      this.checkedLocal.clear();
+      void this.scanModels(true);
+    }
+    this.refreshing = true;
+    try {
+      void this.checkRemote();
+      const sources = this.catalog?.sources?.length ? api.converter.addon({ kind: 'refreshPublished', manual })
+        .then(result => { if (manual && result.warnings.length) report(result.warnings.join('\n')); }) : undefined;
+      await Promise.all([api.converter.refresh(manual).catch(error => { if (manual) report(error); }), sources]);
+    } catch (error) {
+      if (manual) report(error);
+    } finally {
+      this.refreshing = false;
+      await this.reload().catch(report);
+    }
+  }
+
+  async checkRemote(action: RemoteAction = { kind: 'sync' }) {
+    if (this.checkingJobs || this.executing || this.operation) return;
+    if (action.kind === 'sync' && !this.drafts.some(d => d.versions.some(v =>
+      v.remote && ['unknown', 'pending', 'paused', 'interrupted', 'incomplete'].includes(v.status)))) return;
+    clearTimeout(this.retryTimer);
+    this.checkingJobs = true;
+    try {
+      await api.converter.remote(action);
+      // A successful status request cannot restore a moved source file.
+      // Keep Locate available while the hosted preview is still usable.
+      if (this.version?.remote) this.error = this.waveform?.linkError ?? '';
+    } catch (error) {
+      if (action.kind !== 'sync') report(error);
+    } finally {
+      await this.reload().catch(report);
+      this.checkingJobs = false;
+      this.retryUnknown();
+    }
+  }
+
+  private retryUnknown() {
+    clearTimeout(this.retryTimer);
+    if (!this.attached || this.backgrounded || this.operation ||
+        !this.drafts.some(d => d.versions.some(v => v.remote && v.status === 'unknown'))) {
+      this.retrySeconds = 4;
+      return;
+    }
+    // Recovery only performs a lookup. A retry never calls run() or asks for a file.
+    this.retryTimer = setTimeout(() => void this.checkRemote(), this.retrySeconds * 1000);
+    this.retrySeconds = Math.min(this.retrySeconds * 2, 60);
+  }
+
+  async stopRemote(draft: Draft, version: ConversionVersion) {
+    if (!version.remote?.capabilities.cancel || version.remote.stop === 'pending') return;
+    const result = await uiStore.showActionDialog({
+      title: t('converter.stopTitle'), body: t('converter.stopHosted', { name: version.remote.provider }),
+      icon: 'Warning', confirmButton: { variant: 'ghost', text: t('converter.stop') },
+      cancelButton: { variant: 'ghost', text: t('dialogs.cancel') },
+    });
+    if (result === 'Confirmed' && draft.id === this.draft?.id && version.id === this.version?.id) {
+      await this.checkRemote({ kind: 'stop', draftId: draft.id, versionId: version.id });
+    }
+  }
+
+  // A manually copied file is only a candidate until native verification
+  // succeeds. Leave other models, file import and draft browsing available.
+  private async verifyLocal(choices: ModelChoice[]) {
+    if (this.checkingLocal) return;
+    const candidates = choices.filter(choice =>
+      choice.localCandidate && !this.checkedLocal.has(choice.entry.sha256));
+    if (!candidates.length) return;
+    this.checkingLocal = true;
+    for (const { entry } of candidates) this.checkedLocal.add(entry.sha256);
+    try {
+      await api.converter.verifyLocal();
+    } catch (error) {
+      report(error);
+    } finally {
+      this.checkingLocal = false;
+      await this.reload().catch(report);
+    }
+  }
+
+  private reload({ preferred, newest = false, versionId, recheckLink = false, animate = false }: {
+    preferred?: string;
+    newest?: boolean;
+    versionId?: string;
+    recheckLink?: boolean;
+    animate?: boolean;
+  } = {}) {
+    const selection = this.selection;
+    const next = this.loading.then(async () => {
+      const state = await api.converter.snapshot();
+      // A click during a pending job/combine refresh wins over its suggested version.
+      // The first snapshot on return may see the job's ID before its first
+      // progress poll. Follow it only while the user still owns that request.
+      const active = state.operation;
+      conversionProtection.observe(active);
+      if (!this.executing || active) conversionProtection.active = !!active?.draftId;
+      const target = versionId ?? (this.followRun && active?.draftId === this.draft?.id &&
+        active?.versionId !== this.version?.id ? active?.versionId : undefined);
+      const follow = selection === this.selection && (newest || !!target);
+      this.drafts = state.drafts;
+      this.warning = state.warning ?? '';
+      this.review.forget(state.drafts);
+      this.catalog = state.models;
+      // Reconnecting can change the instruments for the same model ID.
+      // Keep manual mode if targeting still exists, even if it now needs
+      // a fresh selection. Never submit an option hidden by a refresh.
+      if (this.service && this.selected && this.manualTargets) {
+        if (!this.selected.entry.capabilities.instrumentTargeting) {
+          this.instruments = [];
+          this.manualTargets = false;
+        } else if (this.instruments.some(name => !this.targets.includes(name))) {
+          this.instruments = this.instruments.filter(name => this.targets.includes(name));
+        }
+      }
+      if (this.attached) void this.verifyLocal(state.models.choices);
+      if (!this.selected && !/^(local|published):/.test(this.selectedModel) && state.models.defaultModel) {
+        this.chooseModel(state.models.defaultModel);
+      }
+      this.prepareSelection();
+      if (!this.executing || state.operation) this.operation = state.operation;
+      else if (this.operation?.live) this.operation = { ...this.operation, live: null };
+      if (this.backgrounded && !preferred) {
+        const draft = this.drafts.find(d => d.id === this.draft?.id);
+        if (this.transport.confirmedSeconds !== null &&
+            draft?.versions.some(v => v.id === this.transport.versionId && v.status === 'complete')) {
+          this.transport.confirm(draft.durationUs);
+        }
+        if (follow) {
+          this.deferredVersion = target ?? undefined;
+          this.deferredNewest = !target;
+        }
+        if (this.operation) this.scheduleProgress();
+        return;
+      }
+      const draft = this.drafts.find(d => d.id === (preferred ?? this.draft?.id))
+        ?? this.activeDraft ?? this.drafts[0] ?? null;
+      // Reopening the same draft must notice a moved or restored recording.
+      // Catalog-only updates can keep the already validated waveform.
+      if (recheckLink) this.waveform = null;
+      const current = draft?.versions.find(v => v.id === this.version?.id);
+      const progressive = !!current && current.status !== 'complete' && current.id === this.operation?.versionId && !!this.operation.live;
+      if (draft?.id !== this.draft?.id || !this.waveform || preferred || follow ||
+          !!this.stream !== progressive || current?.status !== this.version?.status ||
+          (!progressive && current?.remote?.sequence !== this.version?.remote?.sequence) ||
+          (!this.version && draft?.versions.length)) {
+        await this.select(draft, follow ? target ?? draft?.versions.at(-1)?.id : current?.id, false, animate);
+      } else {
+        this.draft = draft;
+        this.version = current ?? null;
+        if (draft && this.comparison.expanded && !this.comparison.matches(draft)) this.closeComparison();
+      }
+      if (this.operation) this.scheduleProgress();
+    });
+    this.loading = next.catch(() => {});
+    return next;
+  }
+
+  async select(draft: Draft | null, versionId?: string, manual = true, animate = false) {
+    if (this.comparison.expanded) this.comparison.close();
+    if (manual) {
+      this.followRun = false;
+      this.deferredVersion = undefined;
+      this.deferredNewest = false;
+    }
+    const token = ++this.selection;
+    this.liveRead++;
+    const changed = draft?.id !== this.draft?.id;
+    const previous = this.stream;
+    this.error = '';
+    this.draft = draft;
+    const wanted = versionId ?? (draft && this.remembered.get(draft.id));
+    this.version = draft?.versions.find(v => v.id === wanted) ?? draft?.versions.at(-1) ?? null;
+    if (draft && this.version) this.remembered.set(draft.id, this.version.id);
+    const finishing = previous && !changed && previous.versionId === this.version?.id && this.version.status === 'complete';
+    if (!finishing) {
+      this.review.select(this.version, draft?.id);
+      this.stream = null;
+      this.change = null;
+      this.result = null;
+    }
+    if (changed) {
+      this.transport.attach(draft);
+      const targets = this.version?.instruments ?? [];
+      this.instruments = this.service || this.version?.remote || this.version?.model?.source?.startsWith('local:')
+        ? targets.filter(name => this.targets.includes(name) && this.selected?.entry.capabilities.instrumentTargeting)
+        : [...targets];
+      this.manualTargets = this.instruments.length > 0;
+      this.waveform = null;
+    }
+    if (!draft) return;
+    const version = this.version;
+    if (this.transport.versionId && this.transport.versionId !== version?.id) this.transport.beginSwitch();
+    const progressive = !!version && version.status !== 'complete' && version.id === this.operation?.versionId &&
+      this.operation.draftId === draft.id && !!this.operation.live;
+    const partial = !progressive && !!version?.checkpoint?.progressive && version.checkpoint.sequence > 0;
+    // Each source remains useful if the other file has been moved or damaged.
+    const [wave, notes] = await Promise.allSettled([
+      this.waveform ?? api.converter.waveform(draft.id),
+      version && (version.status === 'complete' || partial) ? api.converter.result(draft.id, version.id) : null,
+    ]);
+    if (token !== this.selection) return;
+    this.waveform = wave.status === 'fulfilled' ? wave.value : null;
+    this.result = notes.status === 'fulfilled' ? notes.value : null;
+    this.error = notes.status === 'rejected' ? String(notes.reason)
+      : wave.status === 'rejected' ? String(wave.reason) : wave.value.linkError ?? version?.error ?? '';
+    const original = !!this.waveform && !this.waveform.linkError;
+    if (finishing) {
+      this.stream = null;
+      this.change = this.result ? previous.finish(this.result, animate) : null;
+      this.review.select(version, draft.id);
+    }
+    if (progressive && version) {
+      this.stream = new LiveNotes(draft.id, version.id, draft.durationUs);
+      this.result = this.stream.result;
+      const through = this.operation?.live?.throughUs ?? 0;
+      this.transport.useVersion(version.id, this.mixLevels, original, through, this.mixControls.some(c => c.solo));
+      if (this.operation?.live?.revision) await this.readNotes(animate);
+    } else {
+      if (partial && this.result && version) this.review.extend(version.id, this.result.tracks.length);
+      if (!finishing && this.result && animate) this.change = { animate: true, affected: [] };
+      this.transport.useVersion(this.result?.tracks.length ? version?.id : undefined,
+        this.mixLevels, original, partial ? version?.checkpoint?.throughUs : undefined);
+    }
+  }
+
+  private async readNotes(animate: boolean) {
+    const stream = this.stream;
+    if (!stream || this.backgrounded || this.operation?.versionId !== stream.versionId) return;
+    const token = ++this.liveRead;
+    const batch = await api.converter.notes(stream.draftId, stream.versionId, stream.revision);
+    if (!batch || this.backgrounded || token !== this.liveRead || this.stream !== stream ||
+        this.operation?.versionId !== stream.versionId) return;
+    const change = stream.accept(batch, animate);
+    if (!change) return;
+    this.change = change;
+    if (batch.tracks.length) {
+      this.result = stream.result;
+      if (this.review.controls.length !== this.result.tracks.length) {
+        this.review.extend(stream.versionId, this.result.tracks.length);
+        this.syncLevels();
+      }
+    }
+    // Resume with the levels for this batch, including newly discovered parts.
+    this.transport.confirm(batch.throughUs);
+  }
+
+  async openComparison() {
+    const { draft, version, comparison } = this;
+    if (!draft || version?.status !== 'complete' || !this.result || this.review.saving || this.combining) return;
+    const ready = await comparison.open(draft, version, v => this.review.controlsFor(v));
+    if (!ready) return;
+    if (!this.draft || !comparison.matches(this.draft)) return this.closeComparison();
+    if (comparison.extraVersionIds.length) this.syncLevels();
+  }
+
+  closeComparison() {
+    if (!this.comparison.expanded) return;
+    this.comparison.close();
+    this.syncLevels();
+  }
+
+  private syncLevels() {
+    const { transport, mixLevels, mixControls } = this;
+    const extras = this.comparison.extraVersionIds;
+    // Switch audio once after loading, or sooner if a visible track is adjusted.
+    // The native mixer needs exactly one level per track in its current score.
+    if (extras.length !== transport.extraVersionIds.length) {
+      transport.useVersion(this.version?.id, mixLevels, transport.originalAvailable, undefined, false, extras);
+    } else {
+      transport.setMix(transport.midiPercent, mixLevels, mixControls.some(c => c.solo));
+    }
+  }
+
+  updatePart(index: number, change: Partial<TrackControls>, dragging = false) {
+    if (!this.draft || !this.version || !this.result || this.review.saving) return;
+    if (this.comparison.expanded) {
+      if (this.combining) return;
+      this.comparison.update(index, change);
+    } else if (this.version.status !== 'complete') this.review.audition(this.version.id, index, change);
+    else this.review.update(this.draft.id, this.version.id, index, change, dragging);
+    if (change.save === undefined) this.syncLevels();
+  }
+
+  save(destination: SaveDestination) {
+    if (this.draft && this.version?.status === 'complete' && this.result && !this.stream) return this.review.save(this.draft, this.version, destination);
+  }
+
+  async combine(draftId: string, partIds: string[]) {
+    if (this.combining || draftId !== this.draft?.id) return;
+    this.combining = true;
+    this.followRun = false;
+    const token = this.selection;
+    try {
+      await this.review.flush();
+      const id = await api.converter.combine(draftId, partIds);
+      await this.reload({ versionId: token === this.selection ? id : undefined });
+      void settingsStore.refreshStorage();
+    } catch (error) { report(error); }
+    finally { this.combining = false; }
+  }
+
+  async removeVersion(draftId: string, versionId: string) {
+    try {
+      await this.review.flush();
+      if (this.comparison.expanded && this.draft?.id === draftId) this.closeComparison();
+      if (this.version?.id === versionId) this.transport.pause();
+      await api.converter.removeVersion(draftId, versionId);
+      await this.reload();
+      void settingsStore.refreshStorage();
+    } catch (error) { report(error); }
+  }
+
+  async openAudio() {
+    try {
+      const files = await api.converter.openAudio(t('converter.open'), AUDIO_EXTENSIONS);
+      await this.importAudio(files);
+    } catch (error) { report(error); }
+  }
+
+  async importAudio(paths: readonly string[]) {
+    const files = filterAudioPaths(paths);
+    if (!files.length) return;
+    this.importing++;
+    uiStore.activeTab = 'converter';
+    try {
+      const { ids, errors } = await api.converter.importAudio(files);
+      if (ids.length) {
+        this.followRun = false;
+        this.deferredNewest = false;
+        this.deferredVersion = undefined;
+        await this.reload({ preferred: ids[0], recheckLink: true });
+      }
+      if (errors.length) report(errors.join('\n'));
+    } catch (error) { report(error); }
+    finally { this.importing--; }
+  }
+
+  async discard(draft: Draft) {
+    try {
+      if (draft.id === this.draft?.id) this.transport.pause();
+      await this.review.flush();
+      await api.converter.discard(draft.id);
+      await this.reload();
+      void settingsStore.refreshStorage();
+    } catch (error) { report(error); }
+  }
+
+  private scheduleProgress() {
+    clearTimeout(this.pollTimer);
+    const token = ++this.pollId;
+    this.pollTimer = setTimeout(async () => {
+      if ((!this.attached && !this.executing && !this.operation) || token !== this.pollId) return;
+      try {
+        const status = await api.converter.progress();
+        if (token !== this.pollId) return;
+        if (status) {
+          const added = status.versionId && (status.versionId !== this.operation?.versionId ||
+            !!status.live && !this.operation?.live);
+          conversionProtection.observe(status);
+          this.operation = status;
+          if (this.backgrounded && status.live && status.versionId === this.transport.versionId &&
+              status.draftId === this.draft?.id) this.transport.confirm(status.live.throughUs);
+          if (added && !this.backgrounded) {
+            await this.reload({ versionId: this.followRun && this.draft?.id === status.draftId
+              ? status.versionId ?? undefined : undefined, animate: this.followRun });
+            return;
+          }
+          if (!this.backgrounded && status.live && this.stream && this.stream.revision < status.live.revision) {
+            await this.readNotes(true);
+            if (token !== this.pollId) return;
+          }
+        }
+        if (!status && !this.executing) {
+          this.operation = null;
+          conversionProtection.active = false;
+          await this.reload({ animate: true });
+          this.retryUnknown();
+        } else this.scheduleProgress();
+      } catch (error) {
+        if (token === this.pollId) {
+          this.error = String(error);
+          if (this.operation) this.scheduleProgress();
+        }
+      }
+    }, this.backgrounded ? 800 : 160);
+  }
+
+  async locate() {
+    const draft = this.draft;
+    if (!draft || this.changingJob) return;
+    this.changingJob = true;
+    try {
+      if (draft.id === this.operation?.draftId && (!this.canPark || !await this.release(this.operation, true))) return;
+      if (draft.id !== this.draft?.id) return;
+      const [path] = await api.converter.openAudio(t('converter.locate'), AUDIO_EXTENSIONS, false);
+      if (!path || draft.id !== this.draft?.id) return;
+      if (await api.converter.locate(draft.id, path)) {
+        await this.reload({ recheckLink: true });
+      } else if (await uiStore.showActionDialog({
+        title: t('converter.differentTitle'), body: t('converter.differentBody'), icon: 'Folder',
+        confirmButton: { text: t('converter.newDraft') }, cancelButton: { text: t('dialogs.cancel') },
+      }) === 'Confirmed') await this.importAudio([path]);
+    } catch (error) { report(error); }
+    finally { this.changingJob = false; }
+  }
+
+  private async release(operation: ConverterProgress, switching: boolean) {
+    if (!operation.attempt || !operation.draftId) return false;
+    const park = switching && !!operation.canPause && !!operation.canResume;
+    if (!park && operation.canCancel === false) {
+      report(t('converter.cannotStop'));
+      return false;
+    }
+    // A manually paused version can simply release its retained worker.
+    const accepted = park && this.canPark ? 'Confirmed' : await uiStore.showActionDialog({
+      title: t(switching ? 'converter.switchTitle' : 'converter.stopTitle'),
+      body: t(switching ? park ? 'converter.switchPause' : 'converter.switchStop' : 'converter.stopBody'),
+      icon: park ? 'Pause' : 'Warning',
+      confirmButton: { text: t(switching ? park ? 'converter.pauseSwitch' : 'converter.stopSwitch' : 'converter.stop'),
+        variant: park ? 'accent' : 'danger' },
+      cancelButton: { text: t('dialogs.cancel') },
+    });
+    if (accepted !== 'Confirmed' || this.operation?.attempt !== operation.attempt) return false;
+    const finished = this.finished;
+    this.parking = park;
+    try {
+      await api.converter.control(operation.attempt, { kind: park ? 'park' : 'stop' });
+      await finished;
+    } finally { this.parking = false; }
+    if (!finished) {
+      this.operation = null;
+      await this.reload();
+    }
+    return true;
+  }
+
+  async control(kind: 'pause' | 'continue' | 'stop') {
+    const op = this.operation;
+    if (!op?.attempt || this.changingJob) return;
+    this.changingJob = true;
+    try {
+      if (kind === 'stop') await this.release(op, false);
+      else {
+        await api.converter.control(op.attempt, { kind });
+        const current = await api.converter.progress();
+        if (current?.attempt === this.operation?.attempt) this.operation = current;
+      }
+    } catch (e) { report(e); }
+    finally { this.changingJob = false; }
+  }
+
+  async cancel() {
+    const op = this.operation;
+    if (!op?.attempt || (op.stage !== 'starting' && op.stage !== 'downloading' &&
+        !(op.stage === 'paused' && !op.versionId))) return;
+    try { await api.converter.cancel(op.attempt); } catch (error) { report(error); }
+  }
+
+  private async approveUpload(request: ModelRequest, valid: () => boolean) {
+    if (uiStore.activeDialog || !valid()) return false;
+    const offer = await api.converter.uploadOffer(request);
+    request.upload = offer.token;
+    if (uiStore.activeDialog || !valid() || offer.draftId !== this.draft?.id ||
+        offer.recording !== this.draft?.name || offer.endpoint !== this.selected?.published?.endpoint) return false;
+    const { recording, model, provider, endpoint, privacy, retention } = offer;
+    const dialog = {
+      title: t('converter.confirmUpload'), icon: 'Globe', content: UploadConsent,
+      uploadOffer: { recording, model, provider, endpoint, privacy, retention },
+      confirmButton: { text: t('converter.uploadConvert'), variant: 'ghost' as const },
+      cancelButton: { text: t('dialogs.cancel'), variant: 'ghost' as const },
+    };
+    return await uiStore.showActionDialog(dialog) === 'Confirmed' && valid();
+  }
+
+  async run(action: ModelRequest['action'], choice: ModelChoice, retry?: ConversionVersion) {
+    if (this.changingJob) return;
+    const converting = action === 'convert' || action === 'downloadAndConvert';
+    const download = action === 'download' || action === 'downloadAndConvert';
+    if (download && this.checkingLocal && choice.localCandidate) return;
+    if (converting && !retry && this.needsTarget) return;
+    if (choice.local && (action !== 'convert' || !choice.local.available)) return;
+    if (retry?.model?.source?.startsWith('local:') && choice.entry.id !== this.recoveryModel?.entry.id) return;
+    const hosted = !!choice.published?.endpoint;
+    if (hosted && (action !== 'convert' || (!retry && choice.published?.error))) return;
+    if (retry?.remote && (!hosted || !['paused', 'interrupted'].includes(retry.status) ||
+        retry.id !== this.version?.id || retry.model?.model !== choice.entry.id)) return;
+    const model = download || choice.local || hosted ? choice.entry : choice.installed?.model;
+    if ((!model && !retry?.model) || (converting && (!this.draft || (!retry?.remote && !this.transport.originalAvailable)))) return;
+    const draftId = this.draft?.id;
+    const selected = this.selectedModel;
+    const prior = this.operation;
+    if ((this.executing || prior) && (!prior?.versionId || (!converting && !this.canPark))) return;
+    const request: ModelRequest = {
+      action, modelId: retry?.model?.model ?? model!.id, sha256: retry?.model?.sha256 ?? model!.sha256,
+      draftId: converting ? this.draft?.id : undefined,
+      versionId: retry?.id,
+      instruments: retry ? [...retry.instruments] : converting ? [...this.instruments] : [],
+    };
+    if (converting || prior) {
+      this.changingJob = true;
+      let approved = false;
+      const sameOffer = () => !hosted || !!retry || (this.attached && this.draft?.id === draftId &&
+        this.selected?.entry.id === request.modelId && this.selected.entry.sha256 === request.sha256 &&
+        this.selected.published?.endpoint === choice.published?.endpoint &&
+        !this.selected.published?.error && this.instruments.length === request.instruments?.length &&
+        this.instruments.every((name, i) => name === request.instruments?.[i]));
+      try {
+        if (hosted && !retry && !await this.approveUpload(request, sameOffer)) return;
+        if (prior && !await this.release(prior, true)) return;
+        if (this.executing || this.operation) return;
+        if (converting) {
+          const songPlaying = () => !!playbackStore.isPlaying && !playbackStore.isListenMode;
+          const song = songPlaying();
+          const songId = playbackStore.activeSong?.id;
+          const valid = () => sameOffer() && this.draft?.id === draftId && (!retry || this.version?.id === retry.id) &&
+            this.selectedModel === (retry ? selected : choice.entry.id) && songPlaying() === song &&
+            (!song || playbackStore.activeSong?.id === songId);
+          if (!valid()) return;
+          const canPause = retry?.checkpoint?.canPause ?? model?.capabilities?.pause ?? true;
+          const protect = await conversionProtection.beforeConversion(canPause, song, valid, model?.capabilities?.cancel !== false);
+          if (!protect || !valid() || this.executing || this.operation) return;
+          request.canPause = canPause;
+          request.protect = protect;
+        }
+        approved = true;
+      } catch (error) { report(error); return; }
+      finally {
+        if (request.upload && !approved) void api.converter.remote({ kind: 'revoke', token: request.upload }).catch(report);
+        this.changingJob = false;
+      }
+    }
+    let finish!: () => void;
+    this.finished = new Promise<void>(resolve => { finish = resolve; });
+    this.error = '';
+    this.deferredVersion = undefined;
+    this.deferredNewest = false;
+    this.followRun = converting;
+    this.executing = true;
+    conversionProtection.active = converting;
+    this.operation = { modelId: request.modelId, draftId: request.draftId ?? null,
+      stage: action === 'delete' ? 'deleting' : 'starting', fraction: 0, device: null };
+    this.scheduleProgress();
+    let failure = '';
+    try {
+      await api.converter.execute(request);
+      const away = this.backgrounded || !this.attached || !this.followRun || this.draft?.id !== request.draftId;
+      if (converting && away && !this.parking && this.operation?.stage !== 'paused' && this.operation?.stage !== 'pausing') {
+        notificationCenter.success(t('converter.finished'), this.activeDraft?.name);
+      }
+    } catch (error) {
+      failure = String(error);
+      if (!/cancelled/i.test(failure)) report(error);
+    } finally {
+      clearTimeout(this.pollTimer);
+      this.pollId++;
+      const versionId = this.operation?.versionId ?? retry?.id;
+      this.liveRead++;
+      const follow = this.followRun && request.draftId === this.draft?.id;
+      this.followRun = false;
+      if (failure && versionId && versionId === this.transport.versionId && this.transport.effectiveMidiPercent > 0) {
+        this.transport.pause();
+      }
+      if (this.backgrounded) {
+        if (follow) {
+          this.deferredVersion = versionId;
+          this.deferredNewest = !versionId;
+        }
+        // Off-page summaries don't include new track controls. Keep the live
+        // gain fallback until the completed score is opened in the editor.
+        if (converting && !failure && !this.parking && this.draft && this.draft.id === request.draftId &&
+            versionId && versionId === this.transport.versionId && this.transport.confirmedSeconds !== null) {
+          this.transport.confirm(this.draft.durationUs);
+        }
+      } else {
+        await this.reload({ newest: follow, versionId: follow ? versionId : undefined,
+          animate: follow || (!!this.stream && this.stream.versionId === versionId) }).catch(report);
+      }
+      // The persisted review and mixer are now ready. Keep the previous
+      // operation visible until here to avoid a spurious interrupted state.
+      this.executing = false;
+      conversionProtection.active = false;
+      this.operation = null;
+      clearTimeout(this.pollTimer);
+      this.pollId++;
+      this.finished = undefined;
+      finish();
+      if (converting || download || action === 'delete') void settingsStore.refreshStorage();
+      if (failure && !/cancelled/i.test(failure) && (!converting || follow)) this.error = failure;
+      if (hosted && failure && !/cancelled/i.test(failure)) {
+        if (this.backgrounded) await this.reload().catch(report);
+        void this.checkRemote();
+      }
+    }
+  }
+}
+
+export const converterStore = new ConverterStore();

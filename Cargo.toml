@@ -4,3 +4,7 @@ members = [
     "crates/amp-core"
 ]
 resolver = "2"
+
+# Multi-gigabyte model verification should also be usable in tauri dev.
+[profile.dev.package."sha2:0.11"]
+opt-level = 3

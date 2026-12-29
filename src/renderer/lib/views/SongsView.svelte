@@ -48,6 +48,19 @@
   let selectedSongId = $state<string | null>(null);
   let selectedSongIds = $state<string[]>([]);
 
+  // Follow a conversion receipt without loading or starting the song.
+  $effect(() => {
+    const id = uiStore.requestedSongId;
+    if (!id || uiStore.activeTab !== 'songs') return;
+    const song = libraryStore.songs.find(s => s.id === id);
+    if (!song) return;
+    uiStore.requestedSongId = undefined;
+    libraryStore.selectedPlaylistId = ALL_SONGS_PLAYLIST_ID;
+    searchQuery = song.title;
+    selectedSongId = song.id;
+    selectedSongIds = [song.id];
+  });
+
   // Filter / Sort flyout state
   let sortMenuOpen = $state(false);
   let sortMenuExiting = $state(false);

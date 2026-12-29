@@ -1,0 +1,61 @@
+import type { RollNote } from '$shared/types/midi';
+import type { NoteChange } from '../../state/liveNotes';
+import { markIncoming, type Reveal } from '../../utils/noteGrowth.ts';
+import type { Transcription } from '$shared/types/converter';
+import type { StudioRenderTrack } from '../Studio/studioNotes';
+import { getTrackColor } from '../../utils/musicConstants.ts';
+import { getNoteTextColor } from '../../utils/noteAppearance.ts';
+import { createNoteIndex } from '../../utils/noteIndex.ts';
+
+export function modelSize(bytes: number) {
+  return bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
+}
+
+export function timeLabel(us: number, tenths = false) {
+  const seconds = Math.floor(us / 1e6);
+  const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  return tenths ? time + '.' + Math.floor(us / 100_000) % 10 : time;
+}
+
+export function instrumentName(id: string) {
+  return id.replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
+/** A live version keeps its instrument slots and callback order through the
+ * final result. Keep the time-sorted index independent of that insertion order. */
+export class ConverterRoll {
+  private version?: string;
+  private tracks: StudioRenderTrack[] = [];
+  reveal?: Reveal;
+
+  render(result: Transcription | null, accent: string | undefined, version: string | undefined, change: NoteChange | null, firstIndex = 0) {
+    const previous = this.version === version && change ? this.tracks : [];
+    this.version = version;
+    this.reveal = undefined;
+    if (!result) return this.tracks = [];
+    const incoming: RollNote[] = [];
+    const tracks = result.tracks.map((track, slot) => {
+      const index = firstIndex + slot;
+      const color = getTrackColor(index, firstIndex + result.tracks.length, accent);
+      const prior = previous[slot];
+      const offset = prior?.notes.length ?? 0;
+      if (prior && offset === track.notes.length && prior.color === color) return prior;
+      const appended = track.notes.slice(offset).map((note, i) => ({
+        id: `${index}:${offset + i}`, trackIndex: index, trackId: index + 1,
+        noteNumber: note.pitch, pitch: note.pitch, velocity: note.velocity ?? 100,
+        startMs: note.startUs / 1000, lengthMs: (note.endUs - note.startUs) / 1000,
+      }));
+      if (change?.animate) for (const note of appended) incoming.push(note);
+      prior?.append(appended);
+      return {
+        ...(prior ?? createNoteIndex(appended)), revision: { count: track.notes.length, added: appended },
+        index, color, labelColor: getNoteTextColor(color), muted: false,
+      };
+    });
+    if (incoming.length) this.reveal = markIncoming(incoming, performance.now());
+    if (previous.length === tracks.length && tracks.every((track, i) => track === previous[i])) {
+      return this.tracks = previous;
+    }
+    return this.tracks = tracks;
+  }
+}

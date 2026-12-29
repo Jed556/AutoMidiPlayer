@@ -1,0 +1,331 @@
+use super::*;
+
+const LOADED: &str = r#"{"event":"loaded","gpu":false}"#;
+const NOTE: &str = r#"{"event":"note","program":0,"label":"acoustic_piano","pitch":60,"startUs":500,"endUs":1000}"#;
+const CHUNK: &str = r#"{"event":"progress","fraction":0.5,"throughUs":500}"#;
+const END: &str = r#"{"event":"progress","fraction":1,"throughUs":1000}"#;
+const DONE: &str = r#"{"event":"done","count":1}"#;
+
+#[test]
+fn only_complete_ordered_worker_results_can_be_exported() {
+    let decode = |lines: &[&str]| {
+        let text = lines.join("\n") + "\n";
+        read_events(text.as_bytes(), 1_000, None, &mut |_| {})
+    };
+    let ok = decode(&[LOADED, CHUNK, NOTE, END, DONE]).unwrap();
+    assert_eq!(ok.tracks[0].name, "Acoustic Piano");
+    assert_eq!(ok.tracks[0].notes.len(), 1);
+    for malformed in [
+        vec![NOTE, END, DONE],
+        vec![LOADED, NOTE, END],
+        vec![LOADED, END, DONE],
+        vec![LOADED, NOTE, CHUNK, DONE],
+        vec![LOADED, NOTE, END, CHUNK, DONE],
+        vec![LOADED, NOTE, END, DONE, NOTE],
+        vec![LOADED, LOADED, NOTE, END, DONE],
+        vec![LOADED, "bad message"],
+    ] {
+        assert!(matches!(
+            decode(&malformed),
+            Err(TranscriptionError::Protocol(_))
+        ));
+    }
+    let broken = format!("{LOADED}\n{NOTE}\n{END}\n{DONE}");
+    assert!(read_events(broken.as_bytes(), 1000, None, &mut |_| {}).is_err());
+}
+
+#[test]
+fn callbacks_flush_late_notes_once_and_keep_instruments_in_first_seen_order() {
+    let drum = NOTE
+        .replace("\"program\":0", "\"program\":128")
+        .replace("acoustic_piano", "drums");
+    let early = NOTE.replace("\"startUs\":500", "\"startUs\":10");
+    let input = [
+        LOADED,
+        CHUNK,
+        &drum,
+        END,
+        &early,
+        NOTE,
+        END,
+        r#"{"event":"done","count":3}"#,
+    ]
+    .join("\n")
+        + "\n";
+    let mut batches = vec![];
+    let result = read_events(input.as_bytes(), 1000, None, &mut |p| {
+        if let Progress::Chunk {
+            tracks,
+            through_us,
+            fraction,
+            ..
+        } = p
+        {
+            batches.push((fraction, through_us, tracks));
+        }
+    })
+    .unwrap();
+    assert!(batches[0].2.is_empty());
+    assert_eq!(batches[0].1, 500);
+    assert_eq!(batches[1].0, 1.);
+    assert_eq!(batches[2].0, 1.);
+    assert_eq!(batches[1].2[0].track.program, None);
+    assert_eq!(batches[2].2[0].index, 1);
+    assert_eq!(batches[2].2[0].track.notes[0].start_us, 10);
+    let gathered = batches
+        .into_iter()
+        .flat_map(|(_, _, parts)| parts.into_iter().map(|d| d.track))
+        .collect::<Vec<_>>();
+    assert_eq!(result.tracks, gathered);
+    assert_eq!(result.tracks[1].notes.len(), 2);
+    let unflushed = [LOADED, END, NOTE, DONE].join("\n") + "\n";
+    assert!(read_events(unflushed.as_bytes(), 1_000, None, &mut |_| {}).is_err());
+}
+
+#[test]
+fn job_controls_keep_manual_limits_and_reject_invalid_duty() {
+    let model = ModelFile {
+        id: "test".into(),
+        revision: "test".into(),
+        path: "model.gguf".into(),
+        bytes: 0,
+        sha256: String::new(),
+    };
+    let mut job = Job::new(&model, Path::new("audio.wav"));
+    let available = thread::available_parallelism()
+        .map(NonZeroUsize::get)
+        .unwrap_or(1);
+    assert_eq!(job.thread_count(), (available / 2).max(1));
+    job.threads = NonZeroUsize::new(usize::MAX);
+    assert_eq!(job.thread_count(), available);
+    job.threads = NonZeroUsize::new(1);
+    assert_eq!(job.thread_count(), 1);
+    assert_eq!(job.control().0, 100);
+    job.set_gpu_duty(25).unwrap();
+    assert_eq!(job.control().0, 25);
+    job.set_paused(true);
+    assert_eq!(job.control().0, 0);
+    job.set_gpu_duty(100).unwrap();
+    assert_eq!(job.control().0, 0);
+    let last = job.control();
+    job.set_paused(true);
+    assert_eq!(job.control(), last);
+    job.set_paused(false);
+    job.set_paused(true);
+    assert_ne!(job.control(), last);
+    assert_eq!(job.control().0, 0);
+    assert!(job.set_gpu_duty(0).is_err());
+    assert!(job.set_gpu_duty(101).is_err());
+    job.set_paused(false);
+    assert_eq!(job.control().0, 100);
+    let held = LOCAL_WORKER.lock().unwrap();
+    let cancel = AtomicBool::new(false);
+    assert!(matches!(
+        transcribe(&job, &cancel, |_| panic!("a second worker started")),
+        Err(TranscriptionError::Busy)
+    ));
+    drop(held);
+    // An invalid input must release the slot as well.
+    assert!(matches!(
+        transcribe(&job, &cancel, |_| {}),
+        Err(TranscriptionError::Io(_))
+    ));
+    assert!(LOCAL_WORKER.try_lock().is_ok());
+}
+
+fn fixture() -> (PathBuf, ModelFile, PathBuf) {
+    let path =
+        |key: &str| PathBuf::from(std::env::var_os(key).unwrap_or_else(|| panic!("set {key}")));
+    let worker =
+        path("AMP_TRANSCRIBER_KIT").join(format!("amp-muscriptor{}", std::env::consts::EXE_SUFFIX));
+    let model = ModelFile::installed(&path("AMP_TRANSCRIBER_CATALOG"), Some("medium")).unwrap();
+    (worker, model, path("AMP_TRANSCRIBER_PROBE"))
+}
+
+#[test]
+#[ignore = "requires a staged GPU worker, installed Medium and generated audio"]
+fn session_reuses_model_only_and_recovers_from_idle_exit() {
+    let (worker, model, audio) = fixture();
+    let (info, prepared) = AudioInfo::inspect_for_conversion(&audio).unwrap();
+    let prepared = prepared.as_ref().expect("use a short test clip");
+    let mut job = Job::new(&model, &audio);
+    job.source = Some(&info);
+    let cancel = AtomicBool::new(false);
+    let mut session = WorkerSession::new(std::sync::Arc::default());
+    let (reference, _) = run(&worker, &job, &cancel, &mut |_| {}).unwrap();
+    let mut saved = Resume::default();
+    let cold = session
+        .transcribe(&worker, &job, Some(prepared), &cancel, |p| {
+            if let Progress::Chunk {
+                fraction,
+                through_us,
+                resume_point,
+                tracks,
+            } = p
+            {
+                if saved.point.is_empty() && !resume_point.is_empty() {
+                    saved = Resume {
+                        fraction,
+                        through_us,
+                        point: resume_point,
+                        tracks: tracks.into_iter().map(|delta| delta.track).collect(),
+                    };
+                }
+            }
+        })
+        .unwrap();
+    assert!(!session.reused());
+    assert_eq!(reference, cold);
+    assert!(!saved.point.is_empty());
+    assert!(session.check_idle());
+    job.resume = Some(&saved);
+    job.threads = NonZeroUsize::new(1);
+    let resumed = session
+        .transcribe(&worker, &job, None, &cancel, |_| {})
+        .unwrap();
+    assert!(session.reused());
+    assert_eq!(reference, resumed);
+    job.resume = None;
+    job.threads = None;
+    let targets = ["acoustic_piano".to_owned()];
+    job.instruments = &targets;
+    let restricted = session
+        .transcribe(&worker, &job, Some(prepared), &cancel, |_| {})
+        .unwrap();
+    assert!(session.reused());
+    assert!(restricted.tracks.iter().all(|t| t.program == Some(0)));
+    job.instruments = &[];
+    let full = session
+        .transcribe(&worker, &job, Some(prepared), &cancel, |_| {})
+        .unwrap();
+    assert_eq!(reference, full);
+    assert!(session.reused());
+    session.simulate_exit();
+    let recovered = session
+        .transcribe(&worker, &job, Some(prepared), &cancel, |_| {})
+        .unwrap();
+    assert_eq!(reference, recovered);
+    assert!(!session.reused());
+    job.set_paused(true);
+    let stopped = session.transcribe(&worker, &job, None, &cancel, |p| {
+        if matches!(p, Progress::Paused) {
+            cancel.store(true, Ordering::Release);
+        }
+    });
+    assert!(matches!(stopped, Err(TranscriptionError::Cancelled)));
+    assert!(!session.check_idle());
+}
+
+#[test]
+#[ignore = "requires an installed Medium kit and generated WAV probe"]
+fn cancel_paused_worker_after_load() {
+    let (worker, model, audio) = fixture();
+    let job = Job::new(&model, &audio);
+    job.set_paused(true);
+    let cancel = AtomicBool::new(false);
+    let mut at = None;
+    let result = run(&worker, &job, &cancel, &mut |progress| {
+        if matches!(progress, Progress::Paused) {
+            at = Some(Instant::now());
+            cancel.store(true, Ordering::Relaxed);
+        }
+        assert!(!matches!(progress, Progress::Chunk { .. }));
+    });
+    assert!(
+        matches!(result, Err(TranscriptionError::Cancelled)),
+        "{result:?}"
+    );
+    let elapsed = at.unwrap().elapsed();
+    println!("Cancelled a paused job in {elapsed:?}");
+    assert!(elapsed < Duration::from_secs(4));
+}
+
+#[test]
+#[ignore = "requires GPU worker, verified Medium and generated WAV probe"]
+fn changing_gpu_duty_interrupts_the_wait() {
+    let (worker, model, audio) = fixture();
+    let job = Job::new(&model, &audio);
+    job.set_gpu_duty(1).unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut gpu = false;
+    let mut changed = None;
+    let mut acknowledgments = 0;
+    let (output, _) = run(&worker, &job, &cancel, &mut |progress| match progress {
+        Progress::Loaded { gpu: used } => gpu = used,
+        Progress::Chunk { fraction, .. } if fraction < 1. && changed.is_none() => {
+            // A 1% target would sleep for 99x the work just measured.
+            thread::sleep(Duration::from_millis(150));
+            job.set_paused(true);
+            changed = Some(Instant::now());
+        }
+        Progress::Paused => {
+            acknowledgments += 1;
+            job.set_paused(false);
+            if acknowledgments == 1 {
+                // Re-pause before the 1% pacing interval has ended.
+                job.set_paused(true);
+            } else {
+                job.set_gpu_duty(100).unwrap();
+            }
+        }
+        _ => {}
+    })
+    .unwrap();
+    assert!(gpu);
+    assert_eq!(acknowledgments, 2);
+    assert!(!output.tracks.is_empty());
+    let elapsed = changed.expect("a multi-chunk probe is required").elapsed();
+    println!("Remaining GPU work after policy change: {elapsed:?}");
+    assert!(elapsed < Duration::from_secs(30));
+}
+
+#[test]
+#[ignore = "requires Medium and a generated multi-chunk WAV probe"]
+fn resume_with_a_new_worker_reproduces_each_note_once() {
+    let (worker, model, audio) = fixture();
+    let cancel = AtomicBool::new(false);
+    let job = Job::new(&model, &audio);
+    let mut seed = Resume::default();
+    let mut first = None;
+    let (reference, _) = run(&worker, &job, &cancel, &mut |event| {
+        if let Progress::Chunk {
+            fraction,
+            through_us,
+            tracks,
+            resume_point,
+        } = event
+        {
+            if resume_point.is_empty() {
+                return;
+            }
+            for delta in tracks {
+                if delta.index == seed.tracks.len() {
+                    seed.tracks.push(delta.track);
+                } else {
+                    seed.tracks[delta.index].notes.extend(delta.track.notes);
+                }
+            }
+            seed.fraction = fraction;
+            seed.through_us = through_us;
+            seed.point = resume_point;
+            if first.is_none() && fraction < 1. {
+                first = Some(seed.clone());
+            }
+        }
+    })
+    .unwrap();
+    assert!(!reference.tracks.is_empty());
+    assert_eq!(seed.fraction, 1.);
+    for boundary in [first.expect("at least two batches"), seed] {
+        let mut retry = Job::new(&model, &audio);
+        retry.resume = Some(&boundary);
+        retry.threads = NonZeroUsize::new(1);
+        let (recovered, _) = run(&worker, &retry, &cancel, &mut |_| {}).unwrap();
+        assert_eq!(recovered, reference);
+        println!(
+            "Recovered {} tracks from {:.1}%",
+            reference.tracks.len(),
+            boundary.fraction * 100.
+        );
+    }
+}

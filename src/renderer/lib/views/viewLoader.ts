@@ -3,6 +3,7 @@ const loaders = {
   songs: () => import('./SongsView.svelte'),
   tracks: () => import('./TracksView.svelte'),
   studio: () => import('./StudioView.svelte'),
+  converter: () => import('./ConverterView.svelte'),
   sheet: () => import('./PianoSheetView.svelte'),
   instrument: () => import('./InstrumentView.svelte'),
   queue: () => import('./QueueView.svelte'),

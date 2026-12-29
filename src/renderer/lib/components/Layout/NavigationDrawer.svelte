@@ -2,8 +2,10 @@
   import type { MidiFile } from '$shared/types/midi';
   import { searchOverflow } from '../../actions/searchOverflow';
   import { portal } from '../../actions/portal';
+  import { converterStore } from '../../state/converterStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
+  import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
   import { formatPlaylistTooltip } from '../../utils/playlistTooltip';
   import { ALL_SONGS_PLAYLIST_ID, libraryStore, type PlaylistInfo } from '../../state/libraryStore.svelte';
   import { sortLibrarySongs } from '../../utils/libraryOrdering';
@@ -27,15 +29,33 @@
   const queueCount = $derived(playbackStore.queue.length);
   const badgeWidth = $derived(Math.max(16, 8 + String(queueCount).length * 7));
 
-  // Primary Page Navigation Items (6 tabs: tracks, studio, sheet, instrument, queue, discover)
+  // Primary page navigation
+  const converting = $derived(uiStore.activeTab !== 'converter' && converterStore.operation?.draftId
+    ? Math.floor(converterStore.operation.fraction * 100) + '%' : null);
+
   let navItems = $derived([
     { id: 'tracks', icon: 'Layer', labelKey: 'nav.tracks' },
     { id: 'studio', icon: 'CalendarMonth', labelKey: 'nav.studio' },
+    { id: 'converter', icon: 'ArrowSync', labelKey: 'nav.converter' },
     { id: 'sheet', icon: 'ReadingList', labelKey: 'nav.sheet' },
     { id: 'instrument', icon: 'Guitar', labelKey: 'nav.instrument' },
     { id: 'queue', icon: 'TextBulletListSquare', labelKey: 'nav.queue', badge: true },
     { id: 'discover', icon: 'GlobeSearch', labelKey: 'nav.discover' },
   ]);
+
+  let pageList = $state<HTMLDivElement>();
+
+  // A drop can open Transcription while its button is outside the scrolled list.
+  // Only reveal the current page on navigation or resize, never on user scroll.
+  $effect(() => {
+    const list = pageList;
+    if (!list || !uiStore.activeTab) return;
+    const observer = createFrameResizeObserver(() => {
+      list.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  });
 
   function selectTab(id: string) {
     uiStore.activeTab = id;
@@ -201,12 +221,15 @@
   class:three-column={uiStore.libraryMode === 'three-column'}
   class:is-resizing={isResizing}
   style="width: {uiStore.libraryWidth}px;"
+  style:--page-count={navItems.length}
+  style:--page-rows={Math.ceil(navItems.length / 2)}
   oncontextmenu={(e) => e.preventDefault()}
 >
   {#if uiStore.libraryMode === 'compressed'}
     <!-- COMPRESSED MODE (Original 80px Width, Clean Vertical Layout) -->
     <div class="nav-top">
       <CustomScrollViewer
+        bind:scrollContainer={pageList}
         persistenceKey="navigation:compressed"
         showScrollbar={false}
         fadeHeight={16}
@@ -214,14 +237,18 @@
       >
         {#each navItems as item (item.id)}
           {@const isActive = (uiStore.activeTab || '').toLowerCase() === item.id}
+          {@const progress = item.id === 'converter' ? converting : null}
           {@const label = t(item.labelKey)}
           {@const hasCount = item.badge && queueCount > 0}
           {@const iconSize = isActive ? 28 : 24}
           <button
             class="nav-item"
             class:active={isActive}
+            class:converting={!!progress}
+            style:--job-progress={progress}
+            aria-current={isActive ? 'page' : undefined}
             onclick={() => selectTab(item.id)}
-            aria-label={hasCount ? `${label} (${queueCount})` : label}
+            aria-label={hasCount ? `${label} (${queueCount})` : progress ? `${label} · ${progress}` : label}
           >
             <div class="item-inner">
               <div class="icon-wrap" class:active={isActive}>
@@ -232,7 +259,10 @@
               </div>
 
               <div class="content-grid" class:collapsed={isActive}>
-                <span class="nav-label">{label}</span>
+                <span class="nav-label" class:long={label.length > 10}>
+                  {label}
+                  {#if progress}<span class="job-percent">{progress}</span>{/if}
+                </span>
               </div>
             </div>
           </button>
@@ -325,14 +355,18 @@
          - 3-Column Mode: 2 items per row side-by-side
     -->
     <div class="nav-pages-wrapper">
-      <CustomScrollViewer persistenceKey={`navigation:${uiStore.libraryMode}`} showScrollbar={false} fadeHeight={16}>
+      <CustomScrollViewer bind:scrollContainer={pageList} persistenceKey={`navigation:${uiStore.libraryMode}`} showScrollbar={false} fadeHeight={16}>
         <nav class="nav-pages-section" class:two-column={uiStore.libraryMode === 'two-column'} class:three-column={uiStore.libraryMode === 'three-column'} aria-label="Main Navigation" data-tooltip-disabled="true">
           {#each navItems as item (item.id)}
             {@const isActive = (uiStore.activeTab || '').toLowerCase() === item.id}
+            {@const progress = item.id === 'converter' ? converting : null}
             {@const label = t(item.labelKey)}
             <button
               class="nav-page-row"
               class:active={isActive}
+              class:converting={!!progress}
+              style:--job-progress={progress}
+              aria-current={isActive ? 'page' : undefined}
               aria-label={item.badge && queueCount > 0 ? `${label} (${queueCount})` : undefined}
               onclick={() => selectTab(item.id)}
             >
@@ -343,7 +377,10 @@
                   filled={isActive}
                 />
               </div>
-              <span class="page-row-label">{label}</span>
+              <span class="page-row-label">
+                {label}
+                {#if progress}<span class="job-percent">{progress}</span>{/if}
+              </span>
               {#if item.badge && queueCount > 0}{@render queueBadge()}{/if}
             </button>
           {/each}
@@ -580,13 +617,29 @@
     display: none;
   }
 
+  .converting { position: relative; }
+  .converting::after {
+    content: '';
+    position: absolute;
+    left: 10%;
+    bottom: 1px;
+    height: 2px;
+    width: max(3px, calc(var(--job-progress) * 0.8));
+    border-radius: 1px;
+    background: var(--accent-color);
+  }
+
+  .nav-item, .nav-page-row {
+    scroll-margin-block: 16px;
+  }
+
   .nav-top {
     display: flex;
     flex-direction: column;
     align-items: center;
     width: 100%;
     min-height: 0;
-    flex: 0 1 400px;
+    flex: 0 1 calc(4px + 66px * var(--page-count));
     overflow: hidden;
   }
 
@@ -774,6 +827,23 @@
     white-space: nowrap;
   }
 
+  .nav-label.long {
+    font-size: 10px;
+    letter-spacing: -0.02em;
+  }
+
+  .converting .content-grid {
+    height: 24px;
+  }
+
+  .job-percent {
+    display: block;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .two-column .job-percent { display: inline; }
+  .two-column .job-percent::before { content: '· '; }
+
   .icon-art { display: flex; }
 
   .queue-badge {
@@ -836,13 +906,13 @@
   .nav-pages-wrapper {
     display: flex;
     flex-direction: column;
-    flex: 0 1 263px;
+    flex: 0 1 calc(17px + 41px * var(--page-count));
     min-height: 150px;
     overflow: hidden;
   }
 
   .three-column .nav-pages-wrapper {
-    flex-basis: 144px;
+    flex-basis: calc(14px + 42px * var(--page-rows));
     min-height: 108px;
   }
 

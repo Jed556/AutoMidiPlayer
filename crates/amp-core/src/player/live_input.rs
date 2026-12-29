@@ -55,6 +55,11 @@ pub struct LiveInputSnapshot {
     pub keyboard_available: bool,
     pub listen_mode: bool,
     pub game_allowed: bool,
+    /// Count presses, including taps shorter than a desktop poll cycle.
+    #[serde(skip)]
+    pub mapped_presses: u64,
+    #[serde(skip)]
+    pub mapped_held: bool,
     pub pitches: Vec<u8>,
     pub error: Option<String>,
 }
@@ -63,6 +68,7 @@ struct Note {
     channel: u8,
     pitch: u8,
     key: Option<Key>,
+    mapped: bool,
     audio: bool,
     deadline: Option<Instant>,
     tap_ms: u64,
@@ -80,6 +86,7 @@ struct PendingPageNote {
 
 #[derive(Default)]
 pub(super) struct LiveInput {
+    blocked: bool,
     pub snapshot: LiveInputSnapshot,
     generation: u64,
     next_owner: usize,
@@ -127,8 +134,19 @@ impl LiveInput {
         self.pedals = [[false; 3]; 16];
         self.pedal_keys.clear();
         self.snapshot.pitches.clear();
+        self.snapshot.mapped_held = false;
+    }
+    /// Suspend input during a game output decision. Silence held preview
+    /// notes too, since their releases may arrive while input is blocked.
+    pub fn block(&mut self, blocked: bool, sim: &mut KeySimulator, synth: &Option<AudioSynth>) {
+        self.blocked = blocked;
+        if blocked {
+            self.clear(sim, synth);
+            self.snapshot.game_allowed = false;
+        }
     }
     pub fn gate(&mut self, allowed: bool, sim: &mut KeySimulator, synth: &Option<AudioSynth>) {
+        let allowed = allowed && !self.blocked;
         if self.snapshot.game_allowed != allowed && !self.snapshot.listen_mode {
             self.clear(sim, synth);
         }
@@ -144,7 +162,8 @@ impl LiveInput {
         synth: &Option<AudioSynth>,
     ) {
         self.snapshot.listen_mode = settings.listen;
-        if !self.snapshot.active
+        if self.blocked
+            || !self.snapshot.active
             || generation != self.generation
             || (!settings.listen && !self.snapshot.game_allowed)
         {
@@ -215,6 +234,7 @@ impl LiveInput {
                         deadline = deadline.map(|d| at + d.saturating_duration_since(now));
                         match action {
                             KeyPressAction::Press => {
+                                self.snapshot.mapped_presses = self.snapshot.mapped_presses.wrapping_add(1);
                                 for (key, up) in stroke.press_events() {
                                     sim.send_owned_key(2, key, up);
                                 }
@@ -235,6 +255,7 @@ impl LiveInput {
                         channel,
                         pitch,
                         key,
+                        mapped: key.is_some() && !queued_for_page,
                         audio: settings.listen,
                         deadline,
                         tap_ms: settings.tap_ms,
@@ -355,6 +376,7 @@ impl LiveInput {
     ) {
         self.keys.set_repress_gap_ms(gap_ms);
         for (stroke, owners) in self.keys.take_presses(now) {
+            self.snapshot.mapped_presses = self.snapshot.mapped_presses.wrapping_add(1);
             for (key, up) in stroke.press_events() {
                 sim.send_owned_key(2, key, up);
             }
@@ -386,10 +408,12 @@ impl LiveInput {
                             );
                             deadline = deadline.map(|d| at + d.saturating_duration_since(now));
                             if let Some(n) = self.notes.get_mut(&pending.owner) {
+                                n.mapped = true;
                                 n.deadline = deadline;
                             }
                             match action {
                                 KeyPressAction::Press => {
+                                    self.snapshot.mapped_presses = self.snapshot.mapped_presses.wrapping_add(1);
                                     for (key, up) in pending.stroke.press_events() {
                                         sim.send_owned_key(2, key, up);
                                     }
@@ -423,6 +447,7 @@ impl LiveInput {
         self.publish();
     }
     fn publish(&mut self) {
+        self.snapshot.mapped_held = self.notes.values().any(|note| note.mapped);
         let mut pitches: Vec<_> = self
             .notes
             .values()

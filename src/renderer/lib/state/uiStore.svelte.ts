@@ -35,7 +35,7 @@ export interface DialogActionRequest {
 
 class UiStore {
   // Navigation & Tabs
-  static readonly MAIN_TABS = ['tracks', 'studio', 'sheet', 'instrument', 'queue', 'songs', 'discover', 'settings'] as const;
+  static readonly MAIN_TABS = ['tracks', 'studio', 'converter', 'sheet', 'instrument', 'queue', 'songs', 'discover', 'settings'] as const;
 
   private _activeTab = $state<string>(DEFAULT_UI_PREFERENCES.lastViewedPage);
   tabHistory = $state<string[]>([DEFAULT_UI_PREFERENCES.lastViewedPage]);
@@ -51,8 +51,7 @@ class UiStore {
   updateWindowWidth(w: number) {
     this.windowWidth = w;
     if (this.isSmallScreen && this.libraryWidth > 85) {
-      if (this.activeTab === 'studio') this.studioSidebarCollapsed = true;
-      if (this.activeTab === 'discover') this.discoverySidebarCollapsed = true;
+      this.makeRoomForLibrary();
     }
     if (this.isSmallScreen && this.libraryWidth > 280) {
       this.setLibraryWidth(260, false);
@@ -71,6 +70,8 @@ class UiStore {
   // Tracks and Studio share this filter for the current session.
   showEmptyTracks = $state(false);
   studioSidebarCollapsed = $state<boolean>(DEFAULT_UI_PREFERENCES.studioSidebarCollapsed);
+  converterSidebarCollapsed = $state(false);
+  private converterSidebarAvailable = false;
   discoverySidebarCollapsed = $state(true);
   studio = $state(normalizeStudio());
   // A song can change while Studio is unmounted. The first ready canvas consumes this request.
@@ -131,6 +132,29 @@ class UiStore {
     if (this.activeTab === 'studio') this.coordinateRightSidebar(collapsed);
   };
 
+  setConverterSidebarAvailable(available: boolean) {
+    if (this.converterSidebarAvailable === available) return;
+    this.converterSidebarAvailable = available;
+    if (this.activeTab === 'converter' && !this.converterSidebarCollapsed) this.coordinateRightSidebar(!available);
+  }
+
+  setConverterSidebarCollapsed(collapsed: boolean) {
+    if (this.converterSidebarCollapsed === collapsed) return;
+    this.converterSidebarCollapsed = collapsed;
+    if (this.activeTab === 'converter' && this.converterSidebarAvailable) this.coordinateRightSidebar(collapsed);
+  }
+
+  private makeRoomForLibrary() {
+    if (this.activeTab === 'studio') this.studioSidebarCollapsed = true;
+    if (this.activeTab === 'converter' && this.converterSidebarAvailable) this.converterSidebarCollapsed = true;
+    if (this.activeTab === 'discover') this.discoverySidebarCollapsed = true;
+  }
+
+  private rollSidebarOpen(tab: string) {
+    return tab === 'studio' ? !this.studioSidebarCollapsed
+      : tab === 'converter' && this.converterSidebarAvailable && !this.converterSidebarCollapsed;
+  }
+
   setDiscoverySidebarCollapsed(collapsed: boolean) {
     if (this.discoverySidebarCollapsed === collapsed) return;
     this.discoverySidebarCollapsed = collapsed;
@@ -152,6 +176,7 @@ class UiStore {
   };
 
   requestedSettingsSection = $state<string | undefined>(undefined);
+  requestedSongId = $state<string | undefined>(undefined);
   settingsSectionNonce = $state<number>(0);
   pendingMidiSourceUrls = $state<string[]>([]);
 
@@ -181,7 +206,7 @@ class UiStore {
     if (fromTab === 'settings') this.requestedSettingsSection = undefined;
     if (fromTab === 'discover') this.setDiscoverySidebarCollapsed(true);
 
-    // 1. Settings tab transitions
+    // Settings and the two piano roll pages can temporarily compress navigation.
     if (fromTab !== 'settings' && toTab === 'settings') {
       const currentWidth = this.libraryWidth > 85 ? this.libraryWidth : this.preRightSidebarNavWidth;
       if (currentWidth && currentWidth > 85) {
@@ -191,44 +216,16 @@ class UiStore {
       } else {
         this.preSettingsDrawerWidth = null;
       }
-    } else if (fromTab === 'settings' && toTab !== 'settings') {
-      if (this.preSettingsDrawerWidth !== null && this.preSettingsDrawerWidth > 85) {
-        const restored = this.preSettingsDrawerWidth;
-        this.preSettingsDrawerWidth = null;
-        if (toTab === 'studio') {
-          if (!this.studioSidebarCollapsed && this.isSmallScreen) {
-            this.preRightSidebarNavWidth = restored;
-            this.setLibraryWidth(80, false);
-          } else {
-            this.setLibraryWidth(restored, false);
-            this.preRightSidebarNavWidth = null;
-          }
-        } else {
-          this.setLibraryWidth(restored, false);
-        }
-      }
+      return;
     }
 
-    // 2. Studio tab transitions
-    if (fromTab !== 'studio' && toTab === 'studio') {
-      if (fromTab !== 'settings') {
-        if (!this.studioSidebarCollapsed && this.isSmallScreen) {
-          if (this.libraryWidth > 85) {
-            this.preRightSidebarNavWidth = this.libraryWidth;
-            this.setLibraryWidth(80, false);
-          } else {
-            this.preRightSidebarNavWidth = null;
-          }
-        }
-      }
-    } else if (fromTab === 'studio' && toTab !== 'studio') {
-      if (toTab !== 'settings') {
-        if (this.preRightSidebarNavWidth !== null && this.preRightSidebarNavWidth > 85) {
-          this.setLibraryWidth(this.preRightSidebarNavWidth, false);
-          this.preRightSidebarNavWidth = null;
-        }
-      }
+    if (fromTab === 'settings') {
+      if (this.preSettingsDrawerWidth !== null) this.setLibraryWidth(this.preSettingsDrawerWidth, false);
+      this.preSettingsDrawerWidth = null;
+    } else if (fromTab === 'studio' || fromTab === 'converter') {
+      this.coordinateRightSidebar(true);
     }
+    if (this.rollSidebarOpen(toTab)) this.coordinateRightSidebar(false);
   }
 
   get activeTab(): string {
@@ -314,21 +311,12 @@ class UiStore {
     const maxW = this.isSmallScreen ? 280 : 385;
     const clamped = width <= 85 ? 80 : Math.min(Math.max(width, 220), maxW);
     this.libraryWidth = clamped;
-    if (isUserAction && this.activeTab === 'discover') {
-      this.preRightSidebarNavWidth = null;
-      if (this.isSmallScreen && clamped > 85) this.discoverySidebarCollapsed = true;
-    }
-    if (isUserAction && this.activeTab === 'studio' && this.isSmallScreen && clamped > 85) {
-      this.studioSidebarCollapsed = true;
-    }
-
     if (isUserAction) {
-      if (this.activeTab === 'studio') {
-        if (clamped > 85) {
-          this.preRightSidebarNavWidth = clamped;
-        } else {
-          this.preRightSidebarNavWidth = null;
-        }
+      if (this.isSmallScreen && clamped > 85) this.makeRoomForLibrary();
+      if (this.activeTab === 'discover') {
+        this.preRightSidebarNavWidth = null;
+      } else if (this.activeTab === 'studio' || this.activeTab === 'converter') {
+        this.preRightSidebarNavWidth = clamped > 85 ? clamped : null;
       } else if (this.activeTab === 'settings') {
         if (clamped > 85) {
           this.preSettingsDrawerWidth = clamped;

@@ -57,7 +57,7 @@ fn mixed_profile() -> Value {
 
 #[test]
 fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success() {
-    for phase in 0..=8 {
+    for phase in 0..=9 {
         let profile = Profile::new();
         let db = profile.database();
         let sql = Connection::open(db.path()).unwrap();
@@ -99,12 +99,15 @@ fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success(
                     .as_object_mut()
                     .unwrap()
                     .remove("shuffledSongIds");
-                let expected = if phase == 8 {
-                    // The grouped files were installed before the journal was retired.
+                let mut expected = if phase >= 8 {
                     Files::split(&document).unwrap()
                 } else {
                     Files::split_flat(&document).unwrap()
                 };
+                if phase == 8 {
+                    // The previous writer grouped settings but kept game selections flat.
+                    expected.state = Files::split_flat(&document).unwrap().state;
+                }
                 write_json_atomic(&state, &expected.state).unwrap();
                 if phase >= 4 {
                     let mut settings = serde_json::to_value(expected).unwrap()["settings"].take();
@@ -145,9 +148,15 @@ fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success(
         assert_eq!(session["ui"]["scrollPositions"]["songs"]["y"], 247);
         assert_eq!(session["ui"]["playback"]["positionSeconds"], 15.25);
         assert_eq!(
-            session["selectedLayoutIds"]["game/instrument/mode"],
+            session["game"]["selectedLayoutIds"]["game/instrument/mode"],
             "frets"
         );
+        assert_eq!(session["game"]["activeGameId"], "game");
+        assert_eq!(
+            session["game"]["selectedInstrumentIds"]["game"],
+            "instrument"
+        );
+        assert!(session.get("selectedLayoutIds").is_none());
         assert!(session.pointer("/ui/playback/shuffledSongIds").is_none());
         assert!(session.pointer("/ui/librarySongOrder").is_none());
         assert!(session.pointer("/ui/playback/volume").is_none());
@@ -179,6 +188,101 @@ fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success(
         assert!(db.get_queue_songs().unwrap().is_empty());
         assert!(next.update(&mixed_profile()).is_err());
     }
+}
+
+#[test]
+fn flat_game_state_migrates_without_changing_runtime_keys_or_resetting_selections() {
+    let profile = Profile::new();
+    let db = profile.database();
+    let state = profile.root.join("state.json");
+    let game = json!({
+        "activeGameId": "game",
+        "selectedInstrumentIds": {"game":"piano"},
+        "selectedLayoutIds": {"game/piano/standard":"keys"}
+    });
+    write_json_atomic(&state, &game).unwrap();
+    let launch = SettingsStore::read_for_launch(&profile.path()).unwrap();
+    assert_eq!(profile.read("state.json"), game);
+    assert!(launch.get("game").is_none());
+    for (key, value) in game.as_object().unwrap() {
+        assert_eq!(&launch[key], value);
+    }
+
+    let store = profile.open(&db).unwrap();
+    assert_eq!(store.get().unwrap(), launch);
+    assert_eq!(profile.read("state.json")["game"], game);
+    store
+        .update(&json!({"ui":{"lastViewedPage":"studio"}}))
+        .unwrap();
+    let saved = profile.read("state.json");
+    let prefs = profile.read("settings.json");
+    assert_eq!(saved["game"], game);
+    assert!(prefs.get("game").is_none());
+    for key in game.as_object().unwrap().keys() {
+        assert!(saved.get(key).is_none());
+        assert!(prefs.get(key).is_none());
+    }
+    store.reset().unwrap();
+    let reset = store.get().unwrap();
+    assert!(reset.get("game").is_none());
+    assert_eq!(reset["activeGameId"], "game");
+    assert_eq!(profile.read("state.json")["game"], game);
+    let reopened = profile.open(&db).unwrap();
+    assert_eq!(reopened.get().unwrap(), reset);
+    reopened.clear_data().unwrap();
+    assert!(profile.read("state.json").get("game").is_none());
+    assert_eq!(
+        profile.open(&db).unwrap().get().unwrap(),
+        SettingsStore::defaults()
+    );
+}
+
+#[test]
+fn mixed_game_state_prefers_explicit_fields_and_preserves_unknown_metadata() {
+    let profile = Profile::new();
+    let db = profile.database();
+    write_json_atomic(
+        &profile.root.join("state.json"),
+        &json!({
+            "activeGameId": "old", "selectedInstrumentIds":{"old":"drums"},
+            "selectedLayoutIds":{"new/piano/standard":"keys"},
+            "game":{"activeGameId":"new", "selectedInstrumentIds":{}, "future":{"enabled":false}}
+        }),
+    )
+    .unwrap();
+    let launch = SettingsStore::read_for_launch(&profile.path()).unwrap();
+    assert_eq!(launch["activeGameId"], "new");
+    assert_eq!(launch["selectedInstrumentIds"], json!({}));
+    assert_eq!(launch["selectedLayoutIds"]["new/piano/standard"], "keys");
+    let store = profile.open(&db).unwrap();
+    assert_eq!(store.get().unwrap(), launch);
+    store
+        .update(&json!({"selectedInstrumentIds":{"new":"piano"}}))
+        .unwrap();
+    let expected = json!({
+        "activeGameId":"new", "selectedInstrumentIds":{"new":"piano"},
+        "selectedLayoutIds":{"new/piano/standard":"keys"}, "future":{"enabled":false}
+    });
+    assert_eq!(profile.read("state.json")["game"], expected);
+    assert!(profile.read("settings.json").get("game").is_none());
+    let reopened = profile.open(&db).unwrap();
+    assert_eq!(reopened.get().unwrap(), store.get().unwrap());
+    reopened.reset().unwrap();
+    assert_eq!(profile.read("state.json")["game"], expected);
+}
+
+#[test]
+fn game_state_only_contains_selections_that_have_been_made() {
+    let profile = Profile::new();
+    let db = profile.database();
+    let store = profile.open(&db).unwrap();
+    assert!(profile.read("state.json").get("game").is_none());
+    let selections = json!({"activeGameId":"game","selectedInstrumentIds":{"game":"piano"}});
+    store.update(&selections).unwrap();
+    assert_eq!(profile.read("state.json")["game"], selections);
+    let launch = SettingsStore::read_for_launch(&profile.path()).unwrap();
+    assert_eq!(launch, store.get().unwrap());
+    assert!(launch.get("selectedLayoutIds").is_none());
 }
 
 #[test]
@@ -421,6 +525,12 @@ fn invalid_inputs_never_overwrite_preferences_or_create_a_recovery_loop() {
         assert!(!profile.root.join(".amp-profile-upgrade.json").exists());
     }
     write_json_atomic(&path, &mixed_profile()).unwrap();
+    let bad_game = json!({"game":[], "activeGameId":"game"});
+    write_json_atomic(&profile.root.join("state.json"), &bad_game).unwrap();
+    assert!(SettingsStore::read_for_launch(&path).is_err());
+    assert!(profile.open(&db).is_err());
+    assert_eq!(profile.read("state.json"), bad_game);
+    assert!(!profile.root.join(".amp-profile-upgrade.json").exists());
     fs::write(profile.root.join("state.json"), b"bad").unwrap();
     assert!(profile.open(&db).is_err());
     assert_eq!(profile.read("settings.json"), mixed_profile());

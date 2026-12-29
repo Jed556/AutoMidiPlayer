@@ -4,6 +4,7 @@ dist
 .vite
 *.log
 src-tauri/resources/docs/
+src-tauri/binaries/amp-muscriptor-*
 
 # Cargo uses the workspace lockfile at the repository root.
 src-tauri/Cargo.lock

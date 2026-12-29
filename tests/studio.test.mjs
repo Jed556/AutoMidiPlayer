@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createNoteIndex } from '../src/renderer/lib/utils/noteIndex.ts';
+import { markIncoming, noteGrowth } from '../src/renderer/lib/utils/noteGrowth.ts';
+import { appendedNotes, createNoteIndex } from '../src/renderer/lib/utils/noteIndex.ts';
 import { PlaybackPositionGate } from '../src/renderer/lib/utils/playbackPosition.ts';
 import { getNoteTextColor } from '../src/renderer/lib/utils/noteAppearance.ts';
 import { TRACK_COLORS } from '../src/renderer/lib/utils/musicConstants.ts';
@@ -268,6 +269,63 @@ test('note queries retain sustained notes that start before the viewport', () =>
   const index = createNoteIndex([note('later', 9000, 100), note('sustain', 0, 10000), note('short', 500, 50)]);
   assert.deepEqual([...index.between(5, 6)].map(n => n.id), ['sustain']);
   assert.equal([...index.between(11, 12)].length, 0);
+});
+
+test('incremental note indexes keep stable ties, sustained notes and block boundaries after late inserts', () => {
+  const all = [note('hold', 20, 35_000)];
+  const index = createNoteIndex(all);
+  const reference = index.notes;
+  for (let batch = 0; batch < 16; batch++) {
+    const added = Array.from({ length: 129 }, (_, i) =>
+      note(batch + '-' + i, Math.max(0, batch * 2000 - (i * 33) % 2700), 100 + i));
+    all.push(...added);
+    index.append(added);
+    index.append([]);
+    assert.equal(index.notes, reference);
+    const rebuilt = createNoteIndex(all);
+    assert.deepEqual(index.notes, rebuilt.notes);
+    for (const time of [0, 2.4, 7.8, 12, 19.8, 30.5, 35]) {
+      assert.equal(index.lastStartedAt(time), rebuilt.lastStartedAt(time));
+      assert.deepEqual([...index.between(time, time + 0.125)], [...rebuilt.between(time, time + 0.125)]);
+    }
+  }
+});
+
+test('cached roll and timeline layers skip old notes and rebuild when a frame was missed', () => {
+  const makeLayer = (notes, added = notes) => ({
+    notes, color: '#abc', muted: false, revision: { count: notes.length, added },
+  });
+  const piano = makeLayer([note('long', 0, 8000)]);
+  const drums = makeLayer([note('kick', 1000, 100)]);
+  const strings = makeLayer([note('violin', 1200, 1000)]);
+  const late = note('late', 500, 500);
+  const last = note('last', 1400, 200);
+  drums.notes.unshift(late);
+  const next = makeLayer(drums.notes, [late]);
+  assert.deepEqual(appendedNotes([piano, drums], [piano, next, strings]), [[], [late], strings.notes]);
+  drums.notes.push(last);
+  const final = makeLayer(drums.notes, [last]);
+  assert.equal(appendedNotes([piano, drums], [piano, final]), null);
+  assert.equal(appendedNotes([piano, next], [piano, { ...final, color: '#def' }]), null);
+  assert.equal(appendedNotes([piano, next], [final, piano]), null);
+  assert.equal(appendedNotes([piano, next], [piano]), null);
+  assert.equal(appendedNotes([piano], [makeLayer(piano.notes.slice())]), null);
+  assert.deepEqual(appendedNotes([piano, next], [piano, final]), [[], [last]]);
+});
+
+test('incoming bars grow in time order, leaving existing notes and reduced motion at full width', () => {
+  const early = note('early', 0, 600);
+  const late = note('late', 800, 600);
+  const still = note('still', 1000, 600);
+  markIncoming([late, early], 500);
+  assert.equal(noteGrowth(still, 500, 200), 1);
+  assert.equal(noteGrowth(early, 500, 200), 0);
+  assert.equal(noteGrowth(early, 600, 200), 0.875);
+  assert.equal(noteGrowth(late, 600, 200), 0);
+  assert.equal(noteGrowth(early, 700, 200), 1);
+  assert.equal(noteGrowth(late, 700, 0), 1);
+  assert.equal(noteGrowth(late, 700, 200), 1);
+  assert.equal(early.lengthMs, 600);
 });
 
 test('indexed queries match a full scan across a dense song', () => {

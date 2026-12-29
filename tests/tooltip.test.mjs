@@ -303,6 +303,8 @@ test('player and song list anchor tooltips only to the title or artist that over
     assert.match(field, /<OverflowText\b[^>]*showTooltip="overflow"[^>]*followCursor=\{false\}/);
   }
   assert.match(source, /\.title-text,\s*\.artist-text\s*\{[^}]*width:\s*fit-content/);
+  assert.match(source, /artistWidth\s*=\s*rect\.width\s*}/,
+    'The transcription label must keep its fractional width when the overflow loop ends');
   assert.match(source, /\.info-stack\s*:global\(\.overflow-text\)\s*\{[^}]*width:\s*fit-content/);
 });
 

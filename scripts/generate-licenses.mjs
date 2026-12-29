@@ -6,7 +6,7 @@ import { renderLicenseMarkdown } from './license-manifest.mjs';
 
 const existing = parseLicenseMarkdown(await readFile('THIRD-PARTY-LICENSES.md', 'utf8'));
 if (!existing.length) throw new Error('Missing consolidated supplemental notices in THIRD-PARTY-LICENSES.md');
-const entries = existing.filter(entry => ['attribution', 'resource'].includes(entry.kind));
+const entries = existing.filter(entry => ['attribution', 'resource', 'model'].includes(entry.kind));
 const command = process.platform === 'win32' ? 'cmd.exe' : 'pnpm';
 const args = process.platform === 'win32' ? ['/d', '/s', '/c', 'pnpm licenses list --prod --json'] : ['licenses', 'list', '--prod', '--json'];
 const groups = JSON.parse(execFileSync(command, args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }));

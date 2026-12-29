@@ -2,6 +2,7 @@
   import type { TransitionConfig } from 'svelte/transition';
   import { animationStore } from '../../state/animationStore.svelte';
   import { discoveryPreviewStore } from '../../state/discoveryPreviewStore.svelte';
+  import { converterStore } from '../../state/converterStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import { t } from '../../i18n';
@@ -12,33 +13,56 @@
 
   let previewValue = $state(0);
   let isPreviewActive = $state(false);
-  let shouldShowPreviewBubble = $derived(
-    discoveryPreviewStore.isPlaying || (uiStore.activeTab === 'discover' && discoveryPreviewStore.hasPreview)
-  );
-  let previewBubbleVisible = $state(false);
-  // The seekbar follows the preview while a Discovery preview is actively playing.
-  let seekingPreview = $derived(discoveryPreviewStore.isPlaying);
-  let seekValue = $derived(seekingPreview ? discoveryPreviewStore.position : playbackStore.currentTimeSeconds);
-  let seekMax = $derived(seekingPreview ? discoveryPreviewStore.duration : playbackStore.durationSeconds);
+  const transport = converterStore.transport;
+  const mainPreview = $derived(converterStore.mainPreview);
+  const seekingPreview = $derived(discoveryPreviewStore.isPlaying);
+  const original = $derived(converterStore.playerActive ? transport : null);
+  const playing = $derived(mainPreview?.playRequested ?? playbackStore.isPlaying);
+  // Transcription has its own audio-only transport. Keep the library's queue settings intact.
+  const inTranscription = $derived(uiStore.activeTab === 'converter');
+  const discoverBubble = $derived(discoveryPreviewStore.isPlaying ||
+    (uiStore.activeTab === 'discover' && discoveryPreviewStore.hasPreview && !transport.playRequested));
+  const transcriptionBubble = $derived(!inTranscription && !!converterStore.draft && transport.available && !discoverBubble);
+  const bubblePlaying = $derived(transcriptionBubble ? transport.playRequested : discoveryPreviewStore.isPlaying);
+  const bubbleLabel = $derived(transcriptionBubble
+    ? t(bubblePlaying ? 'converter.pausePreview' : 'converter.playPreview', { name: converterStore.draft?.name ?? '' })
+    : t(bubblePlaying ? 'discover.pausePreview' : 'discover.playPreview'));
+  const autoplay = $derived(!inTranscription && playbackStore.isAutoplayActive);
+  const shuffled = $derived(!inTranscription && playbackStore.isShuffled);
+  const listening = $derived(inTranscription || playbackStore.isListenMode);
+  const looping = $derived(inTranscription ? converterStore.transport.looping : playbackStore.loopMode !== 'off');
+  const autoplayLabel = $derived(!inTranscription && playbackStore.isAutoplayDisabledByLoop
+    ? t('player.autoplayDisabledByLoop') : t(autoplay ? 'player.autoplayOn' : 'player.autoplayOff'));
+  const previousLabel = $derived(t(inTranscription ? 'converter.jumpStart' : 'player.previous'));
+  const nextLabel = $derived(t(inTranscription ? 'converter.jumpEnd' : 'player.next'));
+  const loopLabel = $derived(inTranscription ? t(looping ? 'converter.loopOn' : 'converter.loopOff')
+    : t('player.loopMode', { mode: t('player.loop' + (playbackStore.loopMode === 'single' ? 'Single' : playbackStore.loopMode === 'all' ? 'All' : 'Off')) }));
+  let seekValue = $derived(original?.currentTimeSeconds ?? (seekingPreview ? discoveryPreviewStore.position : playbackStore.currentTimeSeconds));
+  let seekMax = $derived(original?.durationSeconds ?? (seekingPreview ? discoveryPreviewStore.duration : playbackStore.durationSeconds));
   let seekKey = $derived(
-    seekingPreview
+    original ? `converter:${original.draft?.id}` : seekingPreview
       ? `preview:${discoveryPreviewStore.sourceId}:${discoveryPreviewStore.item?.id ?? ''}`
       : playbackStore.activeSong?.id
   );
 
   function handleSeek(value: number, options?: { immediate?: boolean }) {
-    if (seekingPreview) discoveryPreviewStore.seek(value);
+    if (original) original.seek(value, isPreviewActive ? { immediate: false } : options);
+    else if (seekingPreview) discoveryPreviewStore.seek(value);
     else playbackStore.seek(value, options);
   }
-
-  $effect(() => {
-    previewBubbleVisible = shouldShowPreviewBubble;
-  });
 
   $effect(() => {
     if (playbackStore.isPlaying && discoveryPreviewStore.hasPreview) {
       discoveryPreviewStore.stop();
     }
+  });
+
+  // A running Converter audition can outlive its page.
+  $effect(() => {
+    if (transport.isPlaying) transport.setVolume(playbackStore.volume);
+  });
+  $effect(() => {
+    if ((transport.playRequested || transport.isScrubbing) && (playbackStore.isPlaying || discoveryPreviewStore.isPlaying)) transport.pause();
   });
 
   function previewBubble(_node: Element): TransitionConfig {
@@ -81,6 +105,7 @@
   }
 
   function togglePlay() {
+    if (mainPreview) return void mainPreview.togglePlay();
     if (!playbackStore.isPlaying && discoveryPreviewStore.hasPreview) {
       discoveryPreviewStore.stop();
     }
@@ -88,11 +113,13 @@
   }
 
   function handlePrev() {
-    playbackStore.prevTrack();
+    if (inTranscription) mainPreview?.seek(0, { immediate: true });
+    else playbackStore.prevTrack();
   }
 
   function handleNext() {
-    playbackStore.nextTrack();
+    if (inTranscription) mainPreview?.seek(mainPreview.durationSeconds, { immediate: true });
+    else playbackStore.nextTrack();
   }
 
   function toggleShuffle() {
@@ -100,7 +127,8 @@
   }
 
   function cycleLoopMode() {
-    playbackStore.cycleLoopMode();
+    if (inTranscription) converterStore.transport.looping = !looping;
+    else playbackStore.cycleLoopMode();
   }
 
   function toggleListenMode() {
@@ -125,33 +153,36 @@
       <button
         type="button"
         class="ctrl-btn icon-only autoplay-btn"
-        class:active={playbackStore.isAutoplayActive}
+        class:active={autoplay}
         onclick={toggleAutoplay}
-        disabled={playbackStore.isAutoplayDisabledByLoop}
-        aria-label={playbackStore.isAutoplayDisabledByLoop ? t('player.autoplayDisabledByLoop') : (playbackStore.isAutoplay ? t('player.autoplayOn') : t('player.autoplayOff'))}
-        aria-pressed={playbackStore.isAutoplayActive}
-        title={playbackStore.isAutoplayDisabledByLoop ? t('player.autoplayDisabledByLoop') : (playbackStore.isAutoplay ? t('player.autoplayOn') : t('player.autoplayOff'))}
+        disabled={inTranscription || playbackStore.isAutoplayDisabledByLoop}
+        aria-label={autoplayLabel}
+        aria-pressed={autoplay}
+        title={autoplayLabel}
       >
-        <FluentIcon name="Autoplay" size={16} active={playbackStore.isAutoplayActive} />
+        <FluentIcon name="Autoplay" size={16} active={autoplay} />
       </button>
 
       <!-- Shuffle -->
       <button
         class="ctrl-btn icon-only"
-        class:active={playbackStore.isShuffled}
+        class:active={shuffled}
         onclick={toggleShuffle}
-        disabled={playbackStore.queue.length <= 1 && !playbackStore.isAutoplayActive}
-        title={playbackStore.isShuffled ? t('player.shuffleOn') : t('player.shuffleOff')}
+        disabled={inTranscription || (playbackStore.queue.length <= 1 && !autoplay)}
+        aria-pressed={shuffled}
+        aria-label={t(shuffled ? 'player.shuffleOn' : 'player.shuffleOff')}
+        title={t(shuffled ? 'player.shuffleOn' : 'player.shuffleOff')}
       >
-        <FluentIcon name="Shuffle" size={14} active={playbackStore.isShuffled} />
+        <FluentIcon name="Shuffle" size={14} active={shuffled} />
       </button>
 
       <!-- Previous -->
       <button
         class="ctrl-btn icon-only"
         onclick={handlePrev}
-        disabled={!playbackStore.activeSong && playbackStore.queue.length === 0 && playbackStore.autoplayQueue.length === 0}
-        title={t('player.previous')}
+        disabled={inTranscription ? !mainPreview?.available : !playbackStore.activeSong && playbackStore.queue.length === 0 && playbackStore.autoplayQueue.length === 0}
+        aria-label={previousLabel}
+        title={previousLabel}
       >
         <FluentIcon name="Previous" size={14} />
       </button>
@@ -161,25 +192,27 @@
     <div class="play-main-wrap">
       <button
         class="play-main-btn"
-        class:playing={playbackStore.isPlaying}
+        class:transcription={inTranscription}
+        class:playing={playing}
         onclick={togglePlay}
-        disabled={!playbackStore.hasPlayableSong}
-        title={playbackStore.isPlaying ? t('player.pause') : t('player.play')}
+        disabled={mainPreview ? !mainPreview.available : !playbackStore.hasPlayableSong}
+        title={playing ? t('player.pause') : t('player.play')}
+        aria-label={playing ? t('player.pause') : t('player.play')}
       >
-        <PlayPauseIcon playing={playbackStore.isPlaying} size={16} />
+        <PlayPauseIcon {playing} size={16} />
       </button>
-      {#if previewBubbleVisible}
+      {#if discoverBubble || transcriptionBubble}
         <button
           type="button"
           class="preview-bubble-btn"
-          class:playing={discoveryPreviewStore.isPlaying}
-          onclick={() => discoveryPreviewStore.togglePlayPause()}
-          title={discoveryPreviewStore.isPlaying ? t('discover.pausePreview') : t('discover.playPreview')}
-          aria-label={discoveryPreviewStore.isPlaying ? t('discover.pausePreview') : t('discover.playPreview')}
+          class:playing={bubblePlaying}
+          onclick={() => transcriptionBubble ? transport.togglePlay() : discoveryPreviewStore.togglePlayPause()}
+          title={bubbleLabel}
+          aria-label={bubbleLabel}
           transition:previewBubble
         >
           <PlayPauseIcon
-            playing={discoveryPreviewStore.isPlaying}
+            playing={bubblePlaying}
             size={10}
             duration={animationStore.isOff ? 0 : animationStore.timing * 1.4}
           />
@@ -193,8 +226,9 @@
       <button
         class="ctrl-btn icon-only"
         onclick={handleNext}
-        disabled={!playbackStore.canGoNext}
-        title={t('player.next')}
+        disabled={inTranscription ? !mainPreview?.available : !playbackStore.canGoNext}
+        aria-label={nextLabel}
+        title={nextLabel}
       >
         <FluentIcon name="Next" size={14} />
       </button>
@@ -202,24 +236,26 @@
       <!-- Loop Mode -->
       <button
         class="ctrl-btn icon-only"
-        class:active={playbackStore.loopMode !== 'off'}
+        class:active={looping}
         onclick={cycleLoopMode}
-        title={t('player.loopMode', { mode: t('player.loop' + (playbackStore.loopMode === 'single' ? 'Single' : playbackStore.loopMode === 'all' ? 'All' : 'Off')) })}
+        aria-label={loopLabel}
+        aria-pressed={inTranscription ? looping : undefined}
+        title={loopLabel}
       >
-        <LoopIcon mode={playbackStore.loopMode} size={14} active={playbackStore.loopMode !== 'off'} />
+        <LoopIcon mode={inTranscription ? undefined : playbackStore.loopMode} size={14} active={looping} />
       </button>
 
       <!-- Listen Mode toggle using Headphones icon -->
       <button
         class="ctrl-btn icon-only listen-btn"
-        class:active={playbackStore.isListenMode}
-        disabled={playbackStore.listenModeLocked}
-        aria-pressed={playbackStore.isListenMode}
+        class:active={listening}
+        disabled={inTranscription || playbackStore.listenModeLocked}
+        aria-pressed={listening}
         aria-label={t('player.listenMode')}
         onclick={toggleListenMode}
-        title={playbackStore.listenModeLocked ? t('accessibility.locked') : playbackStore.isListenMode ? t('player.listenModeActive') : t('player.listenModeInactive')}
+        title={inTranscription ? t('converter.listenOnly') : playbackStore.listenModeLocked ? t('accessibility.locked') : listening ? t('player.listenModeActive') : t('player.listenModeInactive')}
       >
-        <FluentIcon name="Headphones" size={16} filled={playbackStore.isListenMode} />
+        <FluentIcon name="Headphones" size={16} filled={listening} />
       </button>
     </div>
   </div>
@@ -235,11 +271,12 @@
         songId={seekKey}
         value={seekValue}
         max={seekMax || 100}
-        disabled={seekingPreview ? !discoveryPreviewStore.duration : !playbackStore.activeSong}
-        tinted={seekingPreview}
+        disabled={original ? !original.available : seekingPreview ? !discoveryPreviewStore.duration : !playbackStore.activeSong}
+        tinted={!!original || seekingPreview}
         bind:previewValue
         bind:isPreviewActive
         onseek={handleSeek}
+        onchange={() => original?.endScrub()}
       />
     </div>
 
@@ -351,6 +388,9 @@
 
   .play-main-btn:is(:hover, :focus-visible):not(:disabled) {
     transform: scale(1.06);
+  }
+
+  .play-main-btn:not(.transcription):is(:hover, :focus-visible):not(:disabled) {
     background: #ffffff;
   }
 
@@ -363,6 +403,12 @@
     cursor: not-allowed;
   }
 
+  .play-main-btn.transcription,
+  .preview-bubble-btn {
+    background: var(--accent-color, var(--accent, #1DB954));
+    color: var(--bg-app, #000000);
+  }
+
   .preview-bubble-btn {
     position: absolute;
     right: -7px;
@@ -373,8 +419,6 @@
     padding: 0;
     border-radius: 50%;
     border: none;
-    background: var(--accent-color, var(--accent, #1DB954));
-    color: var(--bg-app, #000000);
     box-shadow: 0 0 0 2px var(--bg-app, #000000);
     display: flex;
     align-items: center;
@@ -383,8 +427,12 @@
     transition: transform var(--transition-fast, 0.14s ease), filter var(--transition-fast, 0.14s ease);
   }
 
-  .preview-bubble-btn:is(:hover, :focus-visible) {
+  .preview-bubble-btn:is(:hover, :focus-visible):not(:disabled) {
     transform: scale(1.08);
+  }
+
+  .play-main-btn.transcription:is(:hover, :focus-visible):not(:disabled),
+  .preview-bubble-btn:is(:hover, :focus-visible):not(:disabled) {
     filter: brightness(1.08);
   }
 

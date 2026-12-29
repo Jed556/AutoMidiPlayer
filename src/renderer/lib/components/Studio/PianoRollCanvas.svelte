@@ -5,12 +5,14 @@
   import { manualViewportPosition } from '../../utils/scrollPositions';
   import { uiStore } from '../../state/uiStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
+  import type { OriginalTransport } from '../../state/originalTransport.svelte';
   import { settingsStore } from '../../state/settingsStore.svelte';
   import { themeStore } from '../../state/themeStore.svelte';
   import { animationStore } from '../../state/animationStore.svelte';
   import { api } from '../../backend/index';
   import type { StudioRenderTrack } from './studioNotes';
-  import { noteStart, noteDuration } from '../../utils/noteIndex';
+  import { noteGrowth } from '../../utils/noteGrowth';
+  import { appendedNotes, noteStart, noteDuration } from '../../utils/noteIndex';
   import { getNoteTextColor } from '../../utils/noteAppearance';
   import { PianoStrikeEffects, type PianoStrike } from './pianoStrikeEffects';
   import { StudioZoom } from './studioZoom';
@@ -24,12 +26,14 @@
   } from './studioDisplay';
 
   interface Props {
+    preview?: OriginalTransport;
     renderTracks: StudioRenderTrack[];
     zoomX?: number;
     zoomY?: number;
     scrollX?: number;
     scrollY?: number;
     onScrollChange?: (scrollX: number, scrollY: number) => void;
+    onPlayheadPosition?: (x: number) => void;
     hoverTime?: number | null;
     isLockedToPlayhead?: boolean;
     highlightedTrackIndex?: number | null;
@@ -37,17 +41,21 @@
   }
 
   let {
+    preview,
     renderTracks,
     zoomX = $bindable(DEFAULT_UI_PREFERENCES.studio.zoomX), // pixels per second
     zoomY = $bindable(DEFAULT_UI_PREFERENCES.studio.zoomY), // pixels per semitone
     scrollX = $bindable(0),
     scrollY = $bindable(0),
     onScrollChange,
+    onPlayheadPosition,
     hoverTime = $bindable(null),
     isLockedToPlayhead = $bindable(DEFAULT_UI_PREFERENCES.studio.isLockedToPlayhead),
     highlightedTrackIndex = null,
     persistenceKey,
   }: Props = $props();
+
+  const transport = $derived(preview ?? playbackStore);
 
   function formatHoverTime(seconds: number): string {
     const m = Math.floor(seconds / 60);
@@ -66,7 +74,24 @@
   let motionQuery: MediaQueryList | null = null;
   const handleMotionChange = () => { reducedMotion = motionQuery?.matches ?? false; };
   let ctx: CanvasRenderingContext2D | null = null;
-  let animFrameId: number;
+  let animFrameId = 0;
+  let frameTime = 0;
+
+  function requestPaint() {
+    if (!ctx || !mounted || animFrameId || document.hidden || uiStore.activeTab !== (preview ? 'converter' : 'studio')) return;
+    animFrameId = requestAnimationFrame(render);
+  }
+
+  function visibilityChanged() {
+    if (document.hidden) {
+      cancelAnimationFrame(animFrameId);
+      animFrameId = 0;
+      strikeEffects?.clear();
+    } else {
+      dirty = true;
+      requestPaint();
+    }
+  }
 
   const KEY_WIDTH = 58;
   const MIN_PITCH = 21; // A0
@@ -81,6 +106,16 @@
   let overlayDirty = true;
   let renderedTime = NaN;
   let renderedTracks: StudioRenderTrack[] | undefined;
+  // While the playhead is still, keep existing pixels and repaint just the
+  // source-time range touched by new notes, including overlaps in other layers.
+  let damagedLeft = Infinity;
+  let damagedRight = -Infinity;
+
+  function damage(x: number, w: number) {
+    if (x > width || x + w < KEY_WIDTH) return;
+    damagedLeft = Math.min(damagedLeft, Math.floor(x) - 2);
+    damagedRight = Math.max(damagedRight, Math.ceil(x + w) + 2);
+  }
   let width = 0;
   let height = 0;
   let pixelRatio = 1;
@@ -102,13 +137,13 @@
     void scrollPositionStore.ready().then(() => {
       if (disposed) return;
       untrack(() => {
-        const saved = uiStore.studioFitSongId === playbackStore.activeSong?.id ? undefined : scrollPositionStore.get(key);
+        const saved = uiStore.studioFitSongId === transport.activeSong?.id ? undefined : scrollPositionStore.get(key);
         const containerH = canvasContainer?.clientHeight || 400;
         const maxY = Math.max(0, TOTAL_PITCHES * zoomY - containerH);
         scrollY = Math.min(maxY, saved?.y ?? Math.max(0, (MAX_PITCH - 60) * zoomY - containerH / 2));
-        const manualX = Math.min(Math.max(0, playbackStore.durationSeconds * zoomX), saved?.x ?? 0);
+        const manualX = Math.min(Math.max(0, transport.durationSeconds * zoomX), saved?.x ?? 0);
         scrollX = isLockedToPlayhead
-          ? Math.max(0, playbackStore.currentTimeSeconds * zoomX)
+          ? Math.max(0, transport.currentTimeSeconds * zoomX)
           : manualX;
         zoomYCenterFromTopTo = (scrollY + containerH / 2) / zoomY;
         zoomYCenterFromTopFrom = zoomYCenterFromTopTo;
@@ -116,6 +151,7 @@
         viewportInitialized = true;
         onScrollChange?.(scrollX, scrollY);
         dirty = true;
+        requestPaint();
       });
     });
     return () => {
@@ -142,18 +178,27 @@
   $effect(() => {
     uiStore.activeTab;
     zoomX; zoomY; scrollX; scrollY; isLockedToPlayhead;
-    renderTracks; themeStore.themeProgress; themeStore.accentColor;
+    themeStore.themeProgress; themeStore.accentColor;
     highlightedTrackIndex; animationStore.durationMs; reducedMotion; effectsEnabled; hoveredTarget;
-    playbackStore.currentTimeSeconds; playbackStore.isPlaying;
-    playbackStore.isScrubbing; playbackStore.activeNotes;
+    transport.currentTimeSeconds; transport.isPlaying;
+    transport.isScrubbing;
+    if (!preview) playbackStore.activeNotes;
     playbackStore.selectedMarkerId;
-    JSON.stringify(playbackStore.activeSong?.keyMarkers);
+    JSON.stringify(transport.activeSong?.keyMarkers);
     dirty = true;
+    requestPaint();
+  });
+
+  $effect(() => {
+    layeredTracks;
+    requestPaint();
   });
 
   $effect(() => {
     hoverTime; hoveredMarker; isDraggingMarker; dragCurrentTimeMs;
+    preview?.confirmedSeconds;
     overlayDirty = true;
+    requestPaint();
   });
 
   // Hover state
@@ -173,7 +218,7 @@
 
   // Automatically dismiss marker action popup during active playback or scrubbing
   $effect(() => {
-    if (playbackStore.isPlaying || playbackStore.isScrubbing) {
+    if (transport.isPlaying || transport.isScrubbing) {
       hideMarkerPopupImmediate();
     }
   });
@@ -210,7 +255,7 @@
       markerHideTimeout = null;
     }
     // Only show on hover, never when clicking or actively interacting
-    if (!isPointerDownMarker && !isDraggingMarker && !isMiddlePanning && !isPointerDownPlayhead && !isDraggingPlayhead && !playbackStore.isPlaying && !playbackStore.isScrubbing) {
+    if (!isPointerDownMarker && !isDraggingMarker && !isMiddlePanning && !isPointerDownPlayhead && !isDraggingPlayhead && !transport.isPlaying && !transport.isScrubbing) {
       activePopupMarker = marker;
     }
   }
@@ -277,7 +322,7 @@
 
     if (!zoomAnimationX.active) {
       zoomXAnchorTimeSec = isLockedToPlayhead
-        ? playbackStore.currentTimeSeconds
+        ? transport.currentTimeSeconds
         : Math.max(0, scrollX / (zoomX || 1));
     }
 
@@ -292,6 +337,7 @@
     }
 
     zoomAnimationX.start(zoomX, clamped, performance.now(), duration);
+    requestPaint();
   }
 
   export function zoomInX() {
@@ -349,6 +395,7 @@
     // A fit request can change the center while retaining the same key height.
     zoomAnimationY.cancel();
     zoomAnimationY.start(zoomY, clamped, performance.now(), duration);
+    requestPaint();
   }
 
   export function zoomInY() {
@@ -429,6 +476,7 @@
     pixelRatio = dpr;
     dirty = true;
     sizeDirty = true;
+    requestPaint();
   }
 
   function mountStrikeEffects(node: HTMLCanvasElement) {
@@ -464,8 +512,13 @@
   }
 
   function drawNote(context: CanvasRenderingContext2D, note: RollNote, track: StudioRenderTrack, renderTime: number, bounds = noteBounds(note)) {
-    const { x, y, w, h, radius } = bounds;
+    const { x, y, h } = bounds;
     if (y + h < 0 || y > height) return;
+    const growth = preview ? noteGrowth(note, frameTime, effectsEnabled ? animationStore.durationMs : 0) : 1;
+    if (growth < 1) damage(x, bounds.w);
+    const w = bounds.w * growth;
+    if (w <= 0) return;
+    const radius = Math.min(bounds.radius, w / 2);
     context.fillStyle = track.color;
     context.beginPath();
     context.roundRect(x, y, w, h, radius);
@@ -474,7 +527,7 @@
     if (renderTime >= start && renderTime < start + noteDuration(note)) {
       context.save();
       context.strokeStyle = track.color;
-      if (effectsEnabled && playbackStore.isPlaying) {
+      if (effectsEnabled && transport.isPlaying) {
         context.shadowColor = track.color;
         context.shadowBlur = 14;
       }
@@ -489,27 +542,55 @@
     }
   }
 
-  function render() {
+  function render(timestamp: number) {
+    animFrameId = 0;
     if (!ctx || !canvas || !canvasContainer) return;
-
-    animFrameId = requestAnimationFrame(render);
-    if (uiStore.activeTab !== 'studio' || width <= 0 || height <= 0 || document.hidden) {
+    // All callbacks painting this frame receive the same timestamp, including the waveform.
+    frameTime = timestamp;
+    if (uiStore.activeTab !== (preview ? 'converter' : 'studio') || width <= 0 || height <= 0 || document.hidden) {
       strikeEffects?.clear();
       return;
     }
     // Sample the clock before the idle guard. Returning to Studio must not
     // leave its bitmap at an old position if a reactive invalidation was missed.
-    const renderTime = playbackStore.getAnimatedTime();
-    if (renderTime !== renderedTime || layeredTracks !== renderedTracks) dirty = true;
-    if (viewportInitialized && uiStore.studioFitSongId === playbackStore.activeSong?.id) fitNewSong();
+    const renderTime = transport.getAnimatedTime();
+    if (renderTime !== renderedTime) dirty = true;
+    if (!dirty && renderedTracks !== layeredTracks) {
+      const additions = preview && !hoveredTarget ? appendedNotes(renderedTracks, layeredTracks) : null;
+      if (!additions) dirty = true;
+      else {
+        for (const notes of additions) {
+          for (const note of notes) {
+            const { x, w, y, h } = noteBounds(note);
+            if (y + h >= 0 && y <= height) damage(x, w);
+            // Active colors on the pinned keyboard may also have changed.
+            if (noteStart(note) <= renderTime && noteStart(note) + noteDuration(note) > renderTime) dirty = true;
+          }
+        }
+        renderedTracks = layeredTracks;
+      }
+    }
+    if (!preview && viewportInitialized && uiStore.studioFitSongId === transport.activeSong?.id) fitNewSong();
     // Advance and paint in one callback, using the current time rather than an
     // RAF timestamp that may predate a wheel event or another frame callback.
     advanceZoomAnimations(performance.now());
+    if (!preview || transport.isPlaying || zoomAnimationX.active || zoomAnimationY.active) requestPaint();
     if (sizeDirty) applyCanvasSize();
-    if (!dirty) {
-      if (overlayDirty) drawOverlay();
+    if (!dirty && damagedLeft >= damagedRight) {
+      if (overlayDirty) drawOverlay(renderTime);
       strikeEffects?.draw(performance.now());
       return;
+    }
+    const partial = !dirty && !hoveredTarget;
+    const left = partial ? Math.max(KEY_WIDTH + 1, damagedLeft) : KEY_WIDTH;
+    const right = partial ? Math.min(width, damagedRight) : width;
+    damagedLeft = Infinity;
+    damagedRight = -Infinity;
+    if (partial) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left, 0, Math.max(0, right - left), height);
+      ctx.clip();
     }
     dirty = false;
     renderedTime = renderTime;
@@ -520,7 +601,7 @@
       scrollX = Math.max(0, renderTime * zoomX);
     }
 
-    const song = playbackStore.activeSong;
+    const song = transport.activeSong;
     const tp = themeStore.themeProgress; // 0 = Dark, 1 = Light
     const accentColor = themeStore.accentColor || '#1db954';
 
@@ -675,7 +756,7 @@
           strikes.set(pitch, { id: `${track.index}:${note.id}`, x: strikeX, y, height: Math.max(2, zoomY - 2), color: track.color });
         }
       }
-      for (const note of track.between(startSec - 4 / zoomX, endSec)) {
+      for (const note of track.between(startSec + (left - KEY_WIDTH - 4) / zoomX, (scrollX + right - KEY_WIDTH) / zoomX)) {
         if (hover?.track === track && hover.note === note) continue;
         const bounds = noteBounds(note);
         // A complex clip on every note becomes expensive in a zoomed-out roll.
@@ -790,25 +871,42 @@
     ctx.stroke();
 
     if (strikes) {
-      strikeEffects?.update([...strikes.values()], renderTime, playbackStore.isPlaying && !playbackStore.isScrubbing, tp > 0.5);
+      strikeEffects?.update([...strikes.values()], renderTime, transport.isPlaying && !transport.isScrubbing, tp > 0.5);
       strikeEffects?.draw(performance.now());
     }
 
-    drawOverlay();
+    if (partial) ctx.restore();
+    if (!partial || overlayDirty) drawOverlay(renderTime);
+    if (dirty || damagedLeft < damagedRight) requestPaint();
   }
 
   // Cursor movement must not repaint thousands of notes just to move a guide.
   // Keep the playhead and marker badges here too, preserving their paint order.
-  function drawOverlay() {
+  function drawOverlay(renderTime: number) {
     const ctx = overlayCtx;
     if (!ctx) return;
     overlayDirty = false;
     ctx.clearRect(0, 0, width, height);
-    const renderTime = playbackStore.getAnimatedTime();
     const tp = themeStore.themeProgress;
     const accentColor = themeStore.accentColor || '#1db954';
-    const keyMarkers = playbackStore.activeSong?.keyMarkers || [];
+    const keyMarkers = transport.activeSong?.keyMarkers || [];
     const selectedMarkerId = playbackStore.selectedMarkerId;
+
+    const through = preview?.confirmedSeconds;
+    if (through != null && through > 0 && through < transport.durationSeconds) {
+      const edge = KEY_WIDTH + through * zoomX - scrollX;
+      if (edge > KEY_WIDTH && edge < width) {
+        ctx.save();
+        ctx.strokeStyle = accentColor;
+        ctx.globalAlpha = 0.65;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(edge, 0);
+        ctx.lineTo(edge, height);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     // 5.5 Draw Hover Guide Line & Timestamp Pill (theme-dependent, linked with TimelineScrubber)
     const isDark = tp < 0.5;
@@ -854,6 +952,8 @@
 
     // 6. Draw Playhead (theme-dependent: White in dark mode, Black in light mode matching WPF)
     const playheadX = KEY_WIDTH + (renderTime * zoomX) - scrollX;
+    // Share the exact pixel drawn this frame, relative to the time axis.
+    onPlayheadPosition?.(isLockedToPlayhead ? 0 : playheadX - KEY_WIDTH);
     if (!isLockedToPlayhead && playheadX >= KEY_WIDTH && playheadX <= width) {
       const playheadR = Math.round(255 - 231 * tp);
       const playheadG = Math.round(255 - 231 * tp);
@@ -913,7 +1013,7 @@
   }
 
   function hitTestMarker(canvasX: number, canvasY?: number): { marker: KeyChangeMarker; isBadge: boolean } | null {
-    const song = playbackStore.activeSong;
+    const song = transport.activeSong;
     if (!song?.keyMarkers) return null;
     for (const km of song.keyMarkers) {
       const isDragged = isDraggingMarker && km.id === draggedMarker?.id && dragCurrentTimeMs !== null;
@@ -933,6 +1033,7 @@
   }
 
   function auditionScrubNotes(currentSec: number) {
+    if (preview) return;
     const activePitches = new Set<number>();
     for (const track of renderTracks) {
       if (track.muted) continue;
@@ -1029,7 +1130,7 @@
 
       // Otherwise playhead click / scrub
       playheadScrubScrollX = scrollX;
-      playbackStore.beginScrub();
+      transport.beginScrub();
       isPointerDownPlayhead = true;
       isDraggingPlayhead = false;
       startPlayheadMouseX = e.clientX;
@@ -1072,7 +1173,7 @@
         hoverTime = null;
         const dx = e.clientX - dragStartMouseX;
         const dxSec = dx / zoomX;
-        const totalDur = playbackStore.durationSeconds || 120;
+        const totalDur = transport.durationSeconds || 120;
         const rawMs = Math.max(0, Math.min(totalDur * 1000, dragStartTimeMs + dxSec * 1000));
         // Snap to 10ms intervals
         const snappedMs = Math.round(rawMs / 10) * 10;
@@ -1099,10 +1200,10 @@
       hideMarkerPopupImmediate();
       hoverTime = null;
       updatePlayheadFromMouse(x, true);
-      auditionScrubNotes(playbackStore.currentTimeSeconds);
+      auditionScrubNotes(transport.currentTimeSeconds);
     } else {
       if (x >= KEY_WIDTH && x <= rect.width && y >= 0 && y <= rect.height) {
-        const totalDur = playbackStore.durationSeconds || 120;
+        const totalDur = transport.durationSeconds || 120;
         const targetX = x - KEY_WIDTH + scrollX;
         hoverTime = Math.max(0, Math.min(totalDur, targetX / zoomX));
       } else {
@@ -1132,9 +1233,9 @@
         const isSelected = playbackStore.toggleMarker(draggedMarker);
         const mTime = draggedMarker.time ?? (draggedMarker.timeMs / 1000);
         if (isSelected && !isPointerDownMarkerBadge) {
-          playbackStore.seek(mTime);
+          transport.seek(mTime);
         }
-      } else if (hasMarkerMoved && playbackStore.activeSong && dragCurrentTimeMs !== null) {
+      } else if (!preview && hasMarkerMoved && playbackStore.activeSong && dragCurrentTimeMs !== null) {
         // Drag completed with position change: commit once
         draggedMarker.timeMs = dragCurrentTimeMs;
         draggedMarker.time = dragCurrentTimeMs / 1000;
@@ -1151,7 +1252,7 @@
     dragCurrentTimeMs = null;
 
     isMiddlePanning = false;
-    if (isPointerDownPlayhead) playbackStore.endScrub();
+    if (isPointerDownPlayhead) transport.endScrub();
     isPointerDownPlayhead = false;
     isDraggingPlayhead = false;
     dirty = true;
@@ -1159,7 +1260,7 @@
   }
 
   function handleDblClick(e: MouseEvent) {
-    if (!canvas) return;
+    if (preview || !canvas) return;
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     if (x >= KEY_WIDTH) {
@@ -1173,7 +1274,8 @@
     const originX = isPointerDownPlayhead ? playheadScrubScrollX : scrollX;
     const targetX = canvasX - KEY_WIDTH + originX;
     const targetSec = Math.max(0, targetX / zoomX);
-    playbackStore.seek(targetSec, { immediate });
+    if (preview) preview.seek(targetSec);
+    else playbackStore.seek(targetSec, { immediate });
   }
 
   function detectNoteHover(canvasX: number, canvasY: number) {
@@ -1228,14 +1330,14 @@
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
       const step = e.shiftKey ? 5 : 1;
-      playbackStore.seek(Math.max(0, playbackStore.currentTimeSeconds - step));
+      transport.seek(Math.max(0, transport.currentTimeSeconds - step));
       return;
     }
 
     if (e.key === 'ArrowRight') {
       e.preventDefault();
       const step = e.shiftKey ? 5 : 1;
-      playbackStore.seek(Math.min(playbackStore.durationSeconds, playbackStore.currentTimeSeconds + step));
+      transport.seek(Math.min(transport.durationSeconds, transport.currentTimeSeconds + step));
       return;
     }
 
@@ -1315,7 +1417,7 @@
     if (e.key === 'Home') {
       e.preventDefault();
       cancelZoomAnimations();
-      playbackStore.seek(0);
+      transport.seek(0);
       scrollX = 0;
       onScrollChange?.(scrollX, scrollY);
       return;
@@ -1323,7 +1425,7 @@
 
     if (e.key === 'End') {
       e.preventDefault();
-      playbackStore.seek(playbackStore.durationSeconds);
+      transport.seek(transport.durationSeconds);
       return;
     }
   }
@@ -1357,7 +1459,7 @@
     window.addEventListener('blur', handleMouseUp);
     window.addEventListener('keydown', handleGlobalKeyDown);
     window.addEventListener('keyup', handleGlobalKeyUp);
-    animFrameId = requestAnimationFrame(render);
+    document.addEventListener('visibilitychange', visibilityChanged);
 
     // Initial center around pitch 60
     const initialCenterPitch = 60;
@@ -1366,9 +1468,12 @@
     zoomYCenterFromTopTo = MAX_PITCH - initialCenterPitch + 0.5;
     zoomYCenterFromTopFrom = zoomYCenterFromTopTo;
     mounted = true;
+    requestPaint();
   });
 
   onDestroy(() => {
+    mounted = false;
+    document.removeEventListener('visibilitychange', visibilityChanged);
     cancelZoomAnimations();
     motionQuery?.removeEventListener('change', handleMotionChange);
     hideMarkerPopupImmediate();

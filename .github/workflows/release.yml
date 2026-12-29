@@ -152,7 +152,7 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             bundles: nsis
-          - os: ubuntu-22.04
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             bundles: appimage,deb
           - os: macos-15
@@ -198,6 +198,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf libasound2-dev libudev-dev libdbus-1-dev libx11-dev libxtst-dev libxi-dev libxkbcommon-dev
       - run: pnpm install --frozen-lockfile
+      - name: Build the packaged transcription worker
+        uses: ./.github/actions/desktop-transcriber
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ''
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+          APPLE_CERTIFICATE: ''
+          APPLE_CERTIFICATE_PASSWORD: ''
+          APPLE_PASSWORD: ''
       - name: Test startup and updater behavior
         run: node --test tests/update.test.mjs tests/startup.test.mjs
       - name: Validate versions and stage bundled notices
@@ -211,6 +219,7 @@ jobs:
       - name: Configure Windows signing
         if: runner.os == 'Windows'
         env:
+          TARGET: ${{ matrix.target }}
           CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
           CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         shell: pwsh
@@ -225,6 +234,10 @@ jobs:
               $config.bundle.windows.certificateThumbprint = $certificate.Thumbprint
               $config.bundle.windows.digestAlgorithm = 'sha256'
               $config.bundle.windows.timestampUrl = 'http://timestamp.digicert.com'
+              $worker = "src-tauri/binaries/amp-muscriptor-$env:TARGET.exe"
+              $signed = Set-AuthenticodeSignature -FilePath $worker -Certificate $certificate -HashAlgorithm SHA256 -TimestampServer $config.bundle.windows.timestampUrl
+              if ($signed.Status -ne 'Valid') { throw $signed.StatusMessage }
+              "AMP_WINDOWS_SIGNER=$($certificate.Thumbprint)" >> $env:GITHUB_ENV
             } finally { Remove-Item -LiteralPath $pfxPath -Force }
           }
           New-Item -ItemType Directory -Path dist -Force | Out-Null
@@ -269,6 +282,13 @@ jobs:
           TARGET: ${{ matrix.target }}
         shell: bash
         run: node scripts/package-release.mjs stage "$VERSION" "$TARGET"
+      - name: Verify actual portable update and rollback
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:AMP_PORTABLE_ZIP = (Get-Item dist/release-assets/*-portable.zip).FullName
+          $env:__COMPAT_LAYER = 'RunAsInvoker'
+          cargo test --locked -p auto-midi-player --lib packaged_portable_converter -- --ignored
       - uses: actions/upload-artifact@v7
         with:
           name: packages-${{ matrix.target }}

@@ -14,6 +14,6 @@ export const OPEN_SOURCE_LICENSES: LicenseInfo[] = [
 // Keep the default list focused on direct runtime dependencies and credits.
 // All native and transitive notices remain available in the full list.
 export const PRIMARY_OPEN_SOURCE_LICENSES = OPEN_SOURCE_LICENSES.filter(entry =>
-  !entry.kind || entry.kind === 'attribution' || entry.kind === 'resource'
+  !entry.kind || entry.kind === 'attribution' || entry.kind === 'resource' || entry.kind === 'model'
   || (entry.kind === 'javascript' && Object.hasOwn(dependencies, entry.name))
 );

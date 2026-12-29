@@ -10,8 +10,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 
 ## Library index
 
-<!-- amp-license: {"name":"@fluentui/svg-icons","version":"1.1.347","licenseName":"MIT","url":"https://github.com/microsoft/fluentui-system-icons","kind":"javascript","notice":"Upstream LICENSE: https://github.com/microsoft/fluentui-system-icons/blob/main/LICENSE; omitted from the npm archive.","textId":"d2773ab0b396d40041d7"} -->
-### @fluentui/svg-icons 1.1.347
+<!-- amp-license: {"name":"@fluentui/svg-icons","version":"1.1.348","licenseName":"MIT","url":"https://github.com/microsoft/fluentui-system-icons","kind":"javascript","notice":"Upstream LICENSE: https://github.com/microsoft/fluentui-system-icons/blob/main/LICENSE; omitted from the npm archive.","textId":"d2773ab0b396d40041d7"} -->
+### @fluentui/svg-icons 1.1.348
 
 - License: MIT
 - Repository/source: [https://github.com/microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons)
@@ -171,40 +171,40 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [442d0fe8507a9593f9db](#notice-442d0fe8507a9593f9db)
 
-<!-- amp-license: {"name":"anstream","version":"1.0.0","licenseName":"MIT","url":"https://github.com/rust-cli/anstyle","kind":"rust","textId":"4498464c2864825d7bb4"} -->
-### anstream 1.0.0
+<!-- amp-license: {"name":"anstream","version":"1.0.1","licenseName":"MIT","url":"https://github.com/rust-cli/anstyle","kind":"rust","textId":"4498464c2864825d7bb4"} -->
+### anstream 1.0.1
 
 - License: MIT
 - Repository/source: [https://github.com/rust-cli/anstyle](https://github.com/rust-cli/anstyle)
 - Category: rust
 - Full notice: [4498464c2864825d7bb4](#notice-4498464c2864825d7bb4)
 
-<!-- amp-license: {"name":"anstyle","version":"1.0.14","licenseName":"MIT","url":"https://github.com/rust-cli/anstyle","kind":"rust","textId":"4498464c2864825d7bb4"} -->
-### anstyle 1.0.14
+<!-- amp-license: {"name":"anstyle","version":"1.0.15","licenseName":"MIT","url":"https://github.com/rust-cli/anstyle","kind":"rust","textId":"4498464c2864825d7bb4"} -->
+### anstyle 1.0.15
 
 - License: MIT
 - Repository/source: [https://github.com/rust-cli/anstyle](https://github.com/rust-cli/anstyle)
 - Category: rust
 - Full notice: [4498464c2864825d7bb4](#notice-4498464c2864825d7bb4)
 
-<!-- amp-license: {"name":"anstyle-parse","version":"1.0.0","licenseName":"MIT","url":"https://github.com/rust-cli/anstyle","kind":"rust","textId":"4498464c2864825d7bb4"} -->
-### anstyle-parse 1.0.0
+<!-- amp-license: {"name":"anstyle-parse","version":"1.0.1","licenseName":"MIT","url":"https://github.com/rust-cli/anstyle","kind":"rust","textId":"4498464c2864825d7bb4"} -->
+### anstyle-parse 1.0.1
 
 - License: MIT
 - Repository/source: [https://github.com/rust-cli/anstyle](https://github.com/rust-cli/anstyle)
 - Category: rust
 - Full notice: [4498464c2864825d7bb4](#notice-4498464c2864825d7bb4)
 
-<!-- amp-license: {"name":"anstyle-query","version":"1.1.5","licenseName":"MIT","url":"https://github.com/rust-cli/anstyle","kind":"rust","textId":"4498464c2864825d7bb4"} -->
-### anstyle-query 1.1.5
+<!-- amp-license: {"name":"anstyle-query","version":"1.1.6","licenseName":"MIT","url":"https://github.com/rust-cli/anstyle","kind":"rust","textId":"4498464c2864825d7bb4"} -->
+### anstyle-query 1.1.6
 
 - License: MIT
 - Repository/source: [https://github.com/rust-cli/anstyle](https://github.com/rust-cli/anstyle)
 - Category: rust
 - Full notice: [4498464c2864825d7bb4](#notice-4498464c2864825d7bb4)
 
-<!-- amp-license: {"name":"anstyle-wincon","version":"3.0.11","licenseName":"MIT","url":"https://github.com/rust-cli/anstyle","kind":"rust","textId":"4498464c2864825d7bb4"} -->
-### anstyle-wincon 3.0.11
+<!-- amp-license: {"name":"anstyle-wincon","version":"3.0.12","licenseName":"MIT","url":"https://github.com/rust-cli/anstyle","kind":"rust","textId":"4498464c2864825d7bb4"} -->
+### anstyle-wincon 3.0.12
 
 - License: MIT
 - Repository/source: [https://github.com/rust-cli/anstyle](https://github.com/rust-cli/anstyle)
@@ -275,8 +275,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"async-process","version":"2.5.0","licenseName":"MIT","url":"https://github.com/smol-rs/async-process","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### async-process 2.5.0
+<!-- amp-license: {"name":"async-process","version":"2.6.0","licenseName":"MIT","url":"https://github.com/smol-rs/async-process","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### async-process 2.6.0
 
 - License: MIT
 - Repository/source: [https://github.com/smol-rs/async-process](https://github.com/smol-rs/async-process)
@@ -291,16 +291,16 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"async-signal","version":"0.2.14","licenseName":"MIT","url":"https://github.com/smol-rs/async-signal","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### async-signal 0.2.14
+<!-- amp-license: {"name":"async-signal","version":"0.2.15","licenseName":"MIT","url":"https://github.com/smol-rs/async-signal","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### async-signal 0.2.15
 
 - License: MIT
 - Repository/source: [https://github.com/smol-rs/async-signal](https://github.com/smol-rs/async-signal)
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"async-task","version":"4.7.1","licenseName":"MIT","url":"https://github.com/smol-rs/async-task","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### async-task 4.7.1
+<!-- amp-license: {"name":"async-task","version":"4.8.0","licenseName":"MIT","url":"https://github.com/smol-rs/async-task","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### async-task 4.8.0
 
 - License: MIT
 - Repository/source: [https://github.com/smol-rs/async-task](https://github.com/smol-rs/async-task)
@@ -419,8 +419,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [5ff5253f2cb9347c4b3b](#notice-5ff5253f2cb9347c4b3b)
 
-<!-- amp-license: {"name":"block-buffer","version":"0.12.1","licenseName":"MIT","url":"https://github.com/RustCrypto/utils","kind":"rust","textId":"775a3e20a9af71609927"} -->
-### block-buffer 0.12.1
+<!-- amp-license: {"name":"block-buffer","version":"0.12.2","licenseName":"MIT","url":"https://github.com/RustCrypto/utils","kind":"rust","textId":"775a3e20a9af71609927"} -->
+### block-buffer 0.12.2
 
 - License: MIT
 - Repository/source: [https://github.com/RustCrypto/utils](https://github.com/RustCrypto/utils)
@@ -451,8 +451,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"brotli","version":"9.1.3","licenseName":"BSD-3-Clause AND MIT","url":"https://github.com/dropbox/rust-brotli","kind":"rust","textId":"39ec3e0953f05605efe5"} -->
-### brotli 9.1.3
+<!-- amp-license: {"name":"brotli","version":"9.1.6","licenseName":"BSD-3-Clause AND MIT","url":"https://github.com/dropbox/rust-brotli","kind":"rust","textId":"39ec3e0953f05605efe5"} -->
+### brotli 9.1.6
 
 - License: BSD-3-Clause AND MIT
 - Repository/source: [https://github.com/dropbox/rust-brotli](https://github.com/dropbox/rust-brotli)
@@ -466,6 +466,14 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Repository/source: [https://github.com/dropbox/rust-brotli-decompressor](https://github.com/dropbox/rust-brotli-decompressor)
 - Category: rust
 - Full notice: [07c7993a082dd28479b2](#notice-07c7993a082dd28479b2)
+
+<!-- amp-license: {"name":"bytemuck","version":"1.25.2","licenseName":"MIT","url":"https://github.com/Lokathor/bytemuck","kind":"rust","textId":"dfbd1c2a36dcf9af64e3"} -->
+### bytemuck 1.25.2
+
+- License: MIT
+- Repository/source: [https://github.com/Lokathor/bytemuck](https://github.com/Lokathor/bytemuck)
+- Category: rust
+- Full notice: [dfbd1c2a36dcf9af64e3](#notice-dfbd1c2a36dcf9af64e3)
 
 <!-- amp-license: {"name":"byteorder","version":"1.5.1","licenseName":"MIT","url":"https://github.com/BurntSushi/byteorder","kind":"rust","textId":"154c1af2b38e25e5c186"} -->
 ### byteorder 1.5.1
@@ -555,8 +563,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [1038b7737a0a04bd9268](#notice-1038b7737a0a04bd9268)
 
-<!-- amp-license: {"name":"chrono","version":"0.4.45","licenseName":"MIT","url":"https://github.com/chronotope/chrono","kind":"rust","textId":"07c7993a082dd28479b2"} -->
-### chrono 0.4.45
+<!-- amp-license: {"name":"chrono","version":"0.4.46","licenseName":"MIT","url":"https://github.com/chronotope/chrono","kind":"rust","textId":"07c7993a082dd28479b2"} -->
+### chrono 0.4.46
 
 - License: MIT
 - Repository/source: [https://github.com/chronotope/chrono](https://github.com/chronotope/chrono)
@@ -579,8 +587,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: javascript
 - Full notice: [3d5b63706380c8c746b8](#notice-3d5b63706380c8c746b8)
 
-<!-- amp-license: {"name":"colorchoice","version":"1.0.5","licenseName":"MIT","url":"https://github.com/rust-cli/anstyle","kind":"rust","textId":"4498464c2864825d7bb4"} -->
-### colorchoice 1.0.5
+<!-- amp-license: {"name":"colorchoice","version":"1.0.6","licenseName":"MIT","url":"https://github.com/rust-cli/anstyle","kind":"rust","textId":"4498464c2864825d7bb4"} -->
+### colorchoice 1.0.6
 
 - License: MIT
 - Repository/source: [https://github.com/rust-cli/anstyle](https://github.com/rust-cli/anstyle)
@@ -611,21 +619,13 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [c274f80372d90c012937](#notice-c274f80372d90c012937)
 
-<!-- amp-license: {"name":"cookie","version":"0.18.3","licenseName":"MIT","url":"https://github.com/SergioBenitez/cookie-rs","kind":"rust","textId":"47c8d25246e6cb7b53b7"} -->
-### cookie 0.18.3
+<!-- amp-license: {"name":"cookie","version":"0.18.4","licenseName":"MIT","url":"https://github.com/SergioBenitez/cookie-rs","kind":"rust","textId":"47c8d25246e6cb7b53b7"} -->
+### cookie 0.18.4
 
 - License: MIT
 - Repository/source: [https://github.com/SergioBenitez/cookie-rs](https://github.com/SergioBenitez/cookie-rs)
 - Category: rust
 - Full notice: [47c8d25246e6cb7b53b7](#notice-47c8d25246e6cb7b53b7)
-
-<!-- amp-license: {"name":"core-foundation","version":"0.9.4","licenseName":"MIT","url":"https://github.com/servo/core-foundation-rs","kind":"rust","textId":"3bfacc197ff245b62178"} -->
-### core-foundation 0.9.4
-
-- License: MIT
-- Repository/source: [https://github.com/servo/core-foundation-rs](https://github.com/servo/core-foundation-rs)
-- Category: rust
-- Full notice: [3bfacc197ff245b62178](#notice-3bfacc197ff245b62178)
 
 <!-- amp-license: {"name":"core-foundation","version":"0.10.1","licenseName":"MIT","url":"https://github.com/servo/core-foundation-rs","kind":"rust","textId":"3bfacc197ff245b62178"} -->
 ### core-foundation 0.10.1
@@ -699,8 +699,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [6334e52844d698f528b9](#notice-6334e52844d698f528b9)
 
-<!-- amp-license: {"name":"cpufeatures","version":"0.3.1","licenseName":"MIT","url":"https://github.com/RustCrypto/utils","kind":"rust","textId":"ea753cf1e3ec3e02b9f8"} -->
-### cpufeatures 0.3.1
+<!-- amp-license: {"name":"cpufeatures","version":"0.3.2","licenseName":"MIT","url":"https://github.com/RustCrypto/utils","kind":"rust","textId":"ea753cf1e3ec3e02b9f8"} -->
+### cpufeatures 0.3.2
 
 - License: MIT
 - Repository/source: [https://github.com/RustCrypto/utils](https://github.com/RustCrypto/utils)
@@ -779,16 +779,16 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
 
-<!-- amp-license: {"name":"ctor","version":"1.0.14","licenseName":"MIT","url":"https://github.com/mmastrac/linktime","kind":"rust","textId":"bccaa8b6c09f94e81f06"} -->
-### ctor 1.0.14
+<!-- amp-license: {"name":"ctor","version":"1.0.15","licenseName":"MIT","url":"https://github.com/mmastrac/linktime","kind":"rust","textId":"bccaa8b6c09f94e81f06"} -->
+### ctor 1.0.15
 
 - License: MIT
 - Repository/source: [https://github.com/mmastrac/linktime](https://github.com/mmastrac/linktime)
 - Category: rust
 - Full notice: [bccaa8b6c09f94e81f06](#notice-bccaa8b6c09f94e81f06)
 
-<!-- amp-license: {"name":"ctrlc","version":"3.5.3","licenseName":"MIT","url":"https://github.com/Detegr/rust-ctrlc","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### ctrlc 3.5.3
+<!-- amp-license: {"name":"ctrlc","version":"3.5.4","licenseName":"MIT","url":"https://github.com/Detegr/rust-ctrlc","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### ctrlc 3.5.4
 
 - License: MIT
 - Repository/source: [https://github.com/Detegr/rust-ctrlc](https://github.com/Detegr/rust-ctrlc)
@@ -835,8 +835,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [de3911c2d98c8bd2d701](#notice-de3911c2d98c8bd2d701)
 
-<!-- amp-license: {"name":"dbus-secret-service","version":"4.2.0","licenseName":"MIT","url":"https://github.com/open-source-cooperative/dbus-secret-service","kind":"rust","textId":"cef8c2ddacb45ebd44ba"} -->
-### dbus-secret-service 4.2.0
+<!-- amp-license: {"name":"dbus-secret-service","version":"4.2.1","licenseName":"MIT","url":"https://github.com/open-source-cooperative/dbus-secret-service","kind":"rust","textId":"cef8c2ddacb45ebd44ba"} -->
+### dbus-secret-service 4.2.1
 
 - License: MIT
 - Repository/source: [https://github.com/open-source-cooperative/dbus-secret-service](https://github.com/open-source-cooperative/dbus-secret-service)
@@ -1059,8 +1059,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [4498464c2864825d7bb4](#notice-4498464c2864825d7bb4)
 
-<!-- amp-license: {"name":"env_logger","version":"0.11.12","licenseName":"MIT","url":"https://github.com/rust-cli/env_logger","kind":"rust","textId":"4498464c2864825d7bb4"} -->
-### env_logger 0.11.12
+<!-- amp-license: {"name":"env_logger","version":"0.11.13","licenseName":"MIT","url":"https://github.com/rust-cli/env_logger","kind":"rust","textId":"4498464c2864825d7bb4"} -->
+### env_logger 0.11.13
 
 - License: MIT
 - Repository/source: [https://github.com/rust-cli/env_logger](https://github.com/rust-cli/env_logger)
@@ -1075,8 +1075,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [4428cd87371acbd49f9f](#notice-4428cd87371acbd49f9f)
 
-<!-- amp-license: {"name":"erased-serde","version":"0.4.11","licenseName":"MIT","url":"https://github.com/dtolnay/erased-serde","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### erased-serde 0.4.11
+<!-- amp-license: {"name":"erased-serde","version":"0.4.12","licenseName":"MIT","url":"https://github.com/dtolnay/erased-serde","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### erased-serde 0.4.12
 
 - License: MIT
 - Repository/source: [https://github.com/dtolnay/erased-serde](https://github.com/dtolnay/erased-serde)
@@ -1122,6 +1122,14 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Repository/source: [https://github.com/smol-rs/event-listener-strategy](https://github.com/smol-rs/event-listener-strategy)
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
+
+<!-- amp-license: {"name":"extended","version":"0.1.0","licenseName":"MIT","url":"https://github.com/depp/extended-rs","kind":"rust","textId":"968761f09aa830eeafba"} -->
+### extended 0.1.0
+
+- License: MIT
+- Repository/source: [https://github.com/depp/extended-rs](https://github.com/depp/extended-rs)
+- Category: rust
+- Full notice: [968761f09aa830eeafba](#notice-968761f09aa830eeafba)
 
 <!-- amp-license: {"name":"fallible-iterator","version":"0.3.0","licenseName":"MIT","url":"https://github.com/sfackler/rust-fallible-iterator","kind":"rust","textId":"2ff0b8901359ce9bb419"} -->
 ### fallible-iterator 0.3.0
@@ -1283,8 +1291,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [b420d8add23b5cf7663f](#notice-b420d8add23b5cf7663f)
 
-<!-- amp-license: {"name":"futures-lite","version":"2.6.1","licenseName":"MIT","url":"https://github.com/smol-rs/futures-lite","kind":"rust","textId":"b3d13bd33c39ccecefdd"} -->
-### futures-lite 2.6.1
+<!-- amp-license: {"name":"futures-lite","version":"2.7.0","licenseName":"MIT","url":"https://github.com/smol-rs/futures-lite","kind":"rust","textId":"b3d13bd33c39ccecefdd"} -->
+### futures-lite 2.7.0
 
 - License: MIT
 - Repository/source: [https://github.com/smol-rs/futures-lite](https://github.com/smol-rs/futures-lite)
@@ -1428,16 +1436,32 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [73af2019a565c0e6d05a](#notice-73af2019a565c0e6d05a)
 
-<!-- amp-license: {"name":"getrandom","version":"0.4.3","licenseName":"MIT","url":"https://github.com/rust-random/getrandom","kind":"rust","textId":"94b1870d380ccf537d5b"} -->
-### getrandom 0.4.3
+<!-- amp-license: {"name":"getrandom","version":"0.4.4","licenseName":"MIT","url":"https://github.com/rust-random/getrandom","kind":"rust","textId":"94b1870d380ccf537d5b"} -->
+### getrandom 0.4.4
 
 - License: MIT
 - Repository/source: [https://github.com/rust-random/getrandom](https://github.com/rust-random/getrandom)
 - Category: rust
 - Full notice: [94b1870d380ccf537d5b](#notice-94b1870d380ccf537d5b)
 
-<!-- amp-license: {"name":"gimli","version":"0.34.0","licenseName":"MIT","url":"https://github.com/gimli-rs/gimli","kind":"rust","textId":"033a9383ff21d1e4811d"} -->
-### gimli 0.34.0
+<!-- amp-license: {"name":"ggml","version":"5bc17c9d1a47","url":"https://github.com/DamRsn/ggml/tree/5bc17c9d1a47f40804b7e3023c2c09b2bdeb0a5f","licenseName":"MIT","kind":"resource","textId":"3468798dd4eb1badf2d6"} -->
+### ggml 5bc17c9d1a47
+
+- License: MIT
+- Repository/source: [https://github.com/DamRsn/ggml/tree/5bc17c9d1a47f40804b7e3023c2c09b2bdeb0a5f](https://github.com/DamRsn/ggml/tree/5bc17c9d1a47f40804b7e3023c2c09b2bdeb0a5f)
+- Category: resource
+- Full notice: [3468798dd4eb1badf2d6](#notice-3468798dd4eb1badf2d6)
+
+<!-- amp-license: {"name":"ggml-static","version":"bfe846bf4f2a","url":"https://github.com/DamRsn/ggml-static/tree/bfe846bf4f2ab9bc70e3d1d3e8ebb3bd7797a890","licenseName":"MIT","kind":"resource","textId":"a75455dd20408f62bcea"} -->
+### ggml-static bfe846bf4f2a
+
+- License: MIT
+- Repository/source: [https://github.com/DamRsn/ggml-static/tree/bfe846bf4f2ab9bc70e3d1d3e8ebb3bd7797a890](https://github.com/DamRsn/ggml-static/tree/bfe846bf4f2ab9bc70e3d1d3e8ebb3bd7797a890)
+- Category: resource
+- Full notice: [a75455dd20408f62bcea](#notice-a75455dd20408f62bcea)
+
+<!-- amp-license: {"name":"gimli","version":"0.34.1","licenseName":"MIT","url":"https://github.com/gimli-rs/gimli","kind":"rust","textId":"033a9383ff21d1e4811d"} -->
+### gimli 0.34.1
 
 - License: MIT
 - Repository/source: [https://github.com/gimli-rs/gimli](https://github.com/gimli-rs/gimli)
@@ -1540,8 +1564,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [ae9791f02f2bbe0ce17b](#notice-ae9791f02f2bbe0ce17b)
 
-<!-- amp-license: {"name":"hashlink","version":"0.12.2","licenseName":"MIT","url":"https://github.com/djc/hashlink","kind":"rust","textId":"e915669a595b11a20087"} -->
-### hashlink 0.12.2
+<!-- amp-license: {"name":"hashlink","version":"0.12.3","licenseName":"MIT","url":"https://github.com/djc/hashlink","kind":"rust","textId":"e915669a595b11a20087"} -->
+### hashlink 0.12.3
 
 - License: MIT
 - Repository/source: [https://github.com/djc/hashlink](https://github.com/djc/hashlink)
@@ -1636,32 +1660,32 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [8502803cebb30a728a75](#notice-8502803cebb30a728a75)
 
-<!-- amp-license: {"name":"httpdate","version":"1.0.3","licenseName":"MIT","url":"https://github.com/pyfisch/httpdate","kind":"rust","textId":"8ee77b53f70150c23a51"} -->
-### httpdate 1.0.3
+<!-- amp-license: {"name":"httpdate","version":"1.0.4","licenseName":"MIT","url":"https://github.com/pyfisch/httpdate","kind":"rust","textId":"8ee77b53f70150c23a51"} -->
+### httpdate 1.0.4
 
 - License: MIT
 - Repository/source: [https://github.com/pyfisch/httpdate](https://github.com/pyfisch/httpdate)
 - Category: rust
 - Full notice: [8ee77b53f70150c23a51](#notice-8ee77b53f70150c23a51)
 
-<!-- amp-license: {"name":"hybrid-array","version":"0.4.15","licenseName":"MIT","url":"https://github.com/RustCrypto/hybrid-array","kind":"rust","textId":"a1aa15c3898d79b73999"} -->
-### hybrid-array 0.4.15
+<!-- amp-license: {"name":"hybrid-array","version":"0.4.16","licenseName":"MIT","url":"https://github.com/RustCrypto/hybrid-array","kind":"rust","textId":"a1aa15c3898d79b73999"} -->
+### hybrid-array 0.4.16
 
 - License: MIT
 - Repository/source: [https://github.com/RustCrypto/hybrid-array](https://github.com/RustCrypto/hybrid-array)
 - Category: rust
 - Full notice: [a1aa15c3898d79b73999](#notice-a1aa15c3898d79b73999)
 
-<!-- amp-license: {"name":"hyper","version":"1.13.0","licenseName":"MIT","url":"https://github.com/hyperium/hyper","kind":"rust","textId":"05f344491a7d18e1a318"} -->
-### hyper 1.13.0
+<!-- amp-license: {"name":"hyper","version":"1.13.1","licenseName":"MIT","url":"https://github.com/hyperium/hyper","kind":"rust","textId":"05f344491a7d18e1a318"} -->
+### hyper 1.13.1
 
 - License: MIT
 - Repository/source: [https://github.com/hyperium/hyper](https://github.com/hyperium/hyper)
 - Category: rust
 - Full notice: [05f344491a7d18e1a318](#notice-05f344491a7d18e1a318)
 
-<!-- amp-license: {"name":"hyper-rustls","version":"0.27.10","licenseName":"MIT","url":"https://github.com/rustls/hyper-rustls","kind":"rust","textId":"a3320aa8d192a02cc2c9"} -->
-### hyper-rustls 0.27.10
+<!-- amp-license: {"name":"hyper-rustls","version":"0.27.11","licenseName":"MIT","url":"https://github.com/rustls/hyper-rustls","kind":"rust","textId":"a3320aa8d192a02cc2c9"} -->
+### hyper-rustls 0.27.11
 
 - License: MIT
 - Repository/source: [https://github.com/rustls/hyper-rustls](https://github.com/rustls/hyper-rustls)
@@ -1676,8 +1700,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [ef31af832fed9fa9d86f](#notice-ef31af832fed9fa9d86f)
 
-<!-- amp-license: {"name":"hyper-util","version":"0.1.21","licenseName":"MIT","url":"https://github.com/hyperium/hyper-util","kind":"rust","textId":"e7d622e4783e8c97aba7"} -->
-### hyper-util 0.1.21
+<!-- amp-license: {"name":"hyper-util","version":"0.1.22","licenseName":"MIT","url":"https://github.com/hyperium/hyper-util","kind":"rust","textId":"e7d622e4783e8c97aba7"} -->
+### hyper-util 0.1.22
 
 - License: MIT
 - Repository/source: [https://github.com/hyperium/hyper-util](https://github.com/hyperium/hyper-util)
@@ -1796,8 +1820,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [07c7993a082dd28479b2](#notice-07c7993a082dd28479b2)
 
-<!-- amp-license: {"name":"indexmap","version":"2.14.2","licenseName":"MIT","url":"https://github.com/indexmap-rs/indexmap","kind":"rust","textId":"4f2ac128e429d9646bf4"} -->
-### indexmap 2.14.2
+<!-- amp-license: {"name":"indexmap","version":"2.15.0","licenseName":"MIT","url":"https://github.com/indexmap-rs/indexmap","kind":"rust","textId":"4f2ac128e429d9646bf4"} -->
+### indexmap 2.15.0
 
 - License: MIT
 - Repository/source: [https://github.com/indexmap-rs/indexmap](https://github.com/indexmap-rs/indexmap)
@@ -1885,16 +1909,16 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [4603441e4a5a2a389f21](#notice-4603441e4a5a2a389f21)
 
-<!-- amp-license: {"name":"jiff","version":"1.1.0","licenseName":"MIT","url":"https://github.com/BurntSushi/jiff","kind":"rust","textId":"154c1af2b38e25e5c186"} -->
-### jiff 1.1.0
+<!-- amp-license: {"name":"jiff","version":"1.1.1","licenseName":"MIT","url":"https://github.com/BurntSushi/jiff","kind":"rust","textId":"154c1af2b38e25e5c186"} -->
+### jiff 1.1.1
 
 - License: MIT
 - Repository/source: [https://github.com/BurntSushi/jiff](https://github.com/BurntSushi/jiff)
 - Category: rust
 - Full notice: [154c1af2b38e25e5c186](#notice-154c1af2b38e25e5c186)
 
-<!-- amp-license: {"name":"jiff-core","version":"1.1.0","licenseName":"MIT","url":"https://github.com/BurntSushi/jiff","kind":"rust","textId":"154c1af2b38e25e5c186"} -->
-### jiff-core 1.1.0
+<!-- amp-license: {"name":"jiff-core","version":"1.1.1","licenseName":"MIT","url":"https://github.com/BurntSushi/jiff","kind":"rust","textId":"154c1af2b38e25e5c186"} -->
+### jiff-core 1.1.1
 
 - License: MIT
 - Repository/source: [https://github.com/BurntSushi/jiff](https://github.com/BurntSushi/jiff)
@@ -1989,8 +2013,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [bbf1ea3140c4d068c74a](#notice-bbf1ea3140c4d068c74a)
 
-<!-- amp-license: {"name":"libsqlite3-sys","version":"0.40.0","licenseName":"MIT","url":"https://github.com/rusqlite/rusqlite","kind":"rust","textId":"6061b8ea5b16d94a796c"} -->
-### libsqlite3-sys 0.40.0
+<!-- amp-license: {"name":"libsqlite3-sys","version":"0.41.0","licenseName":"MIT","url":"https://github.com/rusqlite/rusqlite","kind":"rust","textId":"6061b8ea5b16d94a796c"} -->
+### libsqlite3-sys 0.41.0
 
 - License: MIT
 - Repository/source: [https://github.com/rusqlite/rusqlite](https://github.com/rusqlite/rusqlite)
@@ -2012,6 +2036,14 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Repository/source: [https://github.com/unicode-org/icu4x](https://github.com/unicode-org/icu4x)
 - Category: rust
 - Full notice: [cde87abe221f413fede5](#notice-cde87abe221f413fede5)
+
+<!-- amp-license: {"name":"llamafile CPU kernels","version":"5bc17c9d1a47","url":"https://github.com/DamRsn/ggml/blob/5bc17c9d1a47f40804b7e3023c2c09b2bdeb0a5f/src/ggml-cpu/llamafile/sgemm.cpp","licenseName":"MIT","kind":"resource","textId":"5cc2b27dd41419c1a1a8"} -->
+### llamafile CPU kernels 5bc17c9d1a47
+
+- License: MIT
+- Repository/source: [https://github.com/DamRsn/ggml/blob/5bc17c9d1a47f40804b7e3023c2c09b2bdeb0a5f/src/ggml-cpu/llamafile/sgemm.cpp](https://github.com/DamRsn/ggml/blob/5bc17c9d1a47f40804b7e3023c2c09b2bdeb0a5f/src/ggml-cpu/llamafile/sgemm.cpp)
+- Category: resource
+- Full notice: [5cc2b27dd41419c1a1a8](#notice-5cc2b27dd41419c1a1a8)
 
 <!-- amp-license: {"name":"locate-character","version":"3.0.0","licenseName":"MIT","url":"https://gitlab.com/Rich-Harris/locate-character","kind":"javascript","notice":"Upstream declares MIT and author Rich Harris but omits a license file; standard SPDX MIT text preserves the declared author without inventing a year.","textId":"ce3818b53fa9f4dc73db"} -->
 ### locate-character 3.0.0
@@ -2070,8 +2102,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [35af0fd883383c93182e](#notice-35af0fd883383c93182e)
 
-<!-- amp-license: {"name":"memchr","version":"2.8.3","licenseName":"MIT","url":"https://github.com/BurntSushi/memchr","kind":"rust","textId":"154c1af2b38e25e5c186"} -->
-### memchr 2.8.3
+<!-- amp-license: {"name":"memchr","version":"2.8.4","licenseName":"MIT","url":"https://github.com/BurntSushi/memchr","kind":"rust","textId":"154c1af2b38e25e5c186"} -->
+### memchr 2.8.4
 
 - License: MIT
 - Repository/source: [https://github.com/BurntSushi/memchr](https://github.com/BurntSushi/memchr)
@@ -2118,8 +2150,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [a302dc760d97dc623f85](#notice-a302dc760d97dc623f85)
 
-<!-- amp-license: {"name":"minisign-verify","version":"0.3.0","licenseName":"MIT","url":"https://github.com/jedisct1/rust-minisign-verify","kind":"rust","textId":"07c7993a082dd28479b2"} -->
-### minisign-verify 0.3.0
+<!-- amp-license: {"name":"minisign-verify","version":"0.3.2","licenseName":"MIT","url":"https://github.com/jedisct1/rust-minisign-verify","kind":"rust","textId":"07c7993a082dd28479b2"} -->
+### minisign-verify 0.3.2
 
 - License: MIT
 - Repository/source: [https://github.com/jedisct1/rust-minisign-verify](https://github.com/jedisct1/rust-minisign-verify)
@@ -2142,8 +2174,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [065ecd10e73c46949ccd](#notice-065ecd10e73c46949ccd)
 
-<!-- amp-license: {"name":"mio","version":"1.2.5","licenseName":"MIT","url":"https://github.com/tokio-rs/mio","kind":"rust","textId":"c804065b0956d00a65ce"} -->
-### mio 1.2.5
+<!-- amp-license: {"name":"mio","version":"1.2.6","licenseName":"MIT","url":"https://github.com/tokio-rs/mio","kind":"rust","textId":"c804065b0956d00a65ce"} -->
+### mio 1.2.6
 
 - License: MIT
 - Repository/source: [https://github.com/tokio-rs/mio](https://github.com/tokio-rs/mio)
@@ -2157,6 +2189,42 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Repository/source: [https://github.com/tauri-apps/muda](https://github.com/tauri-apps/muda)
 - Category: rust
 - Full notice: [859a90323b684e461878](#notice-859a90323b684e461878)
+
+<!-- amp-license: {"name":"MuScriptor Large model","version":"v1-f16","url":"https://huggingface.co/DamRsn/muscriptor-gguf/tree/d7045f94e8b19427f4ff9542975035e66596e51c","licenseName":"CC BY-NC 4.0","kind":"model","notice":"Optional download for noncommercial use. MuScriptor by Mirelo and Kyutai, converted to GGUF float16 by Damien Ronssin. Only transcribe audio you have the rights to use.","order":2,"textId":"73f622ef0e26a8487a5d"} -->
+### MuScriptor Large model v1-f16
+
+- License: CC BY-NC 4.0
+- Repository/source: [https://huggingface.co/DamRsn/muscriptor-gguf/tree/d7045f94e8b19427f4ff9542975035e66596e51c](https://huggingface.co/DamRsn/muscriptor-gguf/tree/d7045f94e8b19427f4ff9542975035e66596e51c)
+- Category: model
+- Full notice: [73f622ef0e26a8487a5d](#notice-73f622ef0e26a8487a5d)
+- Optional download for noncommercial use. MuScriptor by Mirelo and Kyutai, converted to GGUF float16 by Damien Ronssin. Only transcribe audio you have the rights to use.
+
+<!-- amp-license: {"name":"MuScriptor Medium model","version":"v1-f16","url":"https://huggingface.co/DamRsn/muscriptor-gguf/tree/d7045f94e8b19427f4ff9542975035e66596e51c","licenseName":"CC BY-NC 4.0","kind":"model","notice":"Optional download for noncommercial use. MuScriptor by Mirelo and Kyutai, converted to GGUF float16 by Damien Ronssin. Only transcribe audio you have the rights to use.","order":1,"textId":"73f622ef0e26a8487a5d"} -->
+### MuScriptor Medium model v1-f16
+
+- License: CC BY-NC 4.0
+- Repository/source: [https://huggingface.co/DamRsn/muscriptor-gguf/tree/d7045f94e8b19427f4ff9542975035e66596e51c](https://huggingface.co/DamRsn/muscriptor-gguf/tree/d7045f94e8b19427f4ff9542975035e66596e51c)
+- Category: model
+- Full notice: [73f622ef0e26a8487a5d](#notice-73f622ef0e26a8487a5d)
+- Optional download for noncommercial use. MuScriptor by Mirelo and Kyutai, converted to GGUF float16 by Damien Ronssin. Only transcribe audio you have the rights to use.
+
+<!-- amp-license: {"name":"MuScriptor Small model","version":"v1-f16","url":"https://huggingface.co/DamRsn/muscriptor-gguf/tree/d7045f94e8b19427f4ff9542975035e66596e51c","licenseName":"CC BY-NC 4.0","kind":"model","notice":"Optional download for noncommercial use. MuScriptor by Mirelo and Kyutai, converted to GGUF float16 by Damien Ronssin. Only transcribe audio you have the rights to use.","order":0,"textId":"73f622ef0e26a8487a5d"} -->
+### MuScriptor Small model v1-f16
+
+- License: CC BY-NC 4.0
+- Repository/source: [https://huggingface.co/DamRsn/muscriptor-gguf/tree/d7045f94e8b19427f4ff9542975035e66596e51c](https://huggingface.co/DamRsn/muscriptor-gguf/tree/d7045f94e8b19427f4ff9542975035e66596e51c)
+- Category: model
+- Full notice: [73f622ef0e26a8487a5d](#notice-73f622ef0e26a8487a5d)
+- Optional download for noncommercial use. MuScriptor by Mirelo and Kyutai, converted to GGUF float16 by Damien Ronssin. Only transcribe audio you have the rights to use.
+
+<!-- amp-license: {"name":"muscriptor.cpp","version":"f8cbba4f1497","url":"https://github.com/DamRsn/muscriptor.cpp/tree/f8cbba4f1497e3183a32642a9a20ced78639e1ea","licenseName":"MIT","kind":"resource","notice":"Local transcription worker. Model weights have separate terms.","textId":"5b1a015382f1a0b59e3f"} -->
+### muscriptor.cpp f8cbba4f1497
+
+- License: MIT
+- Repository/source: [https://github.com/DamRsn/muscriptor.cpp/tree/f8cbba4f1497e3183a32642a9a20ced78639e1ea](https://github.com/DamRsn/muscriptor.cpp/tree/f8cbba4f1497e3183a32642a9a20ced78639e1ea)
+- Category: resource
+- Full notice: [5b1a015382f1a0b59e3f](#notice-5b1a015382f1a0b59e3f)
+- Local transcription worker. Model weights have separate terms.
 
 <!-- amp-license: {"name":"native-tls","version":"0.2.18","licenseName":"MIT","url":"https://github.com/rust-native-tls/rust-native-tls","kind":"rust","textId":"d826e1bb47ee79e25ec8"} -->
 ### native-tls 0.2.18
@@ -2462,11 +2530,11 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [6dc0e068dcf3a5bc8e05](#notice-6dc0e068dcf3a5bc8e05)
 
-<!-- amp-license: {"name":"openssl-macros","version":"0.1.1","licenseName":"MIT","url":"https://crates.io/crates/openssl-macros/0.1.1","kind":"rust","textId":"f73e51eb49941a3d2705"} -->
-### openssl-macros 0.1.1
+<!-- amp-license: {"name":"openssl-macros","version":"0.1.2","licenseName":"MIT","url":"https://github.com/rust-openssl/rust-openssl","kind":"rust","textId":"f73e51eb49941a3d2705"} -->
+### openssl-macros 0.1.2
 
 - License: MIT
-- Repository/source: [https://crates.io/crates/openssl-macros/0.1.1](https://crates.io/crates/openssl-macros/0.1.1)
+- Repository/source: [https://github.com/rust-openssl/rust-openssl](https://github.com/rust-openssl/rust-openssl)
 - Category: rust
 - Full notice: [f73e51eb49941a3d2705](#notice-f73e51eb49941a3d2705)
 
@@ -2566,6 +2634,14 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [7a8093fb4a93f23e2bc9](#notice-7a8093fb4a93f23e2bc9)
 
+<!-- amp-license: {"name":"PFFFT","version":"f8cbba4f1497","url":"https://github.com/DamRsn/muscriptor.cpp/tree/f8cbba4f1497e3183a32642a9a20ced78639e1ea/cpp/third_party/pffft","licenseName":"FFTPACK (UCAR)","kind":"resource","textId":"94a220e45b3059c0979e"} -->
+### PFFFT f8cbba4f1497
+
+- License: FFTPACK (UCAR)
+- Repository/source: [https://github.com/DamRsn/muscriptor.cpp/tree/f8cbba4f1497e3183a32642a9a20ced78639e1ea/cpp/third_party/pffft](https://github.com/DamRsn/muscriptor.cpp/tree/f8cbba4f1497e3183a32642a9a20ced78639e1ea/cpp/third_party/pffft)
+- Category: resource
+- Full notice: [94a220e45b3059c0979e](#notice-94a220e45b3059c0979e)
+
 <!-- amp-license: {"name":"phf","version":"0.14.0","licenseName":"MIT","url":"https://github.com/rust-phf/rust-phf","kind":"rust","textId":"ec5d7c32366268f1c8c1"} -->
 ### phf 0.14.0
 
@@ -2630,8 +2706,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [80cdd90699e446abbe50](#notice-80cdd90699e446abbe50)
 
-<!-- amp-license: {"name":"polling","version":"3.11.0","licenseName":"MIT","url":"https://github.com/smol-rs/polling","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### polling 3.11.0
+<!-- amp-license: {"name":"polling","version":"3.12.0","licenseName":"MIT","url":"https://github.com/smol-rs/polling","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### polling 3.12.0
 
 - License: MIT
 - Repository/source: [https://github.com/smol-rs/polling](https://github.com/smol-rs/polling)
@@ -2702,8 +2778,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"rand","version":"0.10.4","licenseName":"MIT","url":"https://github.com/rust-random/rand","kind":"rust","textId":"cc367a7134c2b07d995a"} -->
-### rand 0.10.4
+<!-- amp-license: {"name":"rand","version":"0.10.5","licenseName":"MIT","url":"https://github.com/rust-random/rand","kind":"rust","textId":"cc367a7134c2b07d995a"} -->
+### rand 0.10.5
 
 - License: MIT
 - Repository/source: [https://github.com/rust-random/rand](https://github.com/rust-random/rand)
@@ -2758,6 +2834,14 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [14435fbcd271e2783f72](#notice-14435fbcd271e2783f72)
 
+<!-- amp-license: {"name":"regex-lite","version":"0.1.9","licenseName":"MIT","url":"https://github.com/rust-lang/regex","kind":"rust","textId":"14435fbcd271e2783f72"} -->
+### regex-lite 0.1.9
+
+- License: MIT
+- Repository/source: [https://github.com/rust-lang/regex](https://github.com/rust-lang/regex)
+- Category: rust
+- Full notice: [14435fbcd271e2783f72](#notice-14435fbcd271e2783f72)
+
 <!-- amp-license: {"name":"regex-syntax","version":"0.8.12","licenseName":"MIT","url":"https://github.com/rust-lang/regex","kind":"rust","textId":"14435fbcd271e2783f72"} -->
 ### regex-syntax 0.8.12
 
@@ -2798,8 +2882,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [f43e81c5c4afa71a0475](#notice-f43e81c5c4afa71a0475)
 
-<!-- amp-license: {"name":"rusqlite","version":"0.43.0","licenseName":"MIT","url":"https://github.com/rusqlite/rusqlite","kind":"rust","textId":"6061b8ea5b16d94a796c"} -->
-### rusqlite 0.43.0
+<!-- amp-license: {"name":"rusqlite","version":"0.44.0","licenseName":"MIT","url":"https://github.com/rusqlite/rusqlite","kind":"rust","textId":"6061b8ea5b16d94a796c"} -->
+### rusqlite 0.44.0
 
 - License: MIT
 - Repository/source: [https://github.com/rusqlite/rusqlite](https://github.com/rusqlite/rusqlite)
@@ -2814,8 +2898,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [84e1bbfebd74e4196cfa](#notice-84e1bbfebd74e4196cfa)
 
-<!-- amp-license: {"name":"rustc-hash","version":"2.1.3","licenseName":"MIT","url":"https://github.com/rust-lang/rustc-hash","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### rustc-hash 2.1.3
+<!-- amp-license: {"name":"rustc-hash","version":"2.1.5","licenseName":"MIT","url":"https://github.com/rust-lang/rustc-hash","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### rustc-hash 2.1.5
 
 - License: MIT
 - Repository/source: [https://github.com/rust-lang/rustc-hash](https://github.com/rust-lang/rustc-hash)
@@ -2830,8 +2914,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"rustls","version":"0.23.48","licenseName":"MIT","url":"https://github.com/rustls/rustls","kind":"rust","textId":"a3320aa8d192a02cc2c9"} -->
-### rustls 0.23.48
+<!-- amp-license: {"name":"rustls","version":"0.23.49","licenseName":"MIT","url":"https://github.com/rustls/rustls","kind":"rust","textId":"a3320aa8d192a02cc2c9"} -->
+### rustls 0.23.49
 
 - License: MIT
 - Repository/source: [https://github.com/rustls/rustls](https://github.com/rustls/rustls)
@@ -2886,13 +2970,13 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [739620ea44ad8f99e96e](#notice-739620ea44ad8f99e96e)
 
-<!-- amp-license: {"name":"schannel","version":"0.1.30","licenseName":"MIT","url":"https://github.com/steffengy/schannel-rs","kind":"rust","textId":"1ecbb241444ad7feca24"} -->
-### schannel 0.1.30
+<!-- amp-license: {"name":"schannel","version":"0.1.31","licenseName":"MIT","url":"https://github.com/steffengy/schannel-rs","kind":"rust","textId":"8bbd4da4fed245aa76d0"} -->
+### schannel 0.1.31
 
 - License: MIT
 - Repository/source: [https://github.com/steffengy/schannel-rs](https://github.com/steffengy/schannel-rs)
 - Category: rust
-- Full notice: [1ecbb241444ad7feca24](#notice-1ecbb241444ad7feca24)
+- Full notice: [8bbd4da4fed245aa76d0](#notice-8bbd4da4fed245aa76d0)
 
 <!-- amp-license: {"name":"schemars","version":"0.8.22","licenseName":"MIT","url":"https://github.com/GREsau/schemars","kind":"rust","textId":"1ddb39b2b497012f9d13"} -->
 ### schemars 0.8.22
@@ -3006,24 +3090,24 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [20517a897be9b7eaae2a](#notice-20517a897be9b7eaae2a)
 
-<!-- amp-license: {"name":"serde","version":"1.0.229","licenseName":"MIT","url":"https://github.com/serde-rs/serde","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### serde 1.0.229
+<!-- amp-license: {"name":"serde","version":"1.0.230","licenseName":"MIT","url":"https://github.com/serde-rs/serde","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### serde 1.0.230
 
 - License: MIT
 - Repository/source: [https://github.com/serde-rs/serde](https://github.com/serde-rs/serde)
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"serde_core","version":"1.0.229","licenseName":"MIT","url":"https://github.com/serde-rs/serde","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### serde_core 1.0.229
+<!-- amp-license: {"name":"serde_core","version":"1.0.230","licenseName":"MIT","url":"https://github.com/serde-rs/serde","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### serde_core 1.0.230
 
 - License: MIT
 - Repository/source: [https://github.com/serde-rs/serde](https://github.com/serde-rs/serde)
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"serde_derive","version":"1.0.229","licenseName":"MIT","url":"https://github.com/serde-rs/serde","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### serde_derive 1.0.229
+<!-- amp-license: {"name":"serde_derive","version":"1.0.230","licenseName":"MIT","url":"https://github.com/serde-rs/serde","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### serde_derive 1.0.230
 
 - License: MIT
 - Repository/source: [https://github.com/serde-rs/serde](https://github.com/serde-rs/serde)
@@ -3038,8 +3122,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"serde_json","version":"1.0.154","licenseName":"MIT","url":"https://github.com/serde-rs/json","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### serde_json 1.0.154
+<!-- amp-license: {"name":"serde_json","version":"1.0.157","licenseName":"MIT","url":"https://github.com/serde-rs/json","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### serde_json 1.0.157
 
 - License: MIT
 - Repository/source: [https://github.com/serde-rs/json](https://github.com/serde-rs/json)
@@ -3126,8 +3210,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [535a6aa345e8622e7a5c](#notice-535a6aa345e8622e7a5c)
 
-<!-- amp-license: {"name":"signal-hook-registry","version":"1.4.8","licenseName":"MIT","url":"https://github.com/vorner/signal-hook","kind":"rust","textId":"aaac889d0a4a18753c87"} -->
-### signal-hook-registry 1.4.8
+<!-- amp-license: {"name":"signal-hook-registry","version":"1.4.9","licenseName":"MIT","url":"https://github.com/vorner/signal-hook","kind":"rust","textId":"aaac889d0a4a18753c87"} -->
+### signal-hook-registry 1.4.9
 
 - License: MIT
 - Repository/source: [https://github.com/vorner/signal-hook](https://github.com/vorner/signal-hook)
@@ -3142,8 +3226,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [627eff66d6c4b984355e](#notice-627eff66d6c4b984355e)
 
-<!-- amp-license: {"name":"siphasher","version":"1.0.4","licenseName":"MIT","url":"https://github.com/jedisct1/rust-siphash","kind":"rust","textId":"21a2121221d2a35df2d8"} -->
-### siphasher 1.0.4
+<!-- amp-license: {"name":"siphasher","version":"1.0.5","licenseName":"MIT","url":"https://github.com/jedisct1/rust-siphash","kind":"rust","textId":"21a2121221d2a35df2d8"} -->
+### siphasher 1.0.5
 
 - License: MIT
 - Repository/source: [https://github.com/jedisct1/rust-siphash](https://github.com/jedisct1/rust-siphash)
@@ -3166,21 +3250,13 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [7f194ae45c2525a57443](#notice-7f194ae45c2525a57443)
 
-<!-- amp-license: {"name":"socket2","version":"0.6.5","licenseName":"MIT","url":"https://github.com/rust-lang/socket2","kind":"rust","textId":"84e1bbfebd74e4196cfa"} -->
-### socket2 0.6.5
+<!-- amp-license: {"name":"socket2","version":"0.6.7","licenseName":"MIT","url":"https://github.com/rust-lang/socket2","kind":"rust","textId":"84e1bbfebd74e4196cfa"} -->
+### socket2 0.6.7
 
 - License: MIT
 - Repository/source: [https://github.com/rust-lang/socket2](https://github.com/rust-lang/socket2)
 - Category: rust
 - Full notice: [84e1bbfebd74e4196cfa](#notice-84e1bbfebd74e4196cfa)
-
-<!-- amp-license: {"name":"softbuffer","version":"0.4.8","licenseName":"MIT","url":"https://github.com/rust-windowing/softbuffer","kind":"rust","textId":"f8babf2965a40be248ec"} -->
-### softbuffer 0.4.8
-
-- License: MIT
-- Repository/source: [https://github.com/rust-windowing/softbuffer](https://github.com/rust-windowing/softbuffer)
-- Category: rust
-- Full notice: [f8babf2965a40be248ec](#notice-f8babf2965a40be248ec)
 
 <!-- amp-license: {"name":"soup3","version":"0.9.0","licenseName":"MIT","url":"https://gitlab.gnome.org/World/Rust/soup3-rs","kind":"rust","textId":"4603441e4a5a2a389f21"} -->
 ### soup3 0.9.0
@@ -3206,13 +3282,22 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [51259c0c1b2921b6327d](#notice-51259c0c1b2921b6327d)
 
-<!-- amp-license: {"name":"spin_sleep","version":"1.3.3","licenseName":"Apache-2.0","url":"https://github.com/alexheretic/spin-sleep","kind":"rust","textId":"6dc0e068dcf3a5bc8e05"} -->
-### spin_sleep 1.3.3
+<!-- amp-license: {"name":"spin_sleep","version":"1.3.4","licenseName":"Apache-2.0","url":"https://github.com/alexheretic/spin-sleep","kind":"rust","textId":"6dc0e068dcf3a5bc8e05"} -->
+### spin_sleep 1.3.4
 
 - License: Apache-2.0
 - Repository/source: [https://github.com/alexheretic/spin-sleep](https://github.com/alexheretic/spin-sleep)
 - Category: rust
 - Full notice: [6dc0e068dcf3a5bc8e05](#notice-6dc0e068dcf3a5bc8e05)
+
+<!-- amp-license: {"name":"SPIRV-Headers","version":"1.4.363","licenseName":"MIT","url":"https://github.com/KhronosGroup/SPIRV-Headers/tree/vulkan-sdk-1.4.363.0","kind":"resource","notice":"Headers used by the Vulkan transcription worker.","textId":"863a20b8d606c72de197"} -->
+### SPIRV-Headers 1.4.363
+
+- License: MIT
+- Repository/source: [https://github.com/KhronosGroup/SPIRV-Headers/tree/vulkan-sdk-1.4.363.0](https://github.com/KhronosGroup/SPIRV-Headers/tree/vulkan-sdk-1.4.363.0)
+- Category: resource
+- Full notice: [863a20b8d606c72de197](#notice-863a20b8d606c72de197)
+- Headers used by the Vulkan transcription worker.
 
 <!-- amp-license: {"name":"stable_deref_trait","version":"1.2.1","licenseName":"MIT","url":"https://github.com/storyyeller/stable_deref_trait","kind":"rust","textId":"5e05b024f653a5ce199e"} -->
 ### stable_deref_trait 1.2.1
@@ -3246,8 +3331,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [24fa06d8eae3c3ba93e1](#notice-24fa06d8eae3c3ba93e1)
 
-<!-- amp-license: {"name":"svelte","version":"5.60.0","licenseName":"MIT","url":"https://github.com/sveltejs/svelte","kind":"javascript","textId":"849000b9b032ab8acdd3"} -->
-### svelte 5.60.0
+<!-- amp-license: {"name":"svelte","version":"5.61.1","licenseName":"MIT","url":"https://github.com/sveltejs/svelte","kind":"javascript","textId":"849000b9b032ab8acdd3"} -->
+### svelte 5.61.1
 
 - License: MIT
 - Repository/source: [https://github.com/sveltejs/svelte](https://github.com/sveltejs/svelte)
@@ -3261,6 +3346,126 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Repository/source: [https://github.com/Brendonovich/swift-rs](https://github.com/Brendonovich/swift-rs)
 - Category: rust
 - Full notice: [7593ea50d2d4010bd27f](#notice-7593ea50d2d4010bd27f)
+
+<!-- amp-license: {"name":"symphonia","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-bundle-flac","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-bundle-flac 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-bundle-mp3","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-bundle-mp3 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-codec-aac","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-codec-aac 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-codec-alac","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-codec-alac 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-codec-pcm","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-codec-pcm 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-codec-vorbis","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-codec-vorbis 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-common","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-common 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-core","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-core 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-format-isomp4","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-format-isomp4 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-format-mkv","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-format-mkv 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-format-ogg","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-format-ogg 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-format-riff","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-format-riff 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-metadata","version":"0.6.1","licenseName":"MPL-2.0","url":"https://github.com/pdeljanov/Symphonia","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-metadata 0.6.1
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
+
+<!-- amp-license: {"name":"symphonia-opus","version":"0.1.3","licenseName":"MPL-2.0","url":"https://github.com/jiztastamablastamarang/symphonia-opus","kind":"rust","textId":"4b89d4518bd135ab4ee1"} -->
+### symphonia-opus 0.1.3
+
+- License: MPL-2.0
+- Repository/source: [https://github.com/jiztastamablastamarang/symphonia-opus](https://github.com/jiztastamablastamarang/symphonia-opus)
+- Category: rust
+- Full notice: [4b89d4518bd135ab4ee1](#notice-4b89d4518bd135ab4ee1)
 
 <!-- amp-license: {"name":"syn","version":"2.0.119","licenseName":"MIT","url":"https://github.com/dtolnay/syn","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
 ### syn 2.0.119
@@ -3278,8 +3483,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"sync_wrapper","version":"1.0.2","licenseName":"Apache-2.0","url":"https://github.com/Actyx/sync_wrapper","kind":"rust","textId":"c274f80372d90c012937"} -->
-### sync_wrapper 1.0.2
+<!-- amp-license: {"name":"sync_wrapper","version":"1.0.3","licenseName":"Apache-2.0","url":"https://github.com/Actyx/sync_wrapper","kind":"rust","textId":"c274f80372d90c012937"} -->
+### sync_wrapper 1.0.3
 
 - License: Apache-2.0
 - Repository/source: [https://github.com/Actyx/sync_wrapper](https://github.com/Actyx/sync_wrapper)
@@ -3302,8 +3507,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [0c19d7104c506a406506](#notice-0c19d7104c506a406506)
 
-<!-- amp-license: {"name":"system-configuration","version":"0.7.0","licenseName":"MIT","url":"https://github.com/mullvad/system-configuration-rs","kind":"rust","textId":"eefdbe714980ed704315"} -->
-### system-configuration 0.7.0
+<!-- amp-license: {"name":"system-configuration","version":"0.8.0","licenseName":"MIT","url":"https://github.com/mullvad/system-configuration-rs","kind":"rust","textId":"eefdbe714980ed704315"} -->
+### system-configuration 0.8.0
 
 - License: MIT
 - Repository/source: [https://github.com/mullvad/system-configuration-rs](https://github.com/mullvad/system-configuration-rs)
@@ -3326,32 +3531,32 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [6dc0e068dcf3a5bc8e05](#notice-6dc0e068dcf3a5bc8e05)
 
-<!-- amp-license: {"name":"tar","version":"0.4.46","licenseName":"MIT","url":"https://github.com/composefs/tar-rs","kind":"rust","textId":"e6e853531994cb4721d5"} -->
-### tar 0.4.46
+<!-- amp-license: {"name":"tar","version":"0.4.47","licenseName":"MIT","url":"https://github.com/composefs/tar-rs","kind":"rust","textId":"e6e853531994cb4721d5"} -->
+### tar 0.4.47
 
 - License: MIT
 - Repository/source: [https://github.com/composefs/tar-rs](https://github.com/composefs/tar-rs)
 - Category: rust
 - Full notice: [e6e853531994cb4721d5](#notice-e6e853531994cb4721d5)
 
-<!-- amp-license: {"name":"tauri","version":"2.13.0","licenseName":"MIT","url":"https://github.com/tauri-apps/tauri","kind":"rust","textId":"89ff9689dcf9dd539687"} -->
-### tauri 2.13.0
+<!-- amp-license: {"name":"tauri","version":"2.13.1","licenseName":"MIT","url":"https://github.com/tauri-apps/tauri","kind":"rust","textId":"89ff9689dcf9dd539687"} -->
+### tauri 2.13.1
 
 - License: MIT
 - Repository/source: [https://github.com/tauri-apps/tauri](https://github.com/tauri-apps/tauri)
 - Category: rust
 - Full notice: [89ff9689dcf9dd539687](#notice-89ff9689dcf9dd539687)
 
-<!-- amp-license: {"name":"tauri-codegen","version":"2.8.0","licenseName":"MIT","url":"https://github.com/tauri-apps/tauri","kind":"rust","textId":"89ff9689dcf9dd539687"} -->
-### tauri-codegen 2.8.0
+<!-- amp-license: {"name":"tauri-codegen","version":"2.8.1","licenseName":"MIT","url":"https://github.com/tauri-apps/tauri","kind":"rust","textId":"89ff9689dcf9dd539687"} -->
+### tauri-codegen 2.8.1
 
 - License: MIT
 - Repository/source: [https://github.com/tauri-apps/tauri](https://github.com/tauri-apps/tauri)
 - Category: rust
 - Full notice: [89ff9689dcf9dd539687](#notice-89ff9689dcf9dd539687)
 
-<!-- amp-license: {"name":"tauri-macros","version":"2.8.0","licenseName":"MIT","url":"https://github.com/tauri-apps/tauri","kind":"rust","textId":"89ff9689dcf9dd539687"} -->
-### tauri-macros 2.8.0
+<!-- amp-license: {"name":"tauri-macros","version":"2.8.1","licenseName":"MIT","url":"https://github.com/tauri-apps/tauri","kind":"rust","textId":"89ff9689dcf9dd539687"} -->
+### tauri-macros 2.8.1
 
 - License: MIT
 - Repository/source: [https://github.com/tauri-apps/tauri](https://github.com/tauri-apps/tauri)
@@ -3398,24 +3603,24 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [07c7993a082dd28479b2](#notice-07c7993a082dd28479b2)
 
-<!-- amp-license: {"name":"tauri-runtime","version":"2.13.0","licenseName":"MIT","url":"https://github.com/tauri-apps/tauri","kind":"rust","textId":"89ff9689dcf9dd539687"} -->
-### tauri-runtime 2.13.0
+<!-- amp-license: {"name":"tauri-runtime","version":"2.13.1","licenseName":"MIT","url":"https://github.com/tauri-apps/tauri","kind":"rust","textId":"89ff9689dcf9dd539687"} -->
+### tauri-runtime 2.13.1
 
 - License: MIT
 - Repository/source: [https://github.com/tauri-apps/tauri](https://github.com/tauri-apps/tauri)
 - Category: rust
 - Full notice: [89ff9689dcf9dd539687](#notice-89ff9689dcf9dd539687)
 
-<!-- amp-license: {"name":"tauri-runtime-wry","version":"2.13.0","licenseName":"MIT","url":"https://github.com/tauri-apps/tauri","kind":"rust","textId":"89ff9689dcf9dd539687"} -->
-### tauri-runtime-wry 2.13.0
+<!-- amp-license: {"name":"tauri-runtime-wry","version":"2.14.0","licenseName":"MIT","url":"https://github.com/tauri-apps/tauri","kind":"rust","textId":"89ff9689dcf9dd539687"} -->
+### tauri-runtime-wry 2.14.0
 
 - License: MIT
 - Repository/source: [https://github.com/tauri-apps/tauri](https://github.com/tauri-apps/tauri)
 - Category: rust
 - Full notice: [89ff9689dcf9dd539687](#notice-89ff9689dcf9dd539687)
 
-<!-- amp-license: {"name":"tauri-utils","version":"2.11.0","licenseName":"MIT","url":"https://github.com/tauri-apps/tauri","kind":"rust","textId":"89ff9689dcf9dd539687"} -->
-### tauri-utils 2.11.0
+<!-- amp-license: {"name":"tauri-utils","version":"2.11.1","licenseName":"MIT","url":"https://github.com/tauri-apps/tauri","kind":"rust","textId":"89ff9689dcf9dd539687"} -->
+### tauri-utils 2.11.1
 
 - License: MIT
 - Repository/source: [https://github.com/tauri-apps/tauri](https://github.com/tauri-apps/tauri)
@@ -3438,8 +3643,24 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [dfa7fbad0178fda1a129](#notice-dfa7fbad0178fda1a129)
 
+<!-- amp-license: {"name":"thiserror","version":"1.0.69","licenseName":"MIT","url":"https://github.com/dtolnay/thiserror","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### thiserror 1.0.69
+
+- License: MIT
+- Repository/source: [https://github.com/dtolnay/thiserror](https://github.com/dtolnay/thiserror)
+- Category: rust
+- Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
+
 <!-- amp-license: {"name":"thiserror","version":"2.0.21","licenseName":"MIT","url":"https://github.com/dtolnay/thiserror","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
 ### thiserror 2.0.21
+
+- License: MIT
+- Repository/source: [https://github.com/dtolnay/thiserror](https://github.com/dtolnay/thiserror)
+- Category: rust
+- Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
+
+<!-- amp-license: {"name":"thiserror-impl","version":"1.0.69","licenseName":"MIT","url":"https://github.com/dtolnay/thiserror","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### thiserror-impl 1.0.69
 
 - License: MIT
 - Repository/source: [https://github.com/dtolnay/thiserror](https://github.com/dtolnay/thiserror)
@@ -3486,8 +3707,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [cde87abe221f413fede5](#notice-cde87abe221f413fede5)
 
-<!-- amp-license: {"name":"tokio","version":"1.54.1","licenseName":"MIT","url":"https://github.com/tokio-rs/tokio","kind":"rust","textId":"3e1bef82aa0dfee4504a"} -->
-### tokio 1.54.1
+<!-- amp-license: {"name":"tokio","version":"1.54.2","licenseName":"MIT","url":"https://github.com/tokio-rs/tokio","kind":"rust","textId":"3e1bef82aa0dfee4504a"} -->
+### tokio 1.54.2
 
 - License: MIT
 - Repository/source: [https://github.com/tokio-rs/tokio](https://github.com/tokio-rs/tokio)
@@ -3598,35 +3819,35 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [da6b30502badfa054473](#notice-da6b30502badfa054473)
 
-<!-- amp-license: {"name":"tracing","version":"0.1.44","licenseName":"MIT","url":"https://github.com/tokio-rs/tracing","kind":"rust","textId":"c1e08ee9a7288bf649d6"} -->
-### tracing 0.1.44
+<!-- amp-license: {"name":"tracing","version":"0.1.45","licenseName":"MIT","url":"https://github.com/tokio-rs/tracing","kind":"rust","textId":"c1e08ee9a7288bf649d6"} -->
+### tracing 0.1.45
 
 - License: MIT
 - Repository/source: [https://github.com/tokio-rs/tracing](https://github.com/tokio-rs/tracing)
 - Category: rust
 - Full notice: [c1e08ee9a7288bf649d6](#notice-c1e08ee9a7288bf649d6)
 
-<!-- amp-license: {"name":"tracing-attributes","version":"0.1.31","licenseName":"MIT","url":"https://github.com/tokio-rs/tracing","kind":"rust","textId":"c1e08ee9a7288bf649d6"} -->
-### tracing-attributes 0.1.31
+<!-- amp-license: {"name":"tracing-attributes","version":"0.1.32","licenseName":"MIT","url":"https://github.com/tokio-rs/tracing","kind":"rust","textId":"c1e08ee9a7288bf649d6"} -->
+### tracing-attributes 0.1.32
 
 - License: MIT
 - Repository/source: [https://github.com/tokio-rs/tracing](https://github.com/tokio-rs/tracing)
 - Category: rust
 - Full notice: [c1e08ee9a7288bf649d6](#notice-c1e08ee9a7288bf649d6)
 
-<!-- amp-license: {"name":"tracing-core","version":"0.1.36","licenseName":"MIT","url":"https://github.com/tokio-rs/tracing","kind":"rust","textId":"ff1e3c11c0eab6414ff2"} -->
-### tracing-core 0.1.36
+<!-- amp-license: {"name":"tracing-core","version":"0.1.37","licenseName":"MIT","url":"https://github.com/tokio-rs/tracing","kind":"rust","textId":"ff1e3c11c0eab6414ff2"} -->
+### tracing-core 0.1.37
 
 - License: MIT
 - Repository/source: [https://github.com/tokio-rs/tracing](https://github.com/tokio-rs/tracing)
 - Category: rust
 - Full notice: [ff1e3c11c0eab6414ff2](#notice-ff1e3c11c0eab6414ff2)
 
-<!-- amp-license: {"name":"trash","version":"5.4.0","licenseName":"MIT","url":"https://github.com/ArturKovacs/trash","kind":"rust","textId":"2e5096718c28d1de62af"} -->
-### trash 5.4.0
+<!-- amp-license: {"name":"trash","version":"5.4.2","licenseName":"MIT","url":"https://github.com/Byron/trash-rs","kind":"rust","textId":"2e5096718c28d1de62af"} -->
+### trash 5.4.2
 
 - License: MIT
-- Repository/source: [https://github.com/ArturKovacs/trash](https://github.com/ArturKovacs/trash)
+- Repository/source: [https://github.com/Byron/trash-rs](https://github.com/Byron/trash-rs)
 - Category: rust
 - Full notice: [2e5096718c28d1de62af](#notice-2e5096718c28d1de62af)
 
@@ -3694,8 +3915,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [9ca08f8c30a648e01cbb](#notice-9ca08f8c30a648e01cbb)
 
-<!-- amp-license: {"name":"unicode-segmentation","version":"1.13.3","licenseName":"MIT","url":"https://github.com/unicode-rs/unicode-segmentation","kind":"rust","textId":"033a9383ff21d1e4811d"} -->
-### unicode-segmentation 1.13.3
+<!-- amp-license: {"name":"unicode-segmentation","version":"1.14.0","licenseName":"MIT","url":"https://github.com/unicode-rs/unicode-segmentation","kind":"rust","textId":"033a9383ff21d1e4811d"} -->
+### unicode-segmentation 1.14.0
 
 - License: MIT
 - Repository/source: [https://github.com/unicode-rs/unicode-segmentation](https://github.com/unicode-rs/unicode-segmentation)
@@ -3766,8 +3987,25 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [11cd7e6caed4b2377bdc](#notice-11cd7e6caed4b2377bdc)
 
+<!-- amp-license: {"name":"Vulkan-Headers","version":"1.4.363","licenseName":"MIT","url":"https://github.com/KhronosGroup/Vulkan-Headers/tree/vulkan-sdk-1.4.363.0","kind":"resource","notice":"Headers used by the Vulkan transcription worker.","textId":"f54f131177aab5417a76"} -->
+### Vulkan-Headers 1.4.363
+
+- License: MIT
+- Repository/source: [https://github.com/KhronosGroup/Vulkan-Headers/tree/vulkan-sdk-1.4.363.0](https://github.com/KhronosGroup/Vulkan-Headers/tree/vulkan-sdk-1.4.363.0)
+- Category: resource
+- Full notice: [f54f131177aab5417a76](#notice-f54f131177aab5417a76)
+- Headers used by the Vulkan transcription worker.
+
 <!-- amp-license: {"name":"walkdir","version":"2.5.1","licenseName":"MIT","url":"https://github.com/BurntSushi/walkdir","kind":"rust","textId":"154c1af2b38e25e5c186"} -->
 ### walkdir 2.5.1
+
+- License: MIT
+- Repository/source: [https://github.com/BurntSushi/walkdir](https://github.com/BurntSushi/walkdir)
+- Category: rust
+- Full notice: [154c1af2b38e25e5c186](#notice-154c1af2b38e25e5c186)
+
+<!-- amp-license: {"name":"walkdir","version":"3.1.1","licenseName":"MIT","url":"https://github.com/BurntSushi/walkdir","kind":"rust","textId":"154c1af2b38e25e5c186"} -->
+### walkdir 3.1.1
 
 - License: MIT
 - Repository/source: [https://github.com/BurntSushi/walkdir](https://github.com/BurntSushi/walkdir)
@@ -4470,8 +4708,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [6ac8711fb340c62ce0a4](#notice-6ac8711fb340c62ce0a4)
 
-<!-- amp-license: {"name":"zlib-rs","version":"0.6.9","licenseName":"Zlib","url":"https://github.com/trifectatechfoundation/zlib-rs","kind":"rust","textId":"6ddf0fba55d4ce67cbbe"} -->
-### zlib-rs 0.6.9
+<!-- amp-license: {"name":"zlib-rs","version":"0.6.10","licenseName":"Zlib","url":"https://github.com/trifectatechfoundation/zlib-rs","kind":"rust","textId":"6ddf0fba55d4ce67cbbe"} -->
+### zlib-rs 0.6.10
 
 - License: Zlib
 - Repository/source: [https://github.com/trifectatechfoundation/zlib-rs](https://github.com/trifectatechfoundation/zlib-rs)
@@ -4486,8 +4724,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"zruntime","version":"0.2.4","licenseName":"MIT","url":"https://github.com/z-galaxy/zruntime","kind":"rust","textId":"23671245a8530ffd043e"} -->
-### zruntime 0.2.4
+<!-- amp-license: {"name":"zruntime","version":"0.2.5","licenseName":"MIT","url":"https://github.com/z-galaxy/zruntime","kind":"rust","textId":"23671245a8530ffd043e"} -->
+### zruntime 0.2.5
 
 - License: MIT
 - Repository/source: [https://github.com/z-galaxy/zruntime](https://github.com/z-galaxy/zruntime)
@@ -5775,6 +6013,21 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+<!-- amp-license-text: dfbd1c2a36dcf9af64e3 -->
+### Notice dfbd1c2a36dcf9af64e3
+
+```text
+MIT License
+
+Copyright (c) 2019 Daniel "Lokathor" Gee.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next paragraph) shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 <!-- amp-license-text: 51f778ffff2c0705f039 -->
@@ -7860,6 +8113,31 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+<!-- amp-license-text: 968761f09aa830eeafba -->
+### Notice 968761f09aa830eeafba
+
+```text
+Copyright 2022 Dietrich Epp
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 <!-- amp-license-text: 2ff0b8901359ce9bb419 -->
 ### Notice 2ff0b8901359ce9bb419
 
@@ -8363,6 +8641,60 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+```
+
+<!-- amp-license-text: 3468798dd4eb1badf2d6 -->
+### Notice 3468798dd4eb1badf2d6
+
+```text
+MIT License
+
+Copyright (c) 2023-2026 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+<!-- amp-license-text: a75455dd20408f62bcea -->
+### Notice a75455dd20408f62bcea
+
+```text
+MIT License
+
+Copyright (c) 2026 Damien Ronssin
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 <!-- amp-license-text: 859a90323b684e461878 -->
@@ -9522,6 +9854,33 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
+<!-- amp-license-text: 5cc2b27dd41419c1a1a8 -->
+### Notice 5cc2b27dd41419c1a1a8
+
+```text
+Copyright 2024 Mozilla Foundation
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 <!-- amp-license-text: 8d1f81ea4e87111d557b -->
 ### Notice 8d1f81ea4e87111d557b
 
@@ -9803,6 +10162,537 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+<!-- amp-license-text: 73f622ef0e26a8487a5d -->
+### Notice 73f622ef0e26a8487a5d
+
+```text
+# Attribution and conditions of use
+
+## Original work
+
+**MuScriptor** — a multi-instrument automatic music transcription model by
+**Mirelo** and **Kyutai**.
+
+- Weights: <https://huggingface.co/MuScriptor>
+- Code: <https://github.com/muscriptor/muscriptor>
+- Paper: <https://arxiv.org/abs/2607.08168v1>
+- Licence: CC BY-NC 4.0, <https://creativecommons.org/licenses/by-nc/4.0/>
+
+This repository is not affiliated with or endorsed by Mirelo or Kyutai.
+
+## Changes made
+
+The original safetensors weights were converted to GGUF and the bulk weights
+cast to float16. No retraining, fine-tuning or pruning; no tensor values altered
+beyond that cast. The converter is in
+[`muscriptor.cpp`](https://github.com/DamRsn/muscriptor.cpp).
+
+## Upstream conditions of use
+
+Mirelo and Kyutai supplement CC BY-NC 4.0 with the following, reproduced
+verbatim from the upstream model cards. It is quoted for information: this
+repository imposes no terms of its own, and grants these files under
+CC BY-NC 4.0 alone.
+
+> MuScriptor is the result of a research collaboration between Mirelo and Kyutai
+> whose purpose is to transcribe audio to MIDI/music sheet. It is provided
+> primarily for research purposes under the CC BY-NC 4.0 licence supplemented by
+> the below specific conditions of use.
+>
+> Specific conditions of use: MuScriptor and any generated content by MuScriptor
+> are provided as is without any warranty of any kind, including but not limited
+> to any warranty of non-infringement. Use of MuScriptor and its output must
+> comply with all applicable laws and must not result in, involve, or facilitate
+> any illegal or unauthorized activity. Prohibited uses include, without
+> limitation, inputting music files and transcribing them to MIDI/music sheet
+> without having all the necessary rights, including intellectual property
+> rights, under applicable laws. Accordingly, users of MuScriptor undertake and
+> warrant to have all the necessary rights, including intellectual property
+> rights, in connection with their use of MuScriptor and its output. We disclaim
+> all liability for any non-compliant use and users of MuScriptor shall
+> indemnify, defend, and hold harmless Mirelo and Kyutai from and against any
+> and all claims, damages, losses, liabilities, and expenses (including
+> reasonable attorneys' fees) incurred by Mirelo and/or Kyutai arising out of or
+> resulting from their failure to comply with the terms of the CC BY-NC 4.0
+> licence and/or these specific conditions of use.
+
+The authoritative text is on the upstream model cards. Where this copy and
+theirs differ, theirs governs.
+
+Attribution-NonCommercial 4.0 International
+
+=======================================================================
+
+Creative Commons Corporation ("Creative Commons") is not a law firm and
+does not provide legal services or legal advice. Distribution of
+Creative Commons public licenses does not create a lawyer-client or
+other relationship. Creative Commons makes its licenses and related
+information available on an "as-is" basis. Creative Commons gives no
+warranties regarding its licenses, any material licensed under their
+terms and conditions, or any related information. Creative Commons
+disclaims all liability for damages resulting from their use to the
+fullest extent possible.
+
+Using Creative Commons Public Licenses
+
+Creative Commons public licenses provide a standard set of terms and
+conditions that creators and other rights holders may use to share
+original works of authorship and other material subject to copyright
+and certain other rights specified in the public license below. The
+following considerations are for informational purposes only, are not
+exhaustive, and do not form part of our licenses.
+
+     Considerations for licensors: Our public licenses are
+     intended for use by those authorized to give the public
+     permission to use material in ways otherwise restricted by
+     copyright and certain other rights. Our licenses are
+     irrevocable. Licensors should read and understand the terms
+     and conditions of the license they choose before applying it.
+     Licensors should also secure all rights necessary before
+     applying our licenses so that the public can reuse the
+     material as expected. Licensors should clearly mark any
+     material not subject to the license. This includes other CC-
+     licensed material, or material used under an exception or
+     limitation to copyright. More considerations for licensors:
+    wiki.creativecommons.org/Considerations_for_licensors
+
+     Considerations for the public: By using one of our public
+     licenses, a licensor grants the public permission to use the
+     licensed material under specified terms and conditions. If
+     the licensor's permission is not necessary for any reason--for
+     example, because of any applicable exception or limitation to
+     copyright--then that use is not regulated by the license. Our
+     licenses grant only permissions under copyright and certain
+     other rights that a licensor has authority to grant. Use of
+     the licensed material may still be restricted for other
+     reasons, including because others have copyright or other
+     rights in the material. A licensor may make special requests,
+     such as asking that all changes be marked or described.
+     Although not required by our licenses, you are encouraged to
+     respect those requests where reasonable. More considerations
+     for the public:
+    wiki.creativecommons.org/Considerations_for_licensees
+
+=======================================================================
+
+Creative Commons Attribution-NonCommercial 4.0 International Public
+License
+
+By exercising the Licensed Rights (defined below), You accept and agree
+to be bound by the terms and conditions of this Creative Commons
+Attribution-NonCommercial 4.0 International Public License ("Public
+License"). To the extent this Public License may be interpreted as a
+contract, You are granted the Licensed Rights in consideration of Your
+acceptance of these terms and conditions, and the Licensor grants You
+such rights in consideration of benefits the Licensor receives from
+making the Licensed Material available under these terms and
+conditions.
+
+
+Section 1 -- Definitions.
+
+  a. Adapted Material means material subject to Copyright and Similar
+     Rights that is derived from or based upon the Licensed Material
+     and in which the Licensed Material is translated, altered,
+     arranged, transformed, or otherwise modified in a manner requiring
+     permission under the Copyright and Similar Rights held by the
+     Licensor. For purposes of this Public License, where the Licensed
+     Material is a musical work, performance, or sound recording,
+     Adapted Material is always produced where the Licensed Material is
+     synched in timed relation with a moving image.
+
+  b. Adapter's License means the license You apply to Your Copyright
+     and Similar Rights in Your contributions to Adapted Material in
+     accordance with the terms and conditions of this Public License.
+
+  c. Copyright and Similar Rights means copyright and/or similar rights
+     closely related to copyright including, without limitation,
+     performance, broadcast, sound recording, and Sui Generis Database
+     Rights, without regard to how the rights are labeled or
+     categorized. For purposes of this Public License, the rights
+     specified in Section 2(b)(1)-(2) are not Copyright and Similar
+     Rights.
+  d. Effective Technological Measures means those measures that, in the
+     absence of proper authority, may not be circumvented under laws
+     fulfilling obligations under Article 11 of the WIPO Copyright
+     Treaty adopted on December 20, 1996, and/or similar international
+     agreements.
+
+  e. Exceptions and Limitations means fair use, fair dealing, and/or
+     any other exception or limitation to Copyright and Similar Rights
+     that applies to Your use of the Licensed Material.
+
+  f. Licensed Material means the artistic or literary work, database,
+     or other material to which the Licensor applied this Public
+     License.
+
+  g. Licensed Rights means the rights granted to You subject to the
+     terms and conditions of this Public License, which are limited to
+     all Copyright and Similar Rights that apply to Your use of the
+     Licensed Material and that the Licensor has authority to license.
+
+  h. Licensor means the individual(s) or entity(ies) granting rights
+     under this Public License.
+
+  i. NonCommercial means not primarily intended for or directed towards
+     commercial advantage or monetary compensation. For purposes of
+     this Public License, the exchange of the Licensed Material for
+     other material subject to Copyright and Similar Rights by digital
+     file-sharing or similar means is NonCommercial provided there is
+     no payment of monetary compensation in connection with the
+     exchange.
+
+  j. Share means to provide material to the public by any means or
+     process that requires permission under the Licensed Rights, such
+     as reproduction, public display, public performance, distribution,
+     dissemination, communication, or importation, and to make material
+     available to the public including in ways that members of the
+     public may access the material from a place and at a time
+     individually chosen by them.
+
+  k. Sui Generis Database Rights means rights other than copyright
+     resulting from Directive 96/9/EC of the European Parliament and of
+     the Council of 11 March 1996 on the legal protection of databases,
+     as amended and/or succeeded, as well as other essentially
+     equivalent rights anywhere in the world.
+
+  l. You means the individual or entity exercising the Licensed Rights
+     under this Public License. Your has a corresponding meaning.
+
+
+Section 2 -- Scope.
+
+  a. License grant.
+
+       1. Subject to the terms and conditions of this Public License,
+          the Licensor hereby grants You a worldwide, royalty-free,
+          non-sublicensable, non-exclusive, irrevocable license to
+          exercise the Licensed Rights in the Licensed Material to:
+
+            a. reproduce and Share the Licensed Material, in whole or
+               in part, for NonCommercial purposes only; and
+
+            b. produce, reproduce, and Share Adapted Material for
+               NonCommercial purposes only.
+
+       2. Exceptions and Limitations. For the avoidance of doubt, where
+          Exceptions and Limitations apply to Your use, this Public
+          License does not apply, and You do not need to comply with
+          its terms and conditions.
+
+       3. Term. The term of this Public License is specified in Section
+          6(a).
+
+       4. Media and formats; technical modifications allowed. The
+          Licensor authorizes You to exercise the Licensed Rights in
+          all media and formats whether now known or hereafter created,
+          and to make technical modifications necessary to do so. The
+          Licensor waives and/or agrees not to assert any right or
+          authority to forbid You from making technical modifications
+          necessary to exercise the Licensed Rights, including
+          technical modifications necessary to circumvent Effective
+          Technological Measures. For purposes of this Public License,
+          simply making modifications authorized by this Section 2(a)
+          (4) never produces Adapted Material.
+
+       5. Downstream recipients.
+
+            a. Offer from the Licensor -- Licensed Material. Every
+               recipient of the Licensed Material automatically
+               receives an offer from the Licensor to exercise the
+               Licensed Rights under the terms and conditions of this
+               Public License.
+
+            b. No downstream restrictions. You may not offer or impose
+               any additional or different terms or conditions on, or
+               apply any Effective Technological Measures to, the
+               Licensed Material if doing so restricts exercise of the
+               Licensed Rights by any recipient of the Licensed
+               Material.
+
+       6. No endorsement. Nothing in this Public License constitutes or
+          may be construed as permission to assert or imply that You
+          are, or that Your use of the Licensed Material is, connected
+          with, or sponsored, endorsed, or granted official status by,
+          the Licensor or others designated to receive attribution as
+          provided in Section 3(a)(1)(A)(i).
+
+  b. Other rights.
+
+       1. Moral rights, such as the right of integrity, are not
+          licensed under this Public License, nor are publicity,
+          privacy, and/or other similar personality rights; however, to
+          the extent possible, the Licensor waives and/or agrees not to
+          assert any such rights held by the Licensor to the limited
+          extent necessary to allow You to exercise the Licensed
+          Rights, but not otherwise.
+
+       2. Patent and trademark rights are not licensed under this
+          Public License.
+
+       3. To the extent possible, the Licensor waives any right to
+          collect royalties from You for the exercise of the Licensed
+          Rights, whether directly or through a collecting society
+          under any voluntary or waivable statutory or compulsory
+          licensing scheme. In all other cases the Licensor expressly
+          reserves any right to collect such royalties, including when
+          the Licensed Material is used other than for NonCommercial
+          purposes.
+
+
+Section 3 -- License Conditions.
+
+Your exercise of the Licensed Rights is expressly made subject to the
+following conditions.
+
+  a. Attribution.
+
+       1. If You Share the Licensed Material (including in modified
+          form), You must:
+
+            a. retain the following if it is supplied by the Licensor
+               with the Licensed Material:
+
+                 i. identification of the creator(s) of the Licensed
+                    Material and any others designated to receive
+                    attribution, in any reasonable manner requested by
+                    the Licensor (including by pseudonym if
+                    designated);
+
+                ii. a copyright notice;
+
+               iii. a notice that refers to this Public License;
+
+                iv. a notice that refers to the disclaimer of
+                    warranties;
+
+                 v. a URI or hyperlink to the Licensed Material to the
+                    extent reasonably practicable;
+
+            b. indicate if You modified the Licensed Material and
+               retain an indication of any previous modifications; and
+
+            c. indicate the Licensed Material is licensed under this
+               Public License, and include the text of, or the URI or
+               hyperlink to, this Public License.
+
+       2. You may satisfy the conditions in Section 3(a)(1) in any
+          reasonable manner based on the medium, means, and context in
+          which You Share the Licensed Material. For example, it may be
+          reasonable to satisfy the conditions by providing a URI or
+          hyperlink to a resource that includes the required
+          information.
+
+       3. If requested by the Licensor, You must remove any of the
+          information required by Section 3(a)(1)(A) to the extent
+          reasonably practicable.
+
+       4. If You Share Adapted Material You produce, the Adapter's
+          License You apply must not prevent recipients of the Adapted
+          Material from complying with this Public License.
+
+
+Section 4 -- Sui Generis Database Rights.
+
+Where the Licensed Rights include Sui Generis Database Rights that
+apply to Your use of the Licensed Material:
+
+  a. for the avoidance of doubt, Section 2(a)(1) grants You the right
+     to extract, reuse, reproduce, and Share all or a substantial
+     portion of the contents of the database for NonCommercial purposes
+     only;
+
+  b. if You include all or a substantial portion of the database
+     contents in a database in which You have Sui Generis Database
+     Rights, then the database in which You have Sui Generis Database
+     Rights (but not its individual contents) is Adapted Material; and
+
+  c. You must comply with the conditions in Section 3(a) if You Share
+     all or a substantial portion of the contents of the database.
+
+For the avoidance of doubt, this Section 4 supplements and does not
+replace Your obligations under this Public License where the Licensed
+Rights include other Copyright and Similar Rights.
+
+
+Section 5 -- Disclaimer of Warranties and Limitation of Liability.
+
+  a. UNLESS OTHERWISE SEPARATELY UNDERTAKEN BY THE LICENSOR, TO THE
+     EXTENT POSSIBLE, THE LICENSOR OFFERS THE LICENSED MATERIAL AS-IS
+     AND AS-AVAILABLE, AND MAKES NO REPRESENTATIONS OR WARRANTIES OF
+     ANY KIND CONCERNING THE LICENSED MATERIAL, WHETHER EXPRESS,
+     IMPLIED, STATUTORY, OR OTHER. THIS INCLUDES, WITHOUT LIMITATION,
+     WARRANTIES OF TITLE, MERCHANTABILITY, FITNESS FOR A PARTICULAR
+     PURPOSE, NON-INFRINGEMENT, ABSENCE OF LATENT OR OTHER DEFECTS,
+     ACCURACY, OR THE PRESENCE OR ABSENCE OF ERRORS, WHETHER OR NOT
+     KNOWN OR DISCOVERABLE. WHERE DISCLAIMERS OF WARRANTIES ARE NOT
+     ALLOWED IN FULL OR IN PART, THIS DISCLAIMER MAY NOT APPLY TO YOU.
+
+  b. TO THE EXTENT POSSIBLE, IN NO EVENT WILL THE LICENSOR BE LIABLE
+     TO YOU ON ANY LEGAL THEORY (INCLUDING, WITHOUT LIMITATION,
+     NEGLIGENCE) OR OTHERWISE FOR ANY DIRECT, SPECIAL, INDIRECT,
+     INCIDENTAL, CONSEQUENTIAL, PUNITIVE, EXEMPLARY, OR OTHER LOSSES,
+     COSTS, EXPENSES, OR DAMAGES ARISING OUT OF THIS PUBLIC LICENSE OR
+     USE OF THE LICENSED MATERIAL, EVEN IF THE LICENSOR HAS BEEN
+     ADVISED OF THE POSSIBILITY OF SUCH LOSSES, COSTS, EXPENSES, OR
+     DAMAGES. WHERE A LIMITATION OF LIABILITY IS NOT ALLOWED IN FULL OR
+     IN PART, THIS LIMITATION MAY NOT APPLY TO YOU.
+
+  c. The disclaimer of warranties and limitation of liability provided
+     above shall be interpreted in a manner that, to the extent
+     possible, most closely approximates an absolute disclaimer and
+     waiver of all liability.
+
+
+Section 6 -- Term and Termination.
+
+  a. This Public License applies for the term of the Copyright and
+     Similar Rights licensed here. However, if You fail to comply with
+     this Public License, then Your rights under this Public License
+     terminate automatically.
+
+  b. Where Your right to use the Licensed Material has terminated under
+     Section 6(a), it reinstates:
+
+       1. automatically as of the date the violation is cured, provided
+          it is cured within 30 days of Your discovery of the
+          violation; or
+
+       2. upon express reinstatement by the Licensor.
+
+     For the avoidance of doubt, this Section 6(b) does not affect any
+     right the Licensor may have to seek remedies for Your violations
+     of this Public License.
+
+  c. For the avoidance of doubt, the Licensor may also offer the
+     Licensed Material under separate terms or conditions or stop
+     distributing the Licensed Material at any time; however, doing so
+     will not terminate this Public License.
+
+  d. Sections 1, 5, 6, 7, and 8 survive termination of this Public
+     License.
+
+
+Section 7 -- Other Terms and Conditions.
+
+  a. The Licensor shall not be bound by any additional or different
+     terms or conditions communicated by You unless expressly agreed.
+
+  b. Any arrangements, understandings, or agreements regarding the
+     Licensed Material not stated herein are separate from and
+     independent of the terms and conditions of this Public License.
+
+
+Section 8 -- Interpretation.
+
+  a. For the avoidance of doubt, this Public License does not, and
+     shall not be interpreted to, reduce, limit, restrict, or impose
+     conditions on any use of the Licensed Material that could lawfully
+     be made without permission under this Public License.
+
+  b. To the extent possible, if any provision of this Public License is
+     deemed unenforceable, it shall be automatically reformed to the
+     minimum extent necessary to make it enforceable. If the provision
+     cannot be reformed, it shall be severed from this Public License
+     without affecting the enforceability of the remaining terms and
+     conditions.
+
+  c. No term or condition of this Public License will be waived and no
+     failure to comply consented to unless expressly agreed to by the
+     Licensor.
+
+  d. Nothing in this Public License constitutes or may be interpreted
+     as a limitation upon, or waiver of, any privileges and immunities
+     that apply to the Licensor or You, including from the legal
+     processes of any jurisdiction or authority.
+
+=======================================================================
+
+Creative Commons is not a party to its public
+licenses. Notwithstanding, Creative Commons may elect to apply one of
+its public licenses to material it publishes and in those instances
+will be considered the “Licensor.” The text of the Creative Commons
+public licenses is dedicated to the public domain under the CC0 Public
+Domain Dedication. Except for the limited purpose of indicating that
+material is shared under a Creative Commons public license or as
+otherwise permitted by the Creative Commons policies published at
+creativecommons.org/policies, Creative Commons does not authorize the
+use of the trademark "Creative Commons" or any other trademark or logo
+of Creative Commons without its prior written consent including,
+without limitation, in connection with any unauthorized modifications
+to any of its public licenses or any other arrangements,
+understandings, or agreements concerning use of licensed material. For
+the avoidance of doubt, this paragraph does not form part of the
+public licenses.
+
+Creative Commons may be contacted at creativecommons.org.
+```
+
+<!-- amp-license-text: 5b1a015382f1a0b59e3f -->
+### Notice 5b1a015382f1a0b59e3f
+
+```text
+MIT License
+
+Copyright (c) 2026 Damien Ronssin
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+This project is a port of MuScriptor (https://github.com/muscriptor/muscriptor),
+whose code is distributed under the following licence:
+
+MIT License
+
+Copyright (c) 2026 Kyutai x Mirelo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+Not covered by the licences above:
+
+- cpp/third_party/pffft keeps its own BSD-style licence, in the header of
+  cpp/third_party/pffft/pffft.c.
+- testdata/audio holds an excerpt of a recording licensed CC BY 4.0; see
+  testdata/audio/README.md.
+- The MuScriptor model weights are licensed CC BY-NC 4.0 by their authors. No
+  weights are included in this repository.
 ```
 
 <!-- amp-license-text: d826e1bb47ee79e25ec8 -->
@@ -10765,6 +11655,58 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+```
+
+<!-- amp-license-text: 94a220e45b3059c0979e -->
+### Notice 94a220e45b3059c0979e
+
+```text
+Copyright (c) 2013  Julien Pommier ( pommier@modartt.com )
+
+   Based on original fortran 77 code from FFTPACKv4 from NETLIB
+   (http://www.netlib.org/fftpack), authored by Dr Paul Swarztrauber
+   of NCAR, in 1985.
+
+   As confirmed by the NCAR fftpack software curators, the following
+   FFTPACKv5 license applies to FFTPACKv4 sources. My changes are
+   released under the same terms.
+
+   FFTPACK license:
+
+   http://www.cisl.ucar.edu/css/software/fftpack5/ftpk.html
+
+   Copyright (c) 2004 the University Corporation for Atmospheric
+   Research ("UCAR"). All rights reserved. Developed by NCAR's
+   Computational and Information Systems Laboratory, UCAR,
+   www.cisl.ucar.edu.
+
+   Redistribution and use of the Software in source and binary forms,
+   with or without modification, is permitted provided that the
+   following conditions are met:
+
+   - Neither the names of NCAR's Computational and Information Systems
+   Laboratory, the University Corporation for Atmospheric Research,
+   nor the names of its sponsors or contributors may be used to
+   endorse or promote products derived from this Software without
+   specific prior written permission.
+
+   - Redistributions of source code must retain the above copyright
+   notices, this list of conditions, and the disclaimer below.
+
+   - Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions, and the disclaimer below in the
+   documentation and/or other materials provided with the
+   distribution.
+
+   THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING, BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+   NONINFRINGEMENT. IN NO EVENT SHALL THE CONTRIBUTORS OR COPYRIGHT
+   HOLDERS BE LIABLE FOR ANY CLAIM, INDIRECT, INCIDENTAL, SPECIAL,
+   EXEMPLARY, OR CONSEQUENTIAL DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+   ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS WITH THE
+   SOFTWARE.
 ```
 
 <!-- amp-license-text: ec5d7c32366268f1c8c1 -->
@@ -12376,11 +13318,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<!-- amp-license-text: 1ecbb241444ad7feca24 -->
-### Notice 1ecbb241444ad7feca24
+<!-- amp-license-text: 8bbd4da4fed245aa76d0 -->
+### Notice 8bbd4da4fed245aa76d0
 
 ```text
 Copyright (c) 2015 steffengy
+Portions of `src/link.rs` copyright (c) Microsoft Corporation.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -12797,31 +13740,6 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<!-- amp-license-text: f8babf2965a40be248ec -->
-### Notice f8babf2965a40be248ec
-
-```text
-Copyright 2022 Kirill Chibisov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
-THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
 <!-- amp-license-text: 51259c0c1b2921b6327d -->
 ### Notice 51259c0c1b2921b6327d
 
@@ -12847,6 +13765,40 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+<!-- amp-license-text: 863a20b8d606c72de197 -->
+### Notice 863a20b8d606c72de197
+
+```text
+Copyright: 2014-2024 The Khronos Group Inc.
+
+Files: All files except for those called out below.
+Copyright (c) 2015-2024 The Khronos Group Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and/or associated documentation files (the
+"Materials"), to deal in the Materials without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Materials, and to
+permit persons to whom the Materials are furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Materials.
+
+MODIFICATIONS TO THIS FILE MAY MEAN IT NO LONGER ACCURATELY REFLECTS
+KHRONOS STANDARDS. THE UNMODIFIED, NORMATIVE VERSIONS OF KHRONOS
+SPECIFICATIONS AND HEADER INFORMATION ARE LOCATED AT
+   https://www.khronos.org/registry/
+
+THE MATERIALS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+MATERIALS OR THE USE OR OTHER DEALINGS IN THE MATERIALS.
 ```
 
 <!-- amp-license-text: 5e05b024f653a5ce199e -->
@@ -13801,6 +14753,41 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
+
+<!-- amp-license-text: f54f131177aab5417a76 -->
+### Notice f54f131177aab5417a76
+
+````text
+Copyright 2015-2026 The Khronos Group Inc.
+
+Files in this repository fall under one of these licenses:
+
+- `Apache-2.0`
+- `MIT`
+
+Note: With the exception of `parse_dependency.py`, which is based on an
+external file, files using the `MIT` license also fall under `Apache-2.0`.
+Example:
+
+```
+SPDX-License-Identifier: Apache-2.0 OR MIT
+```
+
+Full license text of these licenses is available at:
+
+  * Apache-2.0: https://opensource.org/licenses/Apache-2.0
+  * MIT: https://opensource.org/licenses/MIT
+
+MIT License
+
+Copyright (c) 2015-2023 The Khronos Group Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+````
 
 <!-- amp-license-text: f7dfffe03f9faba8e839 -->
 ### Notice f7dfffe03f9faba8e839

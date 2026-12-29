@@ -138,6 +138,17 @@ Live input works with Listen Mode or game output, including note velocity and su
 
 ![Customizing a playback shortcut, the accent color, the theme, and system tray behavior](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/readme/desktop.gif)
 
+### Transcribe a recording to MIDI
+
+1. Drop a recording into AMP or choose **Transcription → Open Audio**. Keep the original in place. A draft links to the file. MIDI and Guitar Pro drops still go to Songs.
+2. Choose **Models**. The app includes the transcription engine. **Download & Transcribe** installs just the selected model, with Medium selected initially. Once installed, choose **Transcribe** to work offline. Use recordings you have permission to transcribe. The Default models have [noncommercial terms](THIRD-PARTY-LICENSES.md) under **About → Licenses → AI Models**.
+3. Watch the piano roll fill in as batches finish. Use **Song** and **MIDI** beside the waveform to choose what you see. Use the mix slider above it to choose what you hear. Press **Play** at any time. If playback catches up with transcription, it waits and continues automatically as more MIDI becomes available. Press **Pause** to stay at that position. Original audio can play ahead.
+4. Review the tracks. Green Save icons mark what to keep. All tracks start selected. Mix, mute, solo and volume only affect preview. **Add to Songs** follows the song download folder preference. **Export MIDI** lets you choose a file.
+
+Transcribe the recording again to add a new version to the same draft. You can combine tracks across versions. **Pause** and **Continue** work across restarts for models with recovery support. If you move the recording, use **Locate File**. By default, in-game songs and live MIDI pause supported transcriptions until five minutes after the last activity. Adjust this in **Settings → MIDI Transcription**.
+
+Use **Models → Add Custom** for a [local model or provider](native/transcriber/README.md#local-model-add-ons) or a [published add-on](native/transcriber/README.md#published-models-and-hosted-conversion). AMP asks before uploading audio to a hosted provider. See the [transcription guide](native/transcriber/README.md) for formats, storage, performance and troubleshooting.
+
 ### Discover online MIDI
 
 Discover combines songs from your connected MIDI catalogs. Identical files share a card when AMP can verify the same SHA-256 from a cached MIDI, completed download, or published hash. The card opens with the highest-priority source. Use the switch beside Download to flip through sources and update the open **Details** panel. Select an artist, arranger, or uploader to filter, or play a seekable SoundFont preview. Public previews are cached under **Recents**. Previews from sources that use accounts stay in memory.
@@ -181,6 +192,7 @@ There is no guarantee that a game permits automated input or that using AMP will
 * [Node.js](https://nodejs.org) (v24+) & [pnpm](https://pnpm.io)
 * [Rust](https://www.rust-lang.org) (MSVC toolchain on Windows, native toolchain on Linux/macOS)
 * [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/)
+* [CMake](https://cmake.org/) 3.24+, Ninja and a C++23 compiler for the desktop transcription worker
 
 ### Build and run
 
@@ -202,6 +214,8 @@ pnpm build:portable
 ```
 
 `pnpm dev` starts both the frontend and native backend. `pnpm dev:frontend` starts Vite alone for frontend work; the app's library, settings, and playback require Tauri and do not work as a standalone browser app.
+
+Run `pnpm build:transcriber` for the standalone CLI and a worker usable in development. Native packages automatically include a worker. A clean build compiles the CPU version. See the [worker build guide](native/transcriber/README.md#build-from-the-amp-repository) to stage a GPU build or use cached sources.
 
 For platform prerequisites, package formats, and custom game or instrument definitions, see [Getting Started][wiki-getting-started]. Windows, macOS, X11, and Wayland have different permission and focus requirements; a successful build does not verify physical MIDI or in-game behavior on every platform.
 

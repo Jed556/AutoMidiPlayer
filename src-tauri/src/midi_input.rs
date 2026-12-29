@@ -123,6 +123,7 @@ impl MidiInputService {
         settings: Arc<SettingsStore>,
         monitor: Arc<Mutex<crate::process_monitor::ProcessMonitor>>,
     ) -> Self {
+        let converter = app.state::<crate::converter::Converter>().inner().clone();
         let (tx, rx) = mpsc::channel();
         let mut state = InputState {
             requires_session: is_wayland(),
@@ -148,6 +149,7 @@ impl MidiInputService {
             .spawn(move || {
                 let mut worker = Worker {
                     app,
+                    converter,
                     engine,
                     settings,
                     monitor,
@@ -163,7 +165,7 @@ impl MidiInputService {
                 worker.refresh();
                 let mut last_ports = Instant::now();
                 let mut last_focus = Instant::now() - Duration::from_secs(1);
-                let mut statuses = Vec::new();
+                let mut statuses = worker.monitor.lock().map(|mut m| m.check_statuses()).unwrap_or_default();
                 let mut previous = None;
                 loop {
                     match rx.recv_timeout(Duration::from_millis(20)) {
@@ -269,22 +271,23 @@ impl MidiInputService {
                                     .map(|windows| windows.is_empty())
                                     .unwrap_or(false)
                         } else {
-                            let game = worker.settings.get().ok().and_then(|s| {
-                                s.get("activeGameId")
-                                    .and_then(|v| v.as_str())
-                                    .map(str::to_owned)
-                            });
-                            let pid = statuses
-                                .iter()
-                                .find(|s| Some(&s.id) == game.as_ref())
-                                .or_else(|| statuses.first())
-                                .and_then(|s| s.pid);
+                            let pid = match worker.settings.active_game_id() {
+                                Ok(Some(game)) => statuses.iter().find(|s| s.id == game),
+                                Ok(None) => statuses.first(),
+                                Err(_) => None,
+                            }.and_then(|s| s.pid);
                             pid.is_some() && pid == crate::process_monitor::foreground_pid()
                         };
-                        worker.engine.midi_gate(allowed && worker.state.active);
+                        let background = worker.state.requires_session.then(||
+                            focused.lock().is_ok_and(|windows| windows.is_empty()));
+                        worker.converter.observe_focus(allowed, background);
+                        worker.engine.midi_gate(allowed && worker.state.active && !worker.converter.input_held());
                         last_focus = Instant::now();
                     }
                     let snapshot = worker.engine.midi_snapshot();
+                    worker.converter.observe_input(snapshot.mapped_held, snapshot.mapped_presses);
+                    worker.converter.observe_song(!snapshot.listen_mode &&
+                        worker.engine.get_status() == amp_core::PlaybackStatus::Playing);
                     worker.state.listen_mode = snapshot.listen_mode;
                     worker.state.output_available = if snapshot.listen_mode {
                         snapshot.audio_available
@@ -383,6 +386,7 @@ impl MidiInputService {
 
 struct Worker {
     app: AppHandle,
+    converter: crate::converter::Converter,
     engine: Arc<PlaybackEngine>,
     settings: Arc<SettingsStore>,
     monitor: Arc<Mutex<crate::process_monitor::ProcessMonitor>>,
@@ -521,6 +525,7 @@ impl Worker {
             .find_port_by_id(self.state.selected_port_id.as_deref().unwrap_or_default())
             .ok_or("The MIDI device is no longer available.")?;
         let engine = self.engine.clone();
+        let converter = self.converter.clone();
         let generation = self.epoch;
         self.engine.midi_start(generation);
         let connection = input
@@ -528,6 +533,9 @@ impl Worker {
                 &port,
                 "AMP MIDI input",
                 move |_, bytes, _| {
+                    // Discard at the device callback as well as the engine
+                    // gate so a queued note cannot cross a pending decision.
+                    if converter.input_held() { return; }
                     if let Some(message) = MidiMessage::parse(bytes) {
                         engine.midi_message(generation, message);
                     }

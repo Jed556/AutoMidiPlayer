@@ -14,6 +14,7 @@ pub struct StorageUsage {
     pub app_data_bytes: u64,
     pub web_view_cache_bytes: u64,
     pub online_midi_bytes: u64,
+    pub models_bytes: u64,
     pub discover_cache_bytes: u64,
     pub total_bytes: u64,
 }
@@ -89,17 +90,21 @@ fn delete_legacy_ebwebview_backups(root: &Path) {
 
 fn measure(root: &Path) -> Result<StorageUsage, String> {
     let online = root.join("MIDIs");
+    let models = root.join(amp_core::paths::MODELS_DIR);
     let discover = root.join("cache").join("discover");
     let mut usage = StorageUsage {
         app_data_bytes: 0,
         web_view_cache_bytes: 0,
         online_midi_bytes: 0,
+        models_bytes: 0,
         discover_cache_bytes: 0,
         total_bytes: 0,
     };
     for file in files(root)? {
         if file.path.starts_with(&online) {
             usage.online_midi_bytes += file.bytes;
+        } else if file.path.starts_with(&models) {
+            usage.models_bytes += file.bytes;
         } else if file.path.starts_with(&discover) {
             usage.discover_cache_bytes += file.bytes;
         } else if is_webview_cache(&file.path, root) {

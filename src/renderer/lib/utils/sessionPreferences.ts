@@ -7,7 +7,7 @@ export function boundedNumber(value: unknown, fallback: number, min: number, max
 
 export function normalizePage(value: unknown): string {
   const page = typeof value === 'string' ? value.toLowerCase() : '';
-  return ['tracks', 'studio', 'sheet', 'instrument', 'queue', 'songs', 'discover', 'settings', 'about'].includes(page)
+  return ['tracks', 'studio', 'converter', 'sheet', 'instrument', 'queue', 'songs', 'discover', 'settings', 'about'].includes(page)
     ? page : DEFAULT_UI_PREFERENCES.lastViewedPage;
 }
 
