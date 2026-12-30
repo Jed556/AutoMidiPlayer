@@ -129,6 +129,13 @@
 
   let isResettingConfigs = $state(false);
   const storageBusy = $derived(settingsStore.isClearingCache || converterStore.deletingModels);
+  const deleteModelsHint = $derived.by(() => {
+    if (storageBusy) return t('settings.storageClearing');
+    if (!converterStore.canDeleteModels) return t('settings.modelsInUse');
+    if (settingsStore.storageLoading) return t('settings.storageMeasuring');
+    if (!settingsStore.storageUsage) return t('settings.storageReadError');
+    return settingsStore.storageUsage.modelsBytes ? '' : t('settings.noModelsToDelete');
+  });
 
   async function handleResetConfigs() {
     if (isResettingConfigs) return;
@@ -1471,7 +1478,8 @@
             </Button>
             <Button variant="ghost" size="md" colorMode="danger"
               onclick={() => converterStore.deleteModels()}
-              disabled={storageBusy || settingsStore.storageLoading || !settingsStore.storageUsage?.modelsBytes || !converterStore.canDeleteModels}
+              disabled={!!deleteModelsHint}
+              title={deleteModelsHint}
             >
               <FluentIcon name="Delete" size={14} />
               <span>{t('settings.deleteModels')}</span>
@@ -1518,6 +1526,13 @@
         </div>
         <div class="card-body">
           <ConversionActions />
+          <div class="switch-row">
+            <ToggleSwitch
+              label={t('settings.transcriptionAlert')}
+              checked={settingsStore.settings.alerts.localTranscription}
+              onchange={(enabled) => settingsStore.setAlert('localTranscription', enabled)}
+            />
+          </div>
           {#if settingsStore.isMacOS}
             <div class="switch-row">
               <ToggleSwitch

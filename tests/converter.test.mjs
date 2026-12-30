@@ -8,11 +8,14 @@ import { compile, compileModule } from 'svelte/compiler';
 import { proxy } from 'svelte/internal/client';
 import * as server from 'svelte/internal/server';
 import { render } from 'svelte/server';
+import { enUS } from '../src/renderer/lib/i18n/locales/en-US.ts';
+import { zhCN } from '../src/renderer/lib/i18n/locales/zh-CN.ts';
 import * as midiImport from '../src/renderer/lib/utils/midiImport.ts';
 import * as versionUtils from '../src/renderer/lib/utils/versionUtils.ts';
 import * as liveNotes from '../src/renderer/lib/state/liveNotes.ts';
 import * as presentation from '../src/renderer/lib/components/Converter/presentation.ts';
-import { BAR_WIDTH, peakBars, peakPath, visibleReveal, waveformPosition, WAVE_BLEND, toggleWaveform, WaveformReveals, WaveformTiles } from '../src/renderer/lib/components/Converter/waveform.ts';
+import { appendedNotes } from '../src/renderer/lib/utils/noteIndex.ts';
+import { BAR_WIDTH, easePeakChanges, midiTileKey, MidiPeakCache, peakBars, peakPath, visibleReveal, waveformPosition, WAVE_BLEND, toggleWaveform, WaveformReveals, WaveformTiles } from '../src/renderer/lib/components/Converter/waveform.ts';
 import { markIncoming, noteGrowth, revealEnd } from '../src/renderer/lib/utils/noteGrowth.ts';
 
 let harnessId = 0;
@@ -38,9 +41,22 @@ function recording(id) {
 
 async function harness(overrides = {}) {
   const calls = [];
-  const uiStore = proxy({ activeTab: 'songs' });
-  const prefs = { preloadModels: true };
-  const settingsStore = { settings: { midiTranscription: prefs }, refreshStorage() {} };
+  const speeds = new Map();
+  const uiStore = proxy({
+    activeTab: 'songs',
+    transcriptionSpeed: (draft, version) => speeds.get(draft + '/' + version) ?? speeds.get(draft + '/undefined') ?? 1,
+    rememberTranscriptionSpeed: (draft, version, speed) => speeds.set(draft + '/' + version, speed),
+  });
+  const prefs = { preloadModels: true, processingDevice: 'auto' };
+  const settingsStore = {
+    settings: { midiTranscription: prefs, alerts: { localTranscription: true } },
+    async setAlert(key, enabled) {
+      calls.push(['alert', key, enabled]);
+      this.settings.alerts[key] = enabled;
+      return true;
+    },
+    refreshStorage() {},
+  };
   const playbackStore = { volume: 0.8, isPlaying: false, currentTimeSeconds: 213, selectedTracks: [6, 4] };
   const discoveryPreviewStore = { stop() {}, isPlaying: false, hasPreview: false };
   const entry = { id: 'medium', sha256: 'a'.repeat(64), bytes: 123 };
@@ -89,6 +105,7 @@ async function harness(overrides = {}) {
       error: (...args) => calls.push(['error', ...args]),
       success: (...args) => calls.push(['success', ...args]),
       show: notice => calls.push(['notice', notice]),
+      dismiss: id => calls.push(['dismiss', id]),
     } },
     './uiStore.svelte': { uiStore },
     './playbackStore.svelte': { playbackStore },
@@ -317,6 +334,8 @@ test('draft browsing stays available while AMP verifies a locally supplied model
   await settle();
   assert.equal(store.selectedModel, 'medium');
   assert.equal(store.checkingLocal, true);
+  assert.equal(store.transcriptionStatus.label, 'converter.verifyingShort');
+  assert.equal(store.transcriptionStatus.elapsedMs, undefined);
   assert.equal(store.waveform.id, 'one');
   await store.select(store.drafts[1]);
   assert.equal(store.waveform.id, 'two');
@@ -328,6 +347,7 @@ test('draft browsing stays available while AMP verifies a locally supplied model
   await settle();
   assert.equal(attempts, 1);
   assert.equal(store.checkingLocal, false);
+  assert.equal(store.transcriptionStatus, null);
   assert.equal(store.selected.installed.managed, false);
   assert.equal(store.draft.id, 'two');
   assert.equal(store.operation, null);
@@ -370,6 +390,68 @@ test('audio import is manual and a blank manual target is never treated as autom
   assert.equal(store.instruments.length, 0);
 });
 
+test('the local AI reminder appears on first entry and Proceed saves its default choice once', async t => {
+  const { store, calls, settingsStore } = await harness();
+  t.after(store.enter());
+  await settle();
+  assert.equal(store.deviceNoticeVisible, true);
+  assert.equal(store.neverShowDeviceNoticeAgain, true);
+  assert.equal(calls.some(([name]) => ['alert', 'run', 'notice'].includes(name)), false);
+  store.dismissDeviceNotice();
+  store.dismissDeviceNotice();
+  assert.equal(store.deviceNoticeVisible, false);
+  assert.deepEqual(calls.filter(([name]) => name === 'alert'), [['alert', 'localTranscription', false]]);
+  const next = await harness();
+  next.settingsStore.settings.alerts = { ...settingsStore.settings.alerts };
+  t.after(next.store.enter());
+  await settle();
+  assert.equal(next.store.deviceNoticeVisible, false);
+});
+
+test('navigation preserves a pending choice and unchecking the reminder dismisses it for one session', async t => {
+  const { store, calls, uiStore } = await harness();
+  const leave = store.enter();
+  await settle();
+  store.neverShowDeviceNoticeAgain = false;
+  store.openSettings();
+  assert.equal(uiStore.activeTab, 'settings');
+  assert.equal(uiStore.requestedSettingsSection, 'section-midi-transcription');
+  leave();
+  const leaveAgain = store.enter();
+  await settle();
+  assert.equal(store.deviceNoticeVisible, true);
+  assert.equal(store.neverShowDeviceNoticeAgain, false);
+  store.dismissDeviceNotice();
+  leaveAgain();
+  t.after(store.enter());
+  await settle();
+  assert.equal(store.deviceNoticeVisible, false);
+  assert.equal(calls.some(([name]) => name === 'alert'), false);
+  const next = await harness();
+  t.after(next.store.enter());
+  await settle();
+  assert.equal(next.store.deviceNoticeVisible, true);
+  assert.equal(next.store.neverShowDeviceNoticeAgain, true);
+});
+
+test('starting, resuming and downloading never show a device toast', async t => {
+  const { store, calls, prefs, choice, state } = await harness();
+  choice.installed = { model: choice.entry };
+  prefs.processingDevice = 'cpu';
+  const paused = { ...completed(1, ['Piano']), status: 'paused', model: { model: 'medium', sha256: choice.entry.sha256 } };
+  state.drafts[0].versions.push(paused);
+  t.after(store.enter());
+  await settle();
+  store.dismissDeviceNotice();
+  await store.run('download', store.selected);
+  await store.run('convert', store.selected, paused);
+  await store.run('convert', store.selected);
+  assert.deepEqual(calls.filter(([kind]) => kind === 'run').map(([, req]) => req.versionId),
+    [undefined, paused.id, undefined]);
+  assert.equal(calls.some(([name]) => name === 'notice'), false);
+  assert.equal(store.deviceNoticeVisible, false);
+});
+
 test('a fresh import renders the returned waveform and rechecks the recording on reopen', async () => {
   const waveform = { peaks: [[-0.25, 0.5]], peakBinUs: 10000, linkError: null };
   const reads = [];
@@ -383,7 +465,17 @@ test('a fresh import renders the returned waveform and rechecks the recording on
   assert.deepEqual(reads, []);
   assert.equal(store.transport.available, true);
   converter.importAudio = async () => ({ ids: ['two'], errors: [] });
-  await store.importAudio(['two.webm']);
+  const recheck = Promise.withResolvers();
+  const read = converter.waveform;
+  converter.waveform = async id => {
+    await recheck.promise;
+    return read(id);
+  };
+  const reopening = store.importAudio(['two.webm']);
+  await settle();
+  assert.deepEqual(store.waveform, waveform, 'keep the previous peaks visible during the link check');
+  recheck.resolve();
+  await reopening;
   assert.deepEqual(reads, ['two']);
   assert.equal(store.transport.available, false);
   assert.equal(store.error, 'File moved');
@@ -479,6 +571,55 @@ test('the preview clock smooths small audio block corrections and applies seeks 
   assert.equal(player.getAnimatedTime(), 3.03);
 });
 
+test('preview speed follows the selected version, clock and seek without changing the active song', async t => {
+  const sent = [];
+  const { store, playbackStore } = await reviewHarness({
+    preview: async (_, request) => {
+      sent.push(request);
+      return { playing: request.action !== 'stop', positionUs: request.startUs ?? 0 };
+    },
+  });
+  const player = store.transport;
+  t.after(() => player.pause());
+  const original = structuredClone(playbackStore);
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  player.setPlaybackSpeed(0.5);
+  await player.togglePlay();
+  await settle();
+  clearTimeout(player.timer);
+  assert.equal(sent[0].speed, 0.5);
+  now += 100;
+  player.setPlaybackSpeed(2);
+  assert.equal(player.getAnimatedTime(), 0.05);
+  now += 100;
+  assert.equal(player.getAnimatedTime(), 0.25);
+  await settle();
+  assert.deepEqual(sent[1], { action: 'speed', speed: 2 });
+  player.seek(2);
+  await settle();
+  assert.equal(sent.at(-1).speed, 2);
+  assert.equal(sent.at(-1).startUs, 2_000_000);
+  const draft = store.draft;
+  await store.select(draft, 'version-1');
+  await settle();
+  assert.equal(sent.at(-1).speed, 1);
+  player.setPlaybackSpeed(0.75);
+  await store.select(draft, 'version-2');
+  await settle();
+  assert.equal(sent.at(-1).speed, 2);
+  await store.select(store.drafts[0]);
+  assert.equal(player.playbackSpeed, 1);
+  player.setPlaybackSpeed(1.25);
+  await player.togglePlay();
+  await settle();
+  assert.equal(sent.at(-1).speed, 1.25);
+  assert.equal(sent.at(-1).versionId, undefined);
+  await store.select(draft, 'version-1');
+  assert.equal(player.playbackSpeed, 0.75);
+  assert.deepEqual(playbackStore, original);
+});
+
 test('preview Loop repeats a natural finish with the same mix and leaves manual jumps alone', async t => {
   const plays = [];
   const { store } = await reviewHarness({
@@ -494,6 +635,7 @@ test('preview Loop repeats a natural finish with the same mix and leaves manual 
   store.updatePart(2, { volume: 0.42 });
   player.setMix(73);
   player.looping = true;
+  player.setPlaybackSpeed(1.75);
   player.seek(3);
   await player.togglePlay();
   await settle();
@@ -503,6 +645,7 @@ test('preview Loop repeats a natural finish with the same mix and leaves manual 
   assert.equal(player.isPlaying, true);
   assert.deepEqual(plays.map(req => req.startUs), [3_000_000, 0]);
   assert.deepEqual(plays[1].extraVersionIds, ['version-1']);
+  assert.equal(plays[1].speed, 1.75);
   assert.deepEqual(plays[1].mix, { midiPercent: 73, levels: [1, 1, 0.42] });
   player.seek(player.durationSeconds, { immediate: true });
   await settle();
@@ -624,6 +767,44 @@ test('the Original/MIDI mix uses whole percentages for playback and live updates
   assert.deepEqual(requests.filter(r => r.action === 'mix'), [
     { action: 'mix', mix: { midiPercent: 44, levels: [0.375, 1] } },
   ]);
+});
+
+test('Transcribe hides silent notes on the roll and timeline without dropping tracks or changing Save', async () => {
+  const { store } = await reviewHarness();
+  const roll = new presentation.ConverterRoll();
+  const active = roll.render(scoreFor(store.draft, store.version), undefined, store.version.id, null);
+  const display = (tracks = active) => roll.withMix(tracks, store.mixLevels);
+  const visible = tracks => tracks.filter(track => !track.muted).map(track => track.index);
+  const initial = display();
+  store.updatePart(0, { volume: 0.42 });
+  assert.equal(display(), initial, 'nonzero fader changes keep the cached canvas');
+  store.updatePart(0, { muted: true });
+  const muted = display();
+  assert.deepEqual(visible(muted), [1]);
+  assert.equal(appendedNotes(initial, muted), null, 'erase the old notes on both cached canvases');
+  assert.equal(muted[0].notes, active[0].notes);
+  assert.equal(muted[1], initial[1]);
+  assert.equal(active[0].muted, false);
+  assert.equal(store.review.count, 2);
+  store.updatePart(1, { volume: 0 });
+  assert.deepEqual(visible(display()), []);
+  store.updatePart(1, { volume: 1 });
+  store.updatePart(0, { muted: false });
+  assert.deepEqual(visible(display()), [0, 1]);
+  assert.equal(appendedNotes(muted, display()), null, 'unmute redraws the original notes');
+  await store.openComparison();
+  const combined = [...active, ...store.comparison.tracks];
+  const saved = [...store.comparison.ids];
+  store.updatePart(2, { solo: true });
+  assert.deepEqual(visible(display(combined)), [2]);
+  store.updatePart(0, { solo: true });
+  assert.deepEqual(visible(display(combined)), [0, 2]);
+  store.updatePart(0, { muted: true });
+  assert.deepEqual(visible(display(combined)), [2]);
+  assert.deepEqual(store.comparison.ids, saved);
+  store.closeComparison();
+  assert.deepEqual(visible(display()), [0, 1]);
+  assert.equal(display()[0], initial[0]);
 });
 
 test('mix, mute, solo and zero volume are independent of the Save selection and Studio', async t => {
@@ -755,6 +936,130 @@ function loadControl(filename, imports) {
   return new Function('$', ...Object.keys(imports), code)(server, ...Object.values(imports));
 }
 
+function loadCheckbox(icons = [], reduced = false) {
+  return loadControl('Common/Checkbox.svelte', {
+    WrappingText() {}, FluentIcon(_payload, { name, trigger, duration }) { icons.push({ name, trigger, duration }); },
+    animationStore: { timing: 0.2 }, prefersReducedMotion: { current: reduced },
+  });
+}
+
+const { models: defaultModels } = JSON.parse(readFileSync(new URL('../src-tauri/src/converter/default-manifest.json', import.meta.url), 'utf8'));
+
+function loadModelRequirements(t) {
+  return loadControl('Converter/ModelRequirements.svelte', {
+    t, models: defaultModels, modelSize: presentation.modelSize, FluentIcon() {},
+    SettingReveal: loadControl('Settings/SettingReveal.svelte', {}),
+  });
+}
+
+test('model requirements start collapsed and compare both hardware tiers for every Default model', () => {
+  for (const locale of [enUS, zhCN]) {
+    const t = (key, params) => key.split('.').reduce((value, part) => value[part], locale)
+      .replace(/\{(\w+)\}/g, (_, name) => params[name]);
+    const { body } = render(loadModelRequirements(t));
+    const [, panel] = body.match(/aria-controls="([^"]+)" aria-expanded="false"/);
+    assert.ok(body.includes(`id="${panel}"`));
+    assert.match(body, /\binert\b[\s\S]*<table/);
+    assert.ok(body.includes(locale.converter.minimum) && body.includes(locale.converter.recommended));
+    const rows = body.match(/<tr\b[^>]*>\s*<th scope="row"[\s\S]*?<\/tr>/g);
+    assert.equal(rows.length, defaultModels.length);
+    for (const { name, bytes } of defaultModels) {
+      const row = rows.find(row => row.includes(name));
+      assert.ok(row.includes(presentation.modelSize(bytes)));
+      assert.equal(row.match(/<td\b/g).length, 2);
+    }
+    assert.match(body, /16–32 GB/);
+    assert.match(body, /8\+ GB/);
+  }
+});
+
+test('the device notice puts the preference and the only action together in the shared footer', () => {
+  const t = key => key.endsWith('DeviceHint') ? key + ' {settings}.' : key;
+  const buttons = [];
+  function Button(payload, props) {
+    buttons.push(props);
+    props.children?.(payload);
+  }
+  const ContentDialog = loadControl('Dialogs/ContentDialog.svelte', {
+    t, Button, FluentIcon() {}, CustomScrollViewer(payload, { children }) { children(payload); },
+  });
+  const Notice = loadControl('Converter/DeviceNotice.svelte', {
+    t, onMount() {}, ContentDialog, Button,
+    ModelRequirements: loadModelRequirements(t),
+    InlineLink: loadControl('Common/InlineLink.svelte', {}),
+    Checkbox: loadCheckbox(),
+    converter: { neverShowDeviceNoticeAgain: true },
+    settingsStore: { settings: { midiTranscription: { processingDevice: 'auto' } } },
+  });
+  const { body } = render(Notice);
+  assert.match(body, /role="dialog"[\s\S]*converter\.autoDeviceHint/);
+  assert.match(body, /converter\.modelRequirements[\s\S]*class="dialog-footer/);
+  assert.match(body, /converter\.autoDeviceHint[\s\S]*<button[^>]*>[\s\S]*converter\.settings[\s\S]*<\/button>/);
+  assert.match(body, /class="dialog-footer[\s\S]*class="footer-start[\s\S]*type="checkbox"[^>]*checked[\s\S]*converter\.proceed/);
+  assert.equal(buttons.length, 1);
+  assert.equal(buttons[0].variant, 'accent');
+  const ordinary = render(ContentDialog, { props: { footer() {} } }).body;
+  assert.match(ordinary, /class="dialog-footer/);
+  assert.doesNotMatch(ordinary, /class="footer-start/);
+});
+
+test('mute and solo zero the fader and restore previous levels independently, including in Combine', async () => {
+  const { store } = await reviewHarness();
+  let mute, slider;
+  const Card = loadControl('Converter/TrackCard.svelte', {
+    converter: store, t: key => key, instrumentName: presentation.instrumentName,
+    Button(_, props) {
+      if (['converter.mute', 'converter.unmute'].includes(props.ariaLabel)) mute = props;
+    },
+    Slider(_, props) { slider = props; },
+  });
+  function check(level, manuallyMuted = level === 0) {
+    const { body } = render(Card, { props: { track: { index: 0, notes: [] }, part: store.version.parts[0] } });
+    assert.equal(slider.value, level);
+    assert.equal(slider.disabled, store.hasSolo && !store.mixControls[0].solo);
+    assert.ok(body.includes(level + '%'));
+    assert.equal(mute.pressed, manuallyMuted);
+    assert.equal(mute.colorMode, level === 0 ? 'danger' : 'default');
+    assert.equal(store.transport.levels[0], level / 100);
+    assert.equal(store.mixControls[0].save, true);
+  }
+  store.updatePart(0, { volume: 0.42 });
+  check(42);
+  store.updatePart(1, { solo: true });
+  check(0, false);
+  assert.equal(store.mixControls[0].volume, 0.42);
+  store.updatePart(1, { solo: false });
+  check(42);
+  mute.onclick();
+  check(0);
+  await store.openComparison();
+  check(0);
+  mute.onclick();
+  check(42);
+  store.updatePart(2, { solo: true });
+  check(0, false);
+  store.updatePart(1, { solo: true });
+  store.updatePart(2, { solo: false });
+  check(0, false);
+  store.updatePart(1, { solo: false });
+  check(42);
+  mute.onclick();
+  check(0);
+  store.updatePart(2, { solo: true });
+  store.updatePart(2, { solo: false });
+  check(0);
+  slider.oninput(35);
+  check(35);
+  slider.onchange(0);
+  check(0);
+  mute.onclick();
+  check(100);
+  store.closeComparison();
+  check(0);
+  mute.onclick();
+  check(42);
+});
+
 test('Transcription anchors MIDI blocks at the output funnel and separates glide from settling', () => {
   const filename = 'Converter/TranscriptionMark.svelte';
   const Mark = loadControl(filename, {});
@@ -773,8 +1078,9 @@ test('Transcription anchors MIDI blocks at the output funnel and separates glide
 test('the Transcription sidebar opens the correct panel without mounting hidden controls', () => {
   const SidebarPanels = loadControl('Common/SidebarPanels.svelte', { untrack: fn => fn() });
   const rendered = [];
+  const converter = { targets: [], version: null };
   const Instruments = loadControl('Converter/Instruments.svelte', {
-    SidebarPanels, t: key => key, converter: { targets: [], version: { id: 'v1' } },
+    SidebarPanels, t: key => key, converter,
     SlidingTabs(_, { value }) { rendered.push(value); },
     TrackReview() { rendered.push('review'); },
     ToggleSwitch() { rendered.push('detection'); },
@@ -788,6 +1094,28 @@ test('the Transcription sidebar opens the correct panel without mounting hidden 
   assert.deepEqual(rendered, ['targets', 'detection']);
   assert.match(draw(true), /class="heading[^"]*" inert/);
   assert.deepEqual(rendered, ['tracks', 'review']);
+
+  // A blank render array during an async restore must not switch panels.
+  converter.version = { id: 'v1', status: 'complete', notes: 32 };
+  assert.match(draw(false), /class="heading[^"]*" inert/);
+  assert.deepEqual(rendered, ['tracks', 'review']);
+  converter.error = 'Missing score';
+  assert.match(draw(false), /class="selector[^"]*" inert/);
+  converter.error = '';
+  converter.version = { id: 'v2', status: 'interrupted', notes: 7, checkpoint: { progressive: true } };
+  assert.match(draw(false), /class="heading[^"]*" inert/);
+
+  converter.version = { id: 'v3', status: 'pending', notes: 0 };
+  converter.operation = { live: { revision: 1, notes: 7 } };
+  converter.operationMatchesSelection = false;
+  assert.match(draw(false), /class="selector[^"]*" inert/);
+  converter.operationMatchesSelection = true;
+  converter.result = { tracks: [] };
+  assert.match(draw(false), /class="heading[^"]*" inert/);
+  assert.deepEqual(rendered, ['tracks', 'review']);
+  converter.operation.live.notes = 0;
+  assert.match(draw(false), /class="selector[^"]*" inert/);
+  assert.deepEqual(rendered, ['targets', 'detection']);
 });
 
 test('restoring a non-default Studio tab starts at its panel without replaying a slide', () => {
@@ -801,7 +1129,49 @@ test('restoring a non-default Studio tab starts at its panel without replaying a
   }
 });
 
-test('leaving Transcription hands the preview to one mini button and the main button to the library', async () => {
+test('only the transcription player waiting on ungenerated MIDI shows the three bars', async () => {
+  const { store, uiStore, playbackStore, discoveryPreviewStore } = await reviewHarness();
+  Object.assign(playbackStore, { queue: [], autoplayQueue: [], hasPlayableSong: true, loopMode: 'off' });
+  const shapes = [];
+  const Panel = loadControl('PlayerControlPanel/MainPlaybackControl.svelte', {
+    converterStore: store, uiStore, playbackStore, discoveryPreviewStore, animationStore: { isOff: true },
+    t: key => key, FluentIcon() {}, LoopIcon() {}, Seekbar() {},
+    PlayPauseIcon(_renderer, { playing, waiting }) {
+      const action = playing ? 'pause' : 'play';
+      shapes.push(waiting ? 'waiting/' + action : action);
+    },
+  });
+  function icons() {
+    shapes.length = 0;
+    void render(Panel).body;
+    return shapes;
+  }
+  const player = store.transport;
+  player.confirm(0);
+  assert.deepEqual(icons(), ['play'], 'an idle draft is not generating notes');
+  const run = { draftId: store.draft.id, versionId: store.version.id, stage: 'running', fraction: 0.3 };
+  store.operation = { ...run, versionId: 'another-version' };
+  assert.deepEqual(icons(), ['play']);
+  store.operation = run;
+  assert.deepEqual(icons(), ['waiting/play']);
+  player.setMix(0);
+  assert.deepEqual(icons(), ['play'], 'Song can play past the MIDI boundary');
+  player.setMix(100);
+  await player.togglePlay();
+  assert.deepEqual(icons(), ['waiting/pause']);
+  uiStore.activeTab = 'studio';
+  assert.deepEqual(icons(), ['play', 'waiting/pause']);
+  player.beginScrub();
+  assert.deepEqual(icons(), ['play', 'play']);
+  player.endScrub();
+  player.confirm(4_000_000);
+  assert.deepEqual(icons(), ['play', 'pause']);
+  await player.pause();
+  discoveryPreviewStore.isPlaying = true;
+  assert.deepEqual(icons(), ['play', 'pause']);
+});
+
+test('leaving Transcription shows a mini button only until the preview is paused', async () => {
   const { store, uiStore, playbackStore, discoveryPreviewStore } = await reviewHarness();
   Object.assign(playbackStore, { queue: [], autoplayQueue: [], hasPlayableSong: true, loopMode: 'off' });
   const Panel = loadControl('PlayerControlPanel/MainPlaybackControl.svelte', {
@@ -812,6 +1182,9 @@ test('leaving Transcription hands the preview to one mini button and the main bu
     .map(match => match[1]);
   store.transport.confirm(0);
   assert.doesNotMatch(render(Panel).body, /<button [^>]*class="play-main-btn[^>]*disabled/);
+  uiStore.activeTab = 'studio';
+  assert.deepEqual(actions(), ['player.play'], 'an idle draft has no mini button');
+  uiStore.activeTab = 'converter';
   await store.transport.togglePlay();
   assert.equal(store.transport.isPlaying, false);
   assert.deepEqual(actions(), ['player.pause']);
@@ -819,74 +1192,162 @@ test('leaving Transcription hands the preview to one mini button and the main bu
   assert.deepEqual(actions(), ['player.play', 'converter.pausePreview']);
   assert.doesNotMatch(render(Panel).body, /<button [^>]*class="preview-bubble-btn[^>]*disabled/);
   assert.equal(store.playerActive, true);
+  await store.transport.togglePlay();
+  assert.deepEqual(actions(), ['player.play'], 'pausing while waiting for MIDI hides the mini button');
+  await store.transport.togglePlay();
   store.transport.beginScrub();
   assert.equal(store.playerActive, true, 'dragging keeps the same preview timeline');
+  assert.equal(actions().length, 2, 'scrubbing keeps the mini button in place');
   await store.transport.pause();
   assert.equal(store.playerActive, false);
-  assert.deepEqual(actions(), ['player.play', 'converter.playPreview']);
+  assert.deepEqual(actions(), ['player.play']);
   playbackStore.isPlaying = true;
-  assert.deepEqual(actions(), ['player.pause', 'converter.playPreview']);
+  assert.deepEqual(actions(), ['player.pause']);
   playbackStore.isPlaying = false;
   discoveryPreviewStore.isPlaying = true;
   assert.deepEqual(actions(), ['player.play', 'discover.pausePreview']);
   discoveryPreviewStore.isPlaying = false;
+  assert.deepEqual(actions(), ['player.play']);
   uiStore.activeTab = 'converter';
   assert.deepEqual(actions(), ['player.play']);
 });
 
-test('the player keeps status beside the selected version without attributing another job to it', async () => {
+function renderTranscriptionStatus(store) {
+  const Status = loadControl('Layout/TranscriptionStatus.svelte', {
+    converterStore: store,
+    t: (key, values) => key.split('.').reduce((part, name) => part[name], enUS)
+      .replace(/\{(\w+)\}/g, (_, name) => values[name]),
+    prefersReducedMotion: { current: false },
+    GradientSweep(renderer, { visible, children, anchor }) {
+      assert.equal(anchor, 'right');
+      if (visible) children(renderer);
+    },
+  });
+  return render(Status).body;
+}
+
+test('the player groups status, progress and elapsed time under the selected source, with Waiting beside the mix', async () => {
   const { store, uiStore, playbackStore, discoveryPreviewStore } = await reviewHarness();
   const player = store.transport;
   player.setMix(100);
   player.confirm(4_320_000);
   store.stream = { versionId: store.version.id };
-  const run = { draftId: store.draft.id, versionId: store.version.id, stage: 'running', fraction: 0.673, device: 'GPU' };
+  const run = { draftId: store.draft.id, versionId: store.version.id, stage: 'running', fraction: 0.673, device: 'GPU', elapsedMs: 22950 };
   store.operation = run;
   const Info = loadControl('PlayerControlPanel/SongInfoControl.svelte', {
-    converterStore: store, playbackStore, discoveryPreviewStore, t: key => key,
+    converterStore: store, playbackStore, discoveryPreviewStore,
+    t: (key, values) => values ? [key, values.hours, values.minutes, values.seconds].filter(v => v !== undefined).join(' ') : key,
     animationStore: { isOff: true },
-    FluentIcon() {}, OverflowText(renderer, { text }) { renderer.push(text); },
+    prefersReducedMotion: { current: false },
+    GradientSweep(renderer, { visible, children }) { if (visible) children(renderer); },
+    FluentIcon(renderer, { name }) { renderer.push(name); },
+    OverflowText(renderer, { text }) { renderer.push(text); },
   });
-  assert.match(render(Info).body, /V2 · MIDI[\s\S]*?role="status"[\s\S]*?67%/);
-  assert.deepEqual(store.playerStatus, { percent: '67%', label: '' });
+  assert.doesNotMatch(renderTranscriptionStatus(store), /<button/);
+  const running = render(Info).body;
+  assert.match(running, /Transcription[\s\S]*?converter\.transcribing/);
+  const badgeParts = running.split('preview-badge-slot')[1].split('text-sweep-host badge-part');
+  assert.equal(badgeParts.length, 4, 'Status, percentage and elapsed time each have their own sweep');
+  assert.match(badgeParts[1], /badge-label[^>]*>converter\.transcribing</);
+  assert.match(badgeParts[2], /badge-percent[^>]*>67%</);
+  assert.match(badgeParts[3], /role="timer"[^>]*>converter\.elapsedSeconds 22</);
+  assert.match(running, /V2 · MIDI[\s\S]*?badge-label[^>]*>converter\.transcribing[\s\S]*?67%[\s\S]*?role="timer"[^>]*>converter\.elapsedSeconds 22</);
+  assert.doesNotMatch(running, /preview-status/);
+  assert.match(running, /role="progressbar"[^>]*aria-valuenow="67"/);
+  const progress = running.match(/--cover-progress:\s*([\d.]+)%/);
+  assert.ok(progress && Math.abs(Number(progress[1]) - 67.3) < 0.01);
+  store.operation = { ...run, fraction: 0 };
+  assert.match(render(Info).body, /role="progressbar"[^>]*aria-valuenow="0"/);
+  store.operation = run;
+  assert.deepEqual(store.playerStatus, { percent: '67%', label: 'converter.transcribing', elapsedMs: 22950 });
   player.setMix(50);
   const combined = render(Info).body;
-  assert.match(combined, /V2 · converter\.audio \+ MIDI[\s\S]*?role="status"[\s\S]*?67%/);
-  assert.equal(combined.match(/role="status"/g).length, 1);
+  assert.match(combined, /V2 · converter\.audio \+ MIDI[\s\S]*?badge-percent[^>]*>67%/);
+  assert.equal(combined.match(/>67%</g).length, 1);
   player.setMix(100);
   player.currentTimeSeconds = 4.32;
   await player.togglePlay();
   assert.equal(player.waiting, true);
-  assert.equal(store.playerStatus.label, 'converter.waitingMidiShort');
-  for (const stage of ['verifying', 'loading', 'checking', 'uploading']) {
+  const waiting = render(Info).body;
+  assert.match(waiting, /V2 · MIDI[\s\S]*?class="waiting[^>]*>· converter\.waitingMidiShort[\s\S]*?badge-label[^>]*>converter\.transcribing[\s\S]*?67%[\s\S]*?converter\.elapsedSeconds 22</);
+  for (const stage of ['verifying', 'loading', 'checking', 'uploading', 'pausing', 'paused']) {
     store.operation = { ...run, stage };
-    assert.deepEqual(store.playerStatus, { percent: '67%', label: 'converter.' + stage + 'Short' });
+    const label = 'converter.' + stage + (stage === 'paused' ? '' : 'Short');
+    assert.deepEqual(store.playerStatus, { percent: '67%', label, elapsedMs: 22950 });
     const row = render(Info).body;
-    assert.ok(row.includes('converter.' + stage + 'Short'));
+    const [details, badge] = row.split('preview-badge-slot');
+    assert.match(details, /V2 · MIDI/);
+    assert.ok(!details.includes(label));
+    assert.ok(badge.includes(label));
+    assert.match(badge, /badge-percent[^>]*>67%[\s\S]*?converter\.elapsedSeconds 22</);
+    assert.doesNotMatch(row, /role="timer"|preview-status/);
+    if (stage === 'verifying' || stage === 'loading' || stage.startsWith('paus')) assert.match(row, /role="progressbar"[^>]*aria-valuenow="67"/);
+    else assert.doesNotMatch(row, /role="progressbar"/);
     assert.doesNotMatch(row, /GPU|readyThrough|waitingMidi|role="status"[^>]*(aria-label|title)=/);
   }
   await player.pause();
   store.operation = { ...run, stage: 'paused', reason: 'focus', unloaded: true };
   assert.equal(store.playerStatus.label, 'converter.paused');
+  assert.match(render(Info).body, /role="progressbar"[^>]*aria-valuenow="67"/);
   store.operation = { ...run, stage: 'paused', reason: 'idle', remainingSeconds: 62 };
-  assert.equal(store.playerStatus.label, 'converter.resumeIn');
-  assert.equal(store.playerStatus.brief, '01:02');
+  assert.equal(store.playerStatus.label, 'converter.paused');
+  assert.equal(store.operationLabel, 'converter.resumeIn');
   store.operation = { ...run, fraction: 1 };
-  assert.equal(store.playerStatus.label, 'converter.finalizing');
+  assert.equal(store.playerStatus.label, 'converter.transcribing');
+  assert.equal(store.operationLabel, 'converter.finalizing');
   assert.equal(store.playerStatus.percent, '100%');
+  const finalizing = render(Info).body;
+  assert.match(finalizing, /role="progressbar"[^>]*aria-valuenow="100"/);
+  assert.match(finalizing, /class="badge-label[^"]*">converter\.transcribing[\s\S]*?badge-percent[^>]*>100%/);
+  assert.doesNotMatch(finalizing, /converter\.transcribed/);
   for (const other of [{ draftId: 'one' }, { versionId: 'version-1' }, { draftId: null }]) {
     store.operation = { ...run, ...other };
     assert.equal(store.playerStatus, null);
-    assert.doesNotMatch(render(Info).body, /preview-status/);
+    assert.doesNotMatch(render(Info).body, /preview-status|role="timer"|role="progressbar"/);
   }
   store.operation = run;
   uiStore.activeTab = 'studio';
   assert.equal(store.playerStatus, null);
+  assert.doesNotMatch(render(Info).body, /role="progressbar"/);
   uiStore.activeTab = 'converter';
   store.operation = null;
   store.stream = null;
   player.confirm();
   assert.equal(store.playerStatus, null);
+  assert.doesNotMatch(renderTranscriptionStatus(store), /<button/);
+  // Opening an already saved version must not replay the completion animation.
+  const done = render(Info).body;
+  assert.match(done, /Transcription[\s\S]*?converter\.transcribed/);
+  assert.match(done, /class="badge-label[^"]*">converter\.transcribed/);
+  assert.doesNotMatch(done, /badge-percent|role="progressbar"|role="timer"|converter\.elapsedSeconds/);
+  store.version = { ...store.version, elapsedMs: 3723999 };
+  assert.match(render(Info).body, /converter\.transcribed[\s\S]*?converter\.elapsedHours 1 2 03</);
+  for (const status of ['failed', 'stopped', 'paused']) {
+    store.version = { ...store.version, status };
+    assert.doesNotMatch(render(Info).body, /converter\.transcribed|preview-badge interrupted/);
+  }
+  for (const status of ['interrupted', 'pending']) {
+    store.version = { ...store.version, status, elapsedMs: 63250, checkpoint: { fraction: 0.65 } };
+    const interrupted = render(Info).body;
+    assert.match(interrupted, /Transcription[\s\S]*?converter\.pending/);
+    assert.match(interrupted, /class="preview-badge [^"]*interrupted[^"]*"[\s\S]*?badge-label[^>]*>converter\.pending[\s\S]*?badge-percent[^>]*>65%/);
+    assert.match(interrupted, /converter\.elapsedMinutes 1 03</);
+    assert.doesNotMatch(interrupted, /preview-status|role="timer"|converter\.transcribed/);
+  }
+  store.version = { ...store.version, status: 'paused' };
+  assert.match(render(Info).body, /converter\.paused[\s\S]*?65%[\s\S]*?converter\.elapsedMinutes 1 03</);
+  store.operation = { ...run, stage: 'loading', fraction: 0, elapsedMs: undefined };
+  assert.match(render(Info).body, /converter\.loadingShort[\s\S]*?65%[\s\S]*?converter\.elapsedMinutes 1 03</);
+  store.operation = { ...store.operation, versionId: undefined };
+  assert.match(render(Info).body, /converter\.loadingShort[\s\S]*?badge-percent[^>]*>0%[\s\S]*?converter\.elapsedSeconds 0</);
+  store.operation = null;
+  store.version = { ...store.version, status: 'pending', checkpoint: undefined };
+  assert.doesNotMatch(render(Info).body, /badge-percent/);
+  store.operation = run;
+  assert.doesNotMatch(render(Info).body, /converter\.pending|class="preview-badge [^"]*interrupted/);
+  discoveryPreviewStore.isPlaying = true;
+  assert.match(render(Info).body, /GlobeSearch[\s\S]*?discover\.previewing/);
+  assert.doesNotMatch(render(Info).body, /badge-percent|converter\.elapsed/);
 });
 
 test('a waiting preview keeps the saved transcription status visible', async () => {
@@ -909,9 +1370,100 @@ test('a waiting preview keeps the saved transcription status visible', async () 
   assert.equal(store.playerStatus, null);
 });
 
+test('the title bar follows the active job only away from Transcribe', async () => {
+  const { store, uiStore, discoveryPreviewStore } = await reviewHarness();
+  const run = { draftId: store.draft.id, versionId: store.version.id, stage: 'running',
+    fraction: 0.72, device: 'GPU', elapsedMs: 22950 };
+  store.operation = run;
+  assert.equal(store.transcriptionStatus, null);
+  uiStore.activeTab = 'sheet';
+  assert.equal(store.playerStatus, null);
+  const title = renderTranscriptionStatus(store);
+  assert.match(title, /converter\.transcribing • 72% • 22s/);
+  assert.match(title, /class="status-content [^"]*working/);
+  assert.match(title, /stroke-dashoffset="28"/);
+  assert.match(title, /<span[^>]*>converter\.transcribing<\/span>/);
+  for (const stage of ['verifying', 'loading', 'checking', 'uploading', 'pausing', 'paused']) {
+    store.operation = { ...run, stage };
+    const label = 'converter.' + stage + (stage === 'paused' ? '' : 'Short');
+    assert.equal(store.transcriptionStatus.label, label);
+    assert.equal(store.transcriptionStatus.working, !stage.startsWith('paus'));
+    assert.ok(renderTranscriptionStatus(store).includes(label + ' • 72% • 22s'));
+  }
+  store.operation = { ...run, stage: 'paused', reason: 'idle', remainingSeconds: 62 };
+  assert.equal(store.transcriptionStatus.label, 'converter.paused');
+  assert.equal(store.operationLabel, 'converter.resumeIn');
+  store.operation = { ...run, fraction: 1 };
+  assert.equal(store.operationLabel, 'converter.finalizing');
+  assert.match(renderTranscriptionStatus(store), /converter\.transcribing • 100% • 22s/);
+  uiStore.activeTab = 'converter';
+  assert.doesNotMatch(renderTranscriptionStatus(store), /<button/);
+  uiStore.activeTab = 'sheet';
+  store.operation = { ...run, draftId: 'one', versionId: 'other', fraction: 0.01, elapsedMs: 3680999 };
+  assert.equal(store.operationMatchesSelection, false);
+  assert.match(renderTranscriptionStatus(store), /converter\.transcribing • 1% • 1h 1m 20s/);
+  discoveryPreviewStore.isPlaying = true;
+  assert.match(renderTranscriptionStatus(store), /converter\.transcribing • 1% • 1h 1m 20s/);
+  store.operation = { ...run, draftId: null, stage: 'downloading' };
+  assert.equal(store.transcriptionStatus, null);
+  assert.doesNotMatch(renderTranscriptionStatus(store), /<button/);
+});
+
+test('the title indicator names both model stages and leaves off trailing ellipses', async () => {
+  const { store, uiStore } = await reviewHarness();
+  uiStore.activeTab = 'sheet';
+  assert.equal(enUS.converter.verifyingShort, 'Verifying Model');
+  assert.equal(enUS.converter.loadingShort, 'Loading Model');
+  for (const stage of ['starting', 'downloading', 'checking', 'uploading', 'verifying', 'loading',
+    'running', 'pausing', 'paused', 'cancelling']) {
+    store.operation = { draftId: store.draft.id, stage, fraction: 0 };
+    const key = store.transcriptionStatus.label.slice('converter.'.length);
+    for (const locale of [enUS, zhCN]) {
+      assert.ok(locale.converter[key]);
+      assert.doesNotMatch(locale.converter[key], /…|\.{3}/);
+    }
+  }
+});
+
+test('the title bar restores each version’s saved clock and never borrows time for a new run', async () => {
+  const { store, uiStore } = await reviewHarness();
+  const saved = { ...store.version, model: { model: 'medium' }, elapsedMs: 63250, checkpoint: { fraction: 0.65 } };
+  store.version = { ...saved, status: 'paused' };
+  uiStore.activeTab = 'studio';
+  assert.equal(store.transcriptionStatus, null);
+  store.drafts = [{ ...store.draft, versions: [store.version] }];
+  const run = { draftId: store.draft.id, versionId: saved.id, stage: 'loading', fraction: 0 };
+  store.operation = run;
+  assert.match(renderTranscriptionStatus(store), /converter\.loadingShort • 65% • 1m 03s/);
+  store.operation = { ...run, versionId: undefined };
+  assert.match(renderTranscriptionStatus(store), /converter\.loadingShort • 0% • 0s/);
+  store.operation = { ...run, stage: 'running', elapsedMs: 64550, fraction: 0.68 };
+  assert.match(renderTranscriptionStatus(store), /converter\.transcribing • 68% • 1m 04s/);
+  store.operation = null;
+  store.version = { ...saved, status: 'complete', elapsedMs: 65800, checkpoint: undefined };
+  assert.equal(store.transcriptionStatus, null);
+});
+
+test('clicking the title status opens the active job across drafts and versions', async () => {
+  const { store, state, uiStore } = await reviewHarness();
+  uiStore.activeTab = 'sheet';
+  state.drafts[0].versions.push(completed(3, ['Piano']), completed(4, ['Bass']));
+  state.operation = store.operation = { draftId: 'one', versionId: 'version-3', stage: 'running', fraction: 0.4 };
+  store.openTranscription();
+  assert.equal(uiStore.activeTab, 'converter');
+  await store.loading;
+  assert.equal(store.draft.id, 'one');
+  assert.equal(store.version.id, 'version-3');
+  assert.equal(store.operationMatchesSelection, true);
+  clearTimeout(store.pollTimer);
+  const nav = readFileSync(new URL('../src/renderer/lib/components/Layout/NavigationDrawer.svelte', import.meta.url), 'utf8');
+  assert.doesNotMatch(nav, /job-percent|job-progress|class:converting/);
+});
+
 test('the bottom player swaps pedal, key and transpose for the responsive Transcription mix', async () => {
   const { store, uiStore, playbackStore } = await reviewHarness();
-  Object.assign(playbackStore, { pedals: {}, effectiveTransposeMode: 'Smart', playbackSpeed: 1 });
+  Object.assign(playbackStore, { pedals: {}, effectiveTransposeMode: 'Smart', playbackSpeed: 1.25 });
+  store.transport.setPlaybackSpeed(0.75);
   let slider;
   const buttons = new Map();
   const icons = [];
@@ -921,12 +1473,14 @@ test('the bottom player swaps pedal, key and transpose for the responsive Transc
     FluentIcon(_renderer, { name }) { icons.push(name); },
     Slider(_renderer, props) { if (props.ariaLabel === 'converter.mix') slider = props; },
   };
+  let songIcon;
   const ComparisonMix = loadControl('Converter/ComparisonMix.svelte', {
     ...shared, converterStore: store,
+    FluentIcon(renderer, props) { songIcon = props; renderer.push(props.name); },
     Button(renderer, props) { buttons.set(props.ariaLabel, props); props.children(renderer); },
   });
   const Panel = loadControl('PlayerControlPanel/AudioSettingsControl.svelte', {
-    ...shared, ComparisonMix, uiStore, playbackStore, gameStore: {}, PLAYBACK_SPEEDS: [],
+    ...shared, ComparisonMix, uiStore, playbackStore, converterStore: store, gameStore: {}, PLAYBACK_SPEEDS: [],
     createDropdownState: () => ({ isOpen: false }), generateKeyOptions: () => [],
     getKeyNoteNameWithOctave: () => 'C3', onMount() {}, PedalIcon() {},
   });
@@ -937,27 +1491,45 @@ test('the bottom player swaps pedal, key and transpose for the responsive Transc
     buttons.clear();
     return render(Panel).body;
   }
+  function checkCompactMix(songPressed, midiPressed) {
+    const compact = draw(840);
+    assert.doesNotMatch(compact, /converter\.(audio|midi)/);
+    assert.equal(buttons.get('converter.audio').pressed, songPressed);
+    assert.equal(buttons.get('converter.midi').pressed, midiPressed);
+    assert.equal(songIcon.filled, songPressed);
+    const midiIcon = compact.match(/MusicNote2[\s\S]*?(<svg[^>]*>)([\s\S]*?)<\/svg>/);
+    assert.ok(midiIcon, 'Song uses the note on the left and MIDI uses the blocks on the right');
+    assert.equal(midiIcon[2].match(/<rect\b/g)?.length, 3);
+    assert.match(midiIcon[1], /stroke="currentColor"/);
+    assert.match(midiIcon[1], midiPressed ? /fill="currentColor"/ : /fill="none"/);
+  }
   const wide = draw(1400);
+  assert.match(wide, /player\.speedTooltip \(0\.75x\)/);
+  uiStore.activeTab = 'studio';
+  assert.match(draw(1400), /player\.speedTooltip \(1\.25x\)/);
+  uiStore.activeTab = 'converter';
+  assert.match(draw(1400), /player\.speedTooltip \(0\.75x\)/);
   assert.doesNotMatch(wide, /pedal-btn|player.transposeSmart/);
   assert.match(wide, /converter\.audio[\s\S]*?converter\.midi/);
   assert.ok(icons.includes('TopSpeed') && icons.includes('Volume3'));
   assert.equal(slider.disabled, false);
   assert.equal(slider.formatValue(slider.value), '50% / 50%');
+  checkCompactMix(false, false);
   buttons.get('converter.audio').onclick();
   assert.equal(store.transport.midiPercent, 0);
-  assert.doesNotMatch(draw(840), /converter\.(audio|midi)/);
-  assert.ok(icons.includes('MusicNote2'));
-  assert.equal(buttons.get('converter.audio').pressed, true);
+  checkCompactMix(true, false);
   buttons.get('converter.midi').onclick();
   assert.equal(store.transport.midiPercent, 100);
+  checkCompactMix(false, true);
   slider.oninput(55.8);
+  checkCompactMix(false, false);
   draw(1400);
   assert.equal(slider.formatTooltip(slider.value), '44% / 56%');
   store.transport.useVersion(undefined, [], true);
-  draw(1400);
+  checkCompactMix(true, false);
   assert.deepEqual([slider.disabled, slider.value], [true, 0]);
   store.transport.useVersion('version-2', [1, 1], false);
-  draw(1400);
+  checkCompactMix(false, true);
   assert.deepEqual([slider.disabled, slider.value], [true, 100]);
   assert.equal(store.transport.midiPercent, 56);
   uiStore.activeTab = 'studio';
@@ -1009,6 +1581,22 @@ test('an unreadable original waveform or note file leaves the other source usabl
   assert.equal(missingNotes.calls.some(([name]) => name === 'save'), false);
 });
 
+test('refreshing a saved score keeps the sidebar populated only for the same version', async () => {
+  const { store, converter } = await reviewHarness();
+  const previous = store.result;
+  const refresh = store.select(store.draft, store.version.id);
+  assert.equal(store.result, previous);
+  await refresh;
+  assert.notEqual(store.result, previous);
+  const switching = store.select(store.draft, 'version-1');
+  assert.equal(store.result, null);
+  await switching;
+  assert.equal(store.result.version, 'version-1');
+  converter.result = async () => { throw Error('Missing notes'); };
+  await store.select(store.draft, 'version-1');
+  assert.equal(store.result, null);
+});
+
 test('a completed run cannot steal a version selected while its final snapshot was loading', async () => {
   const { store, state, converter, choice } = await reviewHarness();
   choice.installed = { model: choice.entry };
@@ -1045,6 +1633,8 @@ test('Combine adds only other finished tracks to the roll and keeps choices in d
   const current = completed(2, ['Piano', 'Drums']);
   draft.versions.push(completed(1, ['Piano']), current, completed(3, []),
     { ...completed(4, ['Strings']), status: 'paused' }, completed(5, ['Piano']));
+  draft.versions[0].parts[0].controls.save = false;
+  current.parts[1].controls.save = false;
   const original = structuredClone(draft);
   const calls = [];
   const preview = await combinePreview(async (id, version) => {
@@ -1063,9 +1653,10 @@ test('Combine adds only other finished tracks to the roll and keeps choices in d
   assert.equal(new Set(tracks.map(track => track.notes[0].id)).size, tracks.length);
   for (const track of tracks) assert.equal(track.notes[0].trackIndex, track.index);
 
-  assert.deepEqual(preview.ids, []);
+  assert.deepEqual(preview.ids, ['v2-0', 'v5-0']);
+  assert.equal(preview.canCreate, true);
+  preview.update(2, { save: false });
   preview.update(1, { save: true });
-  preview.update(0, { save: true });
   assert.equal(preview.canCreate, false);
   preview.update(3, { save: true });
   assert.deepEqual(preview.ids, ['v1-0', 'v2-0', 'v2-1']);
@@ -1079,6 +1670,7 @@ test('Combine reveals each version with usable controls while later versions are
   const { store, converter } = await reviewHarness();
   const draft = store.draft;
   const newest = completed(3, ['Strings']);
+  draft.versions[0].parts[0].controls.save = false;
   draft.versions.push(newest);
   const oldest = Promise.withResolvers();
   converter.result = (_, id) => id === newest.id ? scoreFor(draft, newest) : oldest.promise;
@@ -1092,8 +1684,8 @@ test('Combine reveals each version with usable controls while later versions are
   assert.deepEqual(store.mixLevels, [1, 1, 1]);
   assert.deepEqual(transport.extraVersionIds, []);
 
-  store.updatePart(0, { save: true });
-  store.updatePart(2, { save: true });
+  assert.deepEqual(comparison.ids, ['v2-0', 'v2-1', 'v3-0']);
+  store.updatePart(1, { save: false });
   store.updatePart(2, { solo: true, volume: 0.35 });
   assert.deepEqual(transport.extraVersionIds, ['version-3']);
   assert.deepEqual(transport.levels, [0, 0, 0.35]);
@@ -1121,12 +1713,13 @@ test('closing Combine clears picks and late notes cannot leak into a reopened dr
   const pending = Promise.withResolvers();
   const preview = await combinePreview(id => id === draft.id ? pending.promise : scoreFor(next, next.versions[1]));
   const loading = preview.open(draft, draft.versions[0], controlsFor);
-  preview.update(0, { save: true });
+  preview.update(0, { save: false });
   preview.close();
   assert.equal(preview.expanded, false);
   assert.deepEqual(preview.ids, []);
   await preview.open(next, next.versions[0], controlsFor);
-  preview.update(1, { save: true });
+  assert.deepEqual(preview.ids, ['v3-0', 'v4-0']);
+  preview.update(0, { save: false });
   pending.resolve(scoreFor(draft, draft.versions[1]));
   await loading;
   assert.deepEqual(preview.tracks.map(track => track.notes[0].startMs), [400]);
@@ -1148,7 +1741,8 @@ test('Combine excludes unreadable and mismatched versions without losing valid t
   assert.deepEqual(preview.tracks.map(track => track.notes[0].startMs), [400]);
   assert.deepEqual(preview.extraVersionIds, ['version-4']);
   assert.equal(preview.controls.length, 2);
-  preview.update(0, { save: true });
+  assert.deepEqual(preview.ids, ['v1-0', 'v4-0']);
+  preview.update(1, { save: false });
   assert.deepEqual(preview.ids, ['v1-0']);
   assert.equal(preview.canCreate, false);
   preview.update(1, { save: true });
@@ -1176,13 +1770,13 @@ test('Combine previews every version on one clock and restores the original mix 
   assert.deepEqual(changed.extraVersionIds, ['version-1']);
   assert.ok(changed.startUs >= 2_000_000);
   assert.deepEqual(changed.mix.levels, [1, 1, 1]);
-  assert.equal(store.comparison.canCreate, false);
+  assert.deepEqual(store.comparison.ids, ['v1-0', 'v2-0', 'v2-1']);
+  assert.equal(store.comparison.canCreate, true);
   store.updatePart(2, { solo: true, volume: 0.42 });
   await settle();
   assert.deepEqual(requests.at(-1).mix.levels, [0, 0, 0.42]);
   store.updatePart(2, { muted: true });
-  store.updatePart(0, { save: true });
-  store.updatePart(2, { save: true });
+  store.updatePart(1, { save: false });
   await settle();
   assert.deepEqual(requests.at(-1).mix.levels, [0, 0, 0]);
   assert.deepEqual(store.comparison.ids, ['v1-0', 'v2-0']);
@@ -1198,6 +1792,22 @@ test('Combine previews every version on one clock and restores the original mix 
   assert.ok(restored.startUs >= changed.startUs);
   assert.equal(store.comparison.expanded, false);
   assert.equal(store.review.count, 2);
+});
+
+test('Combine opens with the latest Save picks on every version and Cancel discards only temporary edits', async () => {
+  const { store } = await reviewHarness();
+  store.updatePart(0, { save: false });
+  await store.select(store.draft, 'version-1');
+  store.updatePart(0, { save: false });
+  await store.openComparison();
+  assert.deepEqual(store.comparison.ids, ['v2-1']);
+  assert.equal(store.comparison.canCreate, false);
+  store.updatePart(0, { save: true });
+  store.updatePart(2, { save: false });
+  store.closeComparison();
+  assert.equal(store.review.count, 0);
+  await store.openComparison();
+  assert.deepEqual(store.comparison.ids, ['v2-1']);
 });
 
 test('switching versions while Combine is loading cannot replace the new mixer or notes', async () => {
@@ -1297,6 +1907,37 @@ test('missing MIDI tiles leave the correct time columns empty and never move Son
   assert.equal(peakPath(silence, silence, WAVE_BLEND.original), 'M1 29V31');
 });
 
+test('MIDI mix changes ease in split and MIDI views and reverse from the displayed height', () => {
+  const bars = peak => peakBars(30_000, 10_000, 0, 100, 3, () => peak);
+  const song = bars([-0.5, 0.5]);
+  const loud = bars([-1, 0.5]);
+  const quiet = bars([0, 0]);
+  assert.equal(easePeakChanges(loud, quiet, 0, 100, 200), true);
+  assert.equal(peakPath(song, quiet, WAVE_BLEND.both, 100, 200), 'M1 16V57');
+  assert.equal(peakPath(song, quiet, WAVE_BLEND.both, 200, 200), 'M1 16V35.13');
+  assert.equal(peakPath(song, quiet, WAVE_BLEND.midi, 200, 200), 'M1 27.38V34.25');
+  assert.equal(peakPath(song, quiet, WAVE_BLEND.both, 300, 200), 'M1 16V32');
+  assert.equal(peakPath(song, quiet, WAVE_BLEND.midi, 150, 0), 'M1 29V31');
+  const restored = bars([-1, 0.5]);
+  assert.ok(easePeakChanges(quiet, restored, 0, 200, 200));
+  for (const view of [WAVE_BLEND.both, WAVE_BLEND.midi]) {
+    assert.equal(peakPath(song, restored, view, 200, 200), peakPath(song, quiet, view, 200, 200));
+    assert.equal(peakPath(song, restored, view, 400, 200), peakPath(song, loud, view));
+  }
+  assert.equal(easePeakChanges(loud, bars([0, 0]), 0, 100, 0), false);
+});
+
+test('a pan or adjacent MIDI tile keeps the original easing clock and skips new columns', () => {
+  const bars = (offset, value) => peakBars(90_000, 10_000, offset, 100, 3, () => [-value, value]);
+  const faded = bars(0, 0);
+  assert.ok(easePeakChanges(bars(0, 1), faded, 0, 100, 200));
+  const panned = bars(3, 0);
+  assert.equal(easePeakChanges(faded, panned, 1, 150, 200), false);
+  assert.equal(peakPath([], panned, WAVE_BLEND.both, 200, 200), 'M1 30V35.13M4 30V32');
+  assert.equal(peakPath([], panned, WAVE_BLEND.both, 300, 200), 'M1 30V32M4 30V32');
+  assert.equal(easePeakChanges([], bars(0, 1), 0, 100, 200), false);
+});
+
 test('new waveform bins grow from the center independently without resampling or moving previous bars', () => {
   const reveal = { at: 100, firstMs: 30, lastMs: 60 };
   let reads = 0;
@@ -1327,6 +1968,35 @@ test('the waveform and incoming notes sweep from left to right on the same sourc
     }
   }
   assert.equal(peakPath([], midi, WAVE_BLEND.midi, 500, 0), 'M1 3V57M4 3V57M7 3V57');
+});
+
+test('returning to Transcription displays the retained score immediately and grows only new notes', () => {
+  const old = { animate: true, affected: [] };
+  const roll = new presentation.ConverterRoll(old);
+  const score = { tracks: [{ notes: [note(0)], program: 1 }] };
+  const initial = roll.render(score, undefined, 'v1', old);
+  assert.equal(roll.reveal, undefined);
+  assert.equal(noteGrowth(initial[0].notes[0], performance.now(), 250), 1);
+  score.tracks[0].notes.push(note(500_000));
+  const next = roll.render(score, undefined, 'v1', { animate: true, affected: [] });
+  assert.ok(roll.reveal);
+  assert.equal(noteGrowth(next[0].notes[0], roll.reveal.at, 250), 1);
+  assert.equal(noteGrowth(next[0].notes[1], roll.reveal.at, 250), 0);
+});
+
+test('cached and restored waveform bins stay at full height while the next partial tile grows', () => {
+  const waves = new WaveformReveals();
+  const first = new Map([[0, new Array(800)]]);
+  const partial = new Map([[1, new Array(200)]]);
+  const view = { firstMs: 0, lastMs: 15000, at: 100 };
+  assert.ok(waves.update(new Map(), first, view, 200));
+  assert.equal(waves.update(new Map(), first, { ...view, at: 900 }, 200), undefined);
+  assert.equal(waves.at(5), undefined);
+  waves.reset(1000, 9_000_000);
+  assert.equal(waves.update(new Map(), first, { ...view, at: 1100 }, 200, true), undefined);
+  assert.ok(waves.update(first, partial, { ...view, at: 1200 }, 200));
+  assert.equal(waves.at(899), undefined);
+  assert.equal(waves.at(900).firstMs, 9000);
 });
 
 test('an incoming note batch shares its first frame across MIDI tiles, including trailing silence', () => {
@@ -1419,6 +2089,71 @@ test('full-scale waveforms leave headroom and retain the difference between near
   for (const blend of Object.values(WAVE_BLEND)) {
     assert.equal(peakPath(bars, bars, blend), 'M1 3.26V56.74M4 3V57M7 3V57');
   }
+});
+
+test('MIDI waveform reuse survives a seek and remount and rechecks just the affected chunks', async () => {
+  const cache = new MidiPeakCache();
+  const calls = [];
+  const hits = [];
+  const show = (_, cached) => { if (cached) hits.push(true); };
+  let view = new WaveformTiles(show, assert.fail);
+  const score = { tracks: [
+    { program: 1, notes: [note(0)] },
+    { program: 2, notes: [note(19_000_000)] },
+  ] };
+  const source = { draft: 'draft', version: 'v1', extras: [] };
+  const levels = [1, 1];
+  let tracks = new presentation.ConverterRoll().render(score, undefined, 'v1', null);
+  const load = () => view.source(async i => {
+    calls.push(i);
+    return [[-0.2, 0.2]];
+  }, { cache, key: i => midiTileKey(source, i, 41_000_000, tracks, score.tracks, levels) });
+  view.visible(0, 0);
+  load();
+  await settle();
+  view.visible(2, 2);
+  await settle();
+  view.visible(0, 0);
+  await settle();
+  view.source();
+  view = new WaveformTiles(show, assert.fail);
+  view.visible(0, 2);
+  load();
+  await settle();
+  assert.deepEqual(calls, [0, 2, 1]);
+  assert.equal(hits.length, 3);
+  levels[1] = 0.25;
+  load();
+  await settle();
+  assert.deepEqual(calls.splice(0), [0, 2, 1, 2]);
+  score.tracks[0].notes.push(note(7_600_000, 7_900_000));
+  tracks = new presentation.ConverterRoll().render(score, undefined, 'v1', null);
+  view.advance(41_000_000, [], true);
+  await settle();
+  assert.deepEqual(calls.splice(0), [0, 1], 'late attack and its release');
+  const extra = { tracks: [{ program: 3, notes: [note(12_000_000)] }] };
+  tracks.push(...new presentation.ConverterRoll().render(extra, undefined, 'combined', null, 2));
+  source.extras.push('combined');
+  levels.push(1);
+  load();
+  await settle();
+  assert.deepEqual(calls.splice(0), [1], 'Combine adds sound to only the middle tile');
+  source.extras.pop();
+  levels.pop();
+  tracks.pop();
+  load();
+  await settle();
+  assert.deepEqual(calls, [], 'closing Combine reuses the prior mix');
+});
+
+test('the MIDI peaks cache evicts the least recently used tile at its limit', () => {
+  const cache = new MidiPeakCache();
+  for (let i = 0; i < 128; i++) cache.put(String(i), [[-i, i]]);
+  assert.ok(cache.get('0'));
+  cache.put('128', [[-1, 1]]);
+  assert.equal(cache.get('1'), undefined);
+  assert.ok(cache.get('0'));
+  assert.ok(cache.get('128'));
 });
 
 test('refreshing MIDI levels keeps the last visible tile until its replacement is ready', async () => {
@@ -1531,6 +2266,10 @@ test('100% is still a preview, last notes and preview-only controls survive the 
   await store.save('export');
   assert.deepEqual(store.parts.map(p => p.name), ['Piano', 'Strings']);
   assert.deepEqual(store.transport.levels, [0.35, 0]);
+  const roll = new presentation.ConverterRoll();
+  const tracks = roll.render(store.result, undefined, store.version.id, store.change);
+  assert.deepEqual(roll.withMix(tracks, store.mixLevels).map(track => track.muted), [false, true],
+    'an instrument discovered during Solo starts hidden');
   assert.equal(store.transport.confirmedSeconds, 5);
   assert.equal(store.review.count, 2);
   assert.deepEqual(calls.map(c => c[0]), ['import']);
@@ -1605,6 +2344,7 @@ test('Play can wait for the first MIDI batch, and Pause cancels a pending start'
   player.seek(2.5);
   await player.togglePlay();
   player.confirm(2_500_000);
+  player.setPlaybackSpeed(0.75);
   assert.equal(player.playRequested, true);
   assert.equal(player.isPlaying, false);
   assert.deepEqual(requests, []);
@@ -1612,6 +2352,7 @@ test('Play can wait for the first MIDI batch, and Pause cancels a pending start'
   await settle();
   assert.equal(player.isPlaying, true);
   assert.deepEqual(requests.map(req => req.startUs), [2_500_000]);
+  assert.equal(requests[0].speed, 0.75);
   assert.deepEqual(requests[0].mix.levels, [1, 1]);
 });
 
@@ -1749,6 +2490,23 @@ test('a late note reply never changes a version selected during the request', as
   assert.equal(store.transport.versionId, 'version-2');
   assert.equal(store.transport.confirmedSeconds, null);
   assert.equal(store.stream, null);
+});
+
+test('a live sidebar keeps its cards and mix while a refreshed snapshot is in flight', async t => {
+  const { store, converter } = await runningHarness(t, [batch(0, 2_000_000, 1, [0, note(0)])]);
+  const before = store.result;
+  const controls = store.review.controls;
+  const reading = Promise.withResolvers();
+  const snapshot = Promise.withResolvers();
+  converter.notes = () => { reading.resolve(); return snapshot.promise; };
+  const refresh = store.select(store.draft, store.version.id);
+  await reading.promise;
+  assert.equal(store.result, before);
+  assert.equal(store.review.controls, controls);
+  snapshot.resolve(batch(0, 4_000_000, 2, [0, note(0)], [1, note(3_000_000)]));
+  await refresh;
+  assert.equal(store.result.tracks.length, 2);
+  assert.equal(store.review.controls.length, 2);
 });
 
 test('hidden Converter polls summaries only and restores one current snapshot without replaying growth', async t => {
@@ -2013,6 +2771,7 @@ test('switching drafts parks exactly one active version and starts the selected 
     versionId: 'first', draftId: 'one', modelId: 'medium', fraction: 0.2 };
   uiStore.showActionDialog = async dialog => {
     assert.equal(dialog.body, 'converter.switchPause');
+    assert.equal(dialog.cancelButton.text, 'dialogs.cancel');
     return 'Confirmed';
   };
   converter.control = async (attempt, cmd) => {
@@ -2068,7 +2827,29 @@ function localModel(id, capabilities = {}) {
   };
 }
 
-test('local discovery runs on each visit independently of the daily catalog and never starts a job', async () => {
+test('failed catalog checks retry on the next visit without polling or starting a job', async () => {
+  const attempts = [];
+  const { store, calls } = await harness({
+    refresh: async manual => {
+      attempts.push(manual);
+      if (attempts.length === 1) throw Error('HTTP 404');
+    },
+  });
+  const leave = store.enter();
+  await settle();
+  assert.deepEqual(attempts, [false]);
+  assert.equal(store.refreshing, false);
+  assert.equal(store.selectedModel, 'medium');
+  leave();
+  const exit = store.enter();
+  await settle();
+  await store.refresh(true);
+  exit();
+  assert.deepEqual(attempts, [false, false, true]);
+  assert.deepEqual(calls, []);
+});
+
+test('local discovery runs on each visit independently of catalog refresh and never starts a job', async () => {
   const { store, state, converter, calls } = await harness();
   const live = localModel('live');
   const final = localModel('final', { instrumentTargeting: false, progressive: false, pause: false, resume: false });
@@ -2127,6 +2908,7 @@ test('linked providers never request downloads, can target their own instruments
   assert.equal(calls.some(c => c[0] === 'convert'), false);
   await store.run('convert', store.selected);
   const request = calls.find(c => c[0] === 'convert')[1];
+  assert.equal(calls.some(([kind]) => kind === 'notice'), false);
   assert.equal(request.modelId, model.entry.id);
   assert.equal(request.sha256, model.entry.sha256);
   assert.deepEqual(request.instruments, ['flute']);
@@ -2250,6 +3032,7 @@ test('hosted discovery and a cancelled prompt never submit audio, approval is pe
   const sent = calls.filter(([k]) => k === 'run');
   assert.equal(sent.length, 1);
   assert.equal(sent[0][1].upload, 'one-use-offer');
+  assert.equal(calls.some(([kind]) => kind === 'notice'), false);
   assert.equal(sent[0][1].action, 'convert');
   assert.equal(calls.filter(([k]) => k === 'offer').length, 2);
 });

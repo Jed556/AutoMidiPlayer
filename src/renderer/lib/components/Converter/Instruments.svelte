@@ -23,12 +23,20 @@
     { id: 'targets', label: t('converter.targets'), icon: 'MusicNote2' },
   ]);
   const versionId = $derived(converter.version?.id);
-  // Open Tracks once for the first notes of a version. Later batches and
-  // status updates must leave a manual switch back to Instruments alone.
-  let panel: string = $derived.by(() => {
-    versionId;
-    return hasNotes ? 'tracks' : 'targets';
+  // Restoring a score clears its note arrays before the saved or live snapshot arrives.
+  // Keep the tabs in place through that gap, even when switching between versions.
+  const restoringNotes = $derived.by(() => {
+    const version = converter.version;
+    if (hasNotes || !version) return 0;
+    if (converter.operationMatchesSelection && converter.operation?.live) {
+      return converter.operation.live.notes;
+    }
+    if (converter.result || converter.error) return 0;
+    return version.status === 'complete' || version.checkpoint?.progressive ? version.notes : 0;
   });
+  const available = $derived(hasNotes || restoringNotes > 0);
+  // A manual tab choice lasts until the sidebar actually changes modes.
+  let panel: string = $derived(available ? 'tracks' : 'targets');
   const manual = $derived(converter.manualTargets);
   const targeting = $derived(converter.selected?.entry.capabilities.instrumentTargeting ?? false);
   const instruments = $derived(converter.targets
@@ -43,20 +51,20 @@
     highlight = null;
   });
   export function showTracks() {
-    if (hasNotes) panel = 'tracks';
+    if (available) panel = 'tracks';
   }
   function select(name: string, checked: boolean) {
     converter.instruments = checked ? [...converter.instruments, name] : converter.instruments.filter(id => id !== name);
   }
 </script>
 
-<div class="sidebar-tabs" class:available={hasNotes}>
-  <div class="selector" inert={!hasNotes}>
+<div class="sidebar-tabs" class:available>
+  <div class="selector" inert={!available}>
     <div class="clip">
       <SlidingTabs {tabs} label={t('converter.targets')} value={panel} onselect={id => panel = id} />
     </div>
   </div>
-  <div class="heading" inert={hasNotes}>
+  <div class="heading" inert={available}>
     <div class="clip"><h3>{t('converter.targets')}</h3></div>
   </div>
 </div>
@@ -64,14 +72,14 @@
   {#snippet children(tab)}
     {#if tab === 'tracks'}
       {#key versionId}
-        <TrackReview {tracks} bind:highlight />
+        <TrackReview {tracks} {restoringNotes} bind:highlight />
       {/key}
     {:else}
       <div class="controls">
         <ToggleSwitch label={t('converter.targetAuto')} checked={!manual} disabled={!targeting} position="right"
           onchange={auto => { converter.manualTargets = !auto; if (auto) converter.instruments = []; }} />
         {#if manual}
-          <SearchBox width="100%" bind:value={filter} placeholder={t('converter.search')} />
+          <SearchBox expandable={false} bind:value={filter} placeholder={t('converter.search')} />
         {/if}
       </div>
       {#if manual}

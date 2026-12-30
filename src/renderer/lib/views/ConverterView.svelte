@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { t } from '../i18n';
   import { converterStore as converter } from '../state/converterStore.svelte';
   import { uiStore } from '../state/uiStore.svelte';
@@ -11,6 +11,7 @@
   import PianoRollCanvas from '../components/Studio/PianoRollCanvas.svelte';
   import TimelineScrubber from '../components/Studio/TimelineScrubber.svelte';
   import ComparisonWaveform from '../components/Converter/ComparisonWaveform.svelte';
+  import DeviceNotice from '../components/Converter/DeviceNotice.svelte';
   import Instruments from '../components/Converter/Instruments.svelte';
   import ModelMenu from '../components/Converter/ModelMenu.svelte';
   import SweepLabel from '../components/Converter/SweepLabel.svelte';
@@ -37,8 +38,7 @@
   const cannotRelease = $derived(operation?.canCancel === false && !(operation.canPause && operation.canResume));
   const missing = $derived(!!draft && !!converter.waveform?.linkError);
 
-  // Mixer controls affect auditioning only. The whole result stays visible.
-  const score = new ConverterRoll();
+  const score = new ConverterRoll(untrack(() => converter.change));
   const comparison = converter.comparison;
   const batch = $derived.by(() => {
     const tracks = score.render(converter.result, themeStore.accentColor, version?.id, converter.change);
@@ -46,9 +46,9 @@
   });
   const activeTracks = $derived(batch.tracks);
   const hasNotes = $derived(activeTracks.some(track => track.notes.length > 0));
-  const renderTracks = $derived(comparison.tracks.length ? [...activeTracks, ...comparison.tracks] : activeTracks);
+  const allTracks = $derived(comparison.tracks.length ? [...activeTracks, ...comparison.tracks] : activeTracks);
+  const renderTracks = $derived(score.withMix(allTracks, converter.mixLevels));
   const fitVersion = $derived(hasNotes ? version?.id : null);
-  const fitComparison = $derived(!comparison.loading && comparison.tracks.length > 0);
   const stage = $derived(converter.operationStage);
   const restoreModel = $derived(interrupted ? converter.recoveryDownload : undefined);
   const resumeChoice = $derived(interrupted ? converter.recoveryModel : undefined);
@@ -120,11 +120,19 @@
   $effect(() => {
     if (highlight !== null && highlight >= renderTracks.length) highlight = null;
   });
+  let lastFit: { version: string; stacked: boolean; tracks: typeof renderTracks } | undefined;
   $effect(() => {
-    // The timeline gains a row in the compact layout.
-    stackedControls;
-    fitComparison;
-    if (fitVersion) void tick().then(() => roll?.fitKeyHeight());
+    if (!fitVersion) {
+      lastFit = undefined;
+      return;
+    }
+    // A version switch, a change in timeline height or closing Combine needs a
+    // fresh fit. For live batches and new comparison layers, check additions only.
+    const prior = lastFit;
+    lastFit = { version: fitVersion, stacked: stackedControls, tracks: renderTracks };
+    const previous = prior?.version === fitVersion && prior.stacked === stackedControls &&
+      prior.tracks.length <= renderTracks.length ? prior.tracks : undefined;
+    void tick().then(() => roll?.fitKeyHeight(previous));
   });
 
   async function discard(item: Draft) {
@@ -169,11 +177,6 @@
     };
   }).reverse() ?? []);
 
-  function showSettings() {
-    uiStore.requestedSettingsSection = 'section-midi-transcription';
-    uiStore.activeTab = 'settings';
-  }
-
   function run(fresh = false) {
     if (!draft || (!canSwitch && !(fresh && converter.canPark))) return;
     if (remoteWaiting && !interrupted && !fresh && version) {
@@ -190,7 +193,11 @@
   }
 </script>
 
-<div class="converter">
+{#if converter.deviceNoticeVisible}
+  <DeviceNotice />
+{/if}
+
+<div class="converter" inert={converter.deviceNoticeVisible}>
   <div class="roll-area" bind:clientWidth={rollWidth}>
     <header>
       {#if draft}
@@ -206,20 +213,9 @@
       {:else}
         <h2>{t('nav.converter')}</h2>
       {/if}
-      {#if operation && (!sameRun || !converter.playerActive)}
+      {#if operation && !operation.draftId}
         {@const status = [converter.operationLabel, converter.operationPercent].filter(Boolean).join(' ')}
-        {#if !sameRun && converter.activeDraft}
-          {@const target = converter.activeDraft}
-          {@const versionId = operation.versionId}
-          {@const active = target.versions.find(v => v.id === versionId)}
-          {@const back = t('converter.active', { name: target.id === draft?.id && active ? 'V' + active.number : target.name })}
-          <Button variant="ghost" icon="ArrowLeft" class="return-draft" size="sm" ariaLabel={back} title={back + ' · ' + status}
-            onclick={() => converter.select(target, versionId ?? undefined)}>
-            {converter.operationPercent || converter.operationLabel}
-          </Button>
-        {:else}
-          <span class="background-job" role="status" title={status}>{status}</span>
-        {/if}
+        <span class="background-job" role="status" title={status}>{status}</span>
       {/if}
       {#if canLocate}
         <Button variant="ghost" size="icon" icon="FolderLink28" iconSize={16} colorMode="warning" ariaLabel={t('converter.locate')}
@@ -243,17 +239,18 @@
         </Button>
       {/if}
       <Button variant="ghost" icon="Settings" size="icon" title={t('converter.settings')}
-        ariaLabel={t('converter.settings')} onclick={showSettings} />
+        ariaLabel={t('converter.settings')} onclick={() => converter.openSettings()} />
     </header>
 
     {#if draft}
-      <ComparisonWaveform {scrollX} {zoomX} {playheadX} noteReveal={batch.reveal} />
+      <ComparisonWaveform {scrollX} {zoomX} {playheadX} renderTracks={allTracks} noteReveal={batch.reveal} />
       {#key draft.id}
         <PianoRollCanvas {preview} {renderTracks} bind:this={roll} persistenceKey={`converter:${draft.id}`}
           bind:zoomX bind:zoomY bind:scrollX bind:scrollY bind:hoverTime bind:isLockedToPlayhead={locked}
           onPlayheadPosition={x => playheadX = x}
           highlightedTrackIndex={highlight} />
-        <TimelineScrubber {preview} {renderTracks} {scrollX} {zoomX} bind:zoomY
+        <TimelineScrubber {preview} {renderTracks} animateNotes={!!batch.reveal && !comparison.expanded}
+          {scrollX} {zoomX} bind:zoomY
           viewportWidth={Math.max(100, rollWidth - 58)}
           onScroll={value => { roll?.cancelZoomAnimations(); scrollX = value; }}
           onZoomChange={z => roll?.zoomToX(z)}
@@ -363,7 +360,7 @@
   small { font-size: 11px; color: var(--text-secondary); line-height: 1.4; }
   .empty small { margin-top: 4px; }
   .job-buttons { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-  .background-job, header :global(.return-draft) { max-width: 40%; overflow: hidden; text-overflow: ellipsis;
+  .background-job { max-width: 40%; overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
   @container converter-roll (max-width: 430px) { footer { flex-wrap: wrap; } }
   @container converter-roll (max-width: 390px) {

@@ -986,7 +986,7 @@ class PlaybackStore {
   }
 
   async setPermissionReminder(key: keyof AppSettings['alerts'], enabled: boolean) {
-    const saved = await settingsStore.setPermissionAlert(key, enabled);
+    const saved = await settingsStore.setAlert(key, enabled);
     // Re-enabling a reminder in Settings should work at the next check, even in this session.
     if (saved && enabled) this.permissionOffered.delete(key);
   }

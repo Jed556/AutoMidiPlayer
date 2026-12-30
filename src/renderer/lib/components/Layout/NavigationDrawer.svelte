@@ -2,7 +2,6 @@
   import type { MidiFile } from '$shared/types/midi';
   import { searchOverflow } from '../../actions/searchOverflow';
   import { portal } from '../../actions/portal';
-  import { converterStore } from '../../state/converterStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
@@ -30,13 +29,10 @@
   const badgeWidth = $derived(Math.max(16, 8 + String(queueCount).length * 7));
 
   // Primary page navigation
-  const converting = $derived(uiStore.activeTab !== 'converter' && converterStore.operation?.draftId
-    ? Math.floor(converterStore.operation.fraction * 100) + '%' : null);
-
   let navItems = $derived([
     { id: 'tracks', icon: 'Layer', labelKey: 'nav.tracks' },
     { id: 'studio', icon: 'CalendarMonth', labelKey: 'nav.studio' },
-    { id: 'converter', icon: 'ArrowSync', labelKey: 'nav.converter' },
+    { id: 'converter', icon: 'Transcription', labelKey: 'converter.convert' },
     { id: 'sheet', icon: 'ReadingList', labelKey: 'nav.sheet' },
     { id: 'instrument', icon: 'Guitar', labelKey: 'nav.instrument' },
     { id: 'queue', icon: 'TextBulletListSquare', labelKey: 'nav.queue', badge: true },
@@ -237,18 +233,15 @@
       >
         {#each navItems as item (item.id)}
           {@const isActive = (uiStore.activeTab || '').toLowerCase() === item.id}
-          {@const progress = item.id === 'converter' ? converting : null}
           {@const label = t(item.labelKey)}
           {@const hasCount = item.badge && queueCount > 0}
           {@const iconSize = isActive ? 28 : 24}
           <button
             class="nav-item"
             class:active={isActive}
-            class:converting={!!progress}
-            style:--job-progress={progress}
             aria-current={isActive ? 'page' : undefined}
             onclick={() => selectTab(item.id)}
-            aria-label={hasCount ? `${label} (${queueCount})` : progress ? `${label} · ${progress}` : label}
+            aria-label={hasCount ? `${label} (${queueCount})` : label}
           >
             <div class="item-inner">
               <div class="icon-wrap" class:active={isActive}>
@@ -261,7 +254,6 @@
               <div class="content-grid" class:collapsed={isActive}>
                 <span class="nav-label" class:long={label.length > 10}>
                   {label}
-                  {#if progress}<span class="job-percent">{progress}</span>{/if}
                 </span>
               </div>
             </div>
@@ -359,13 +351,10 @@
         <nav class="nav-pages-section" class:two-column={uiStore.libraryMode === 'two-column'} class:three-column={uiStore.libraryMode === 'three-column'} aria-label="Main Navigation" data-tooltip-disabled="true">
           {#each navItems as item (item.id)}
             {@const isActive = (uiStore.activeTab || '').toLowerCase() === item.id}
-            {@const progress = item.id === 'converter' ? converting : null}
             {@const label = t(item.labelKey)}
             <button
               class="nav-page-row"
               class:active={isActive}
-              class:converting={!!progress}
-              style:--job-progress={progress}
               aria-current={isActive ? 'page' : undefined}
               aria-label={item.badge && queueCount > 0 ? `${label} (${queueCount})` : undefined}
               onclick={() => selectTab(item.id)}
@@ -377,10 +366,7 @@
                   filled={isActive}
                 />
               </div>
-              <span class="page-row-label">
-                {label}
-                {#if progress}<span class="job-percent">{progress}</span>{/if}
-              </span>
+              <span class="page-row-label">{label}</span>
               {#if item.badge && queueCount > 0}{@render queueBadge()}{/if}
             </button>
           {/each}
@@ -617,18 +603,6 @@
     display: none;
   }
 
-  .converting { position: relative; }
-  .converting::after {
-    content: '';
-    position: absolute;
-    left: 10%;
-    bottom: 1px;
-    height: 2px;
-    width: max(3px, calc(var(--job-progress) * 0.8));
-    border-radius: 1px;
-    background: var(--accent-color);
-  }
-
   .nav-item, .nav-page-row {
     scroll-margin-block: 16px;
   }
@@ -831,18 +805,6 @@
     font-size: 10px;
     letter-spacing: -0.02em;
   }
-
-  .converting .content-grid {
-    height: 24px;
-  }
-
-  .job-percent {
-    display: block;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .two-column .job-percent { display: inline; }
-  .two-column .job-percent::before { content: '· '; }
 
   .icon-art { display: flex; }
 

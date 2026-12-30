@@ -5,6 +5,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { compileModule } from 'svelte/compiler';
 import { DEFAULT_APP_SETTINGS, accentSettings, createDefaultSettings } from '../src/shared/defaults/settings.ts';
 import * as autoCorrect from '../src/shared/defaults/autoCorrect.ts';
+import { getCatalogRefreshOptions, getUpdateCheckFrequencyOptions } from '../src/renderer/lib/components/Settings/settingsOptions.ts';
 import { getAutoCorrectTicks, getDefaultAutoCorrectThreshold, resolveAutoCorrectThreshold } from '../src/shared/defaults/autoCorrect.ts';
 
 const layouts = (...counts) => Object.fromEntries(counts.map((count, i) => [i, { keys: Array(count).fill('A') }]));
@@ -89,33 +90,45 @@ async function harness(initial = {}) {
   return { store, api, folderCalls, errors, telemetryCalls, themeCalls, saved: () => saved, setLayouts: counts => { keyboardLayouts = layouts(...counts); } };
 }
 
+test('the local AI reminder can be disabled, restored on restart and enabled again', async () => {
+  const h = await harness();
+  await h.store.init();
+  assert.equal(h.store.settings.alerts.localTranscription, true);
+  assert.equal(await h.store.setAlert('localTranscription', false), true);
+  const restored = await harness(h.saved());
+  await restored.store.init();
+  assert.equal(restored.store.settings.alerts.localTranscription, false);
+  assert.equal(await restored.store.setAlert('localTranscription', true), true);
+  assert.deepEqual(restored.saved().alerts, DEFAULT_APP_SETTINGS.alerts);
+});
+
 test('macOS permission reminders default on and persist independently of other settings', async () => {
   const h = await harness({ alerts: { macosAccessibility: false } });
   assert.deepEqual(h.store.settings.alerts, {
-    macosAccessibility: true, macosAccessibilityLost: true, macosScreenRecording: true,
+    localTranscription: true, macosAccessibility: true, macosAccessibilityLost: true, macosScreenRecording: true,
   });
   await h.store.init();
   assert.deepEqual(h.store.settings.alerts, {
-    macosAccessibility: false, macosAccessibilityLost: true, macosScreenRecording: true,
+    localTranscription: true, macosAccessibility: false, macosAccessibilityLost: true, macosScreenRecording: true,
   });
   const writes = [];
   const save = h.api.settings.updateSettings;
   h.api.settings.updateSettings = async patch => { writes.push(patch); return save(patch); };
   h.api.settings.updateSongDefaults = () => assert.fail('Permission reminders must not resync playback');
-  const pending = h.store.setPermissionAlert('macosScreenRecording', false);
+  const pending = h.store.setAlert('macosScreenRecording', false);
   assert.equal(h.store.settings.alerts.macosScreenRecording, false);
   assert.equal(await pending, true);
-  assert.equal(await h.store.setPermissionAlert('macosAccessibilityLost', false), true);
-  assert.equal(await h.store.setPermissionAlert('macosAccessibility', true), true);
+  assert.equal(await h.store.setAlert('macosAccessibilityLost', false), true);
+  assert.equal(await h.store.setAlert('macosAccessibility', true), true);
   assert.deepEqual(writes, [
-    { alerts: { macosAccessibility: false, macosAccessibilityLost: true, macosScreenRecording: false } },
-    { alerts: { macosAccessibility: false, macosAccessibilityLost: false, macosScreenRecording: false } },
-    { alerts: { macosAccessibility: true, macosAccessibilityLost: false, macosScreenRecording: false } },
+    { alerts: { localTranscription: true, macosAccessibility: false, macosAccessibilityLost: true, macosScreenRecording: false } },
+    { alerts: { localTranscription: true, macosAccessibility: false, macosAccessibilityLost: false, macosScreenRecording: false } },
+    { alerts: { localTranscription: true, macosAccessibility: true, macosAccessibilityLost: false, macosScreenRecording: false } },
   ]);
   const restored = await harness(h.saved());
   await restored.store.init();
   assert.deepEqual(restored.store.settings.alerts, {
-    macosAccessibility: true, macosAccessibilityLost: false, macosScreenRecording: false,
+    localTranscription: true, macosAccessibility: true, macosAccessibilityLost: false, macosScreenRecording: false,
   });
   assert.equal(await restored.store.resetAllDefaults(), true);
   assert.deepEqual(restored.store.settings.alerts, DEFAULT_APP_SETTINGS.alerts);
@@ -124,7 +137,7 @@ test('macOS permission reminders default on and persist independently of other s
 test('a failed macOS reminder write restores the toggle and reports the failure', async () => {
   const h = await harness();
   h.api.settings.updateSettings = async () => false;
-  assert.equal(await h.store.setPermissionAlert('macosAccessibility', false), false);
+  assert.equal(await h.store.setAlert('macosAccessibility', false), false);
   assert.equal(h.store.settings.alerts.macosAccessibility, true);
   assert.equal(h.errors.length, 1);
 });
@@ -894,7 +907,26 @@ test('Windows hotkey sync keeps its native bindings and does not invoke a portal
   assert.deepEqual(h.errors, []);
 });
 
-test('preloading starts enabled and can change independently of retention', async () => {
+test('model catalog intervals save independently from the app update schedule', async () => {
+  const { store, api } = await harness();
+  const writes = [];
+  api.settings.updateSettings = async patch => { writes.push(patch); return true; };
+  const prefs = store.settings.midiTranscription;
+  const schedule = store.settings.updateCheckFrequency;
+  const values = getCatalogRefreshOptions(key => key).map(option => option.value);
+  assert.deepEqual(values, ['everyOpen', '10min', 'hourly', 'daily', 'weekly', 'manual']);
+  assert.deepEqual(getUpdateCheckFrequencyOptions(key => key).map(option => option.value),
+    ['10min', 'hourly', 'daily', 'weekly', 'launch']);
+  assert.equal(prefs.catalogRefreshInterval, 'everyOpen');
+  for (const value of values) {
+    await store.setTranscription('catalogRefreshInterval', value);
+    assert.equal(prefs.catalogRefreshInterval, value);
+  }
+  assert.equal(store.settings.updateCheckFrequency, schedule);
+  assert.deepEqual(writes, values.map(catalogRefreshInterval => ({ midiTranscription: { catalogRefreshInterval } })));
+});
+
+test('preloading starts enabled and can change independently of retention and catalog refresh', async () => {
   const { store, api } = await harness();
   const writes = [];
   api.settings.updateSettings = async patch => { writes.push(patch); return true; };
@@ -903,6 +935,7 @@ test('preloading starts enabled and can change independently of retention', asyn
   await store.setTranscription('preloadModels', false);
   assert.equal(prefs.preloadModels, false);
   assert.equal(prefs.modelRetention, 'adaptive');
+  assert.equal(prefs.catalogRefreshInterval, 'everyOpen');
   assert.deepEqual(writes, [{ midiTranscription: { preloadModels: false } }]);
 });
 

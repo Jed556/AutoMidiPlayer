@@ -1,19 +1,24 @@
 <script lang="ts">
   import { DEFAULT_UI_PREFERENCES } from '../../../../shared/defaults/settings';
   import { onMount, onDestroy } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
+  import { animationStore } from '../../state/animationStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
+  import { settingsStore } from '../../state/settingsStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import type { OriginalTransport } from '../../state/originalTransport.svelte';
   import { themeStore } from '../../state/themeStore.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import { t } from '../../i18n';
   import type { StudioRenderTrack } from './studioNotes';
+  import { TimelineReveal } from './timelineReveal';
   import { appendedNotes, noteStart, noteDuration } from '../../utils/noteIndex';
   import type { KeyChangeMarker } from '$shared/types/midi';
   import MarkerActionPopup from './MarkerActionPopup.svelte';
 
   interface Props {
     preview?: OriginalTransport;
+    animateNotes?: boolean;
     renderTracks: StudioRenderTrack[];
     scrollX: number;
     zoomX: number;
@@ -34,6 +39,7 @@
 
   let {
     preview,
+    animateNotes = false,
     renderTracks,
     scrollX = 0,
     zoomX = DEFAULT_UI_PREFERENCES.studio.zoomX,
@@ -130,6 +136,10 @@
   let renderedTime = NaN;
   let notesDirty = true;
   let noteLayer: HTMLCanvasElement;
+  const reveal = new TimelineReveal();
+  const revealDuration = $derived(preview && !prefersReducedMotion.current && !settingsStore.settings.reducePianoRollEffects
+    ? animationStore.durationMs : 0);
+  let revealVersion: string | undefined;
   let cachedTracks: StudioRenderTrack[] | undefined;
   let cachedDuration = 0;
   let width = 0;
@@ -148,7 +158,8 @@
     themeStore.themeProgress; themeStore.accentColor;
     transport.currentTimeSeconds; playbackStore.selectedMarkerId;
     JSON.stringify(transport.activeSong?.keyMarkers);
-    preview?.confirmedSeconds; transport.isPlaying;
+    if (!revealDuration) reveal.finish();
+    transport.isPlaying;
     dirty = true;
     requestPaint();
   });
@@ -157,7 +168,7 @@
     return Math.max(1, transport.durationSeconds);
   }
 
-  function renderMiniMap() {
+  function renderMiniMap(now: number) {
     animId = 0;
     if (!ctx || !scrubberCanvas || !canvasWrap || document.hidden || uiStore.activeTab !== (preview ? 'converter' : 'studio')) return;
     if (!preview || transport.isPlaying) requestPaint();
@@ -192,6 +203,7 @@
         const layer = noteLayer.getContext('2d')!;
         const additions = preview && cachedDuration === totalDur ? appendedNotes(cachedTracks, renderTracks) : null;
         if (!additions) layer.clearRect(0, 0, w, h);
+        let first = w, end = 0;
         for (const [i, track] of renderTracks.entries()) {
           if (track.muted) continue;
           layer.fillStyle = track.color;
@@ -201,7 +213,20 @@
             const pitch = note.pitch ?? note.noteNumber;
             const ny = Math.max(2, Math.min(h - 16, h - ((pitch - 21) / 88) * (h - 18) - 12));
             layer.fillRect(nx, ny, nw, 2);
+            if (preview) {
+              first = Math.min(first, nx);
+              end = Math.max(end, nx + nw);
+            }
           }
+        }
+        if (preview) {
+          if (revealVersion !== preview.versionId) {
+            revealVersion = preview.versionId;
+            reveal.reset();
+          }
+          const right = Math.min(1, end / w);
+          if (!animateNotes && !additions) reveal.reset(right);
+          else reveal.extend(first / w, right, now, animateNotes ? revealDuration : 0);
         }
         notesDirty = false;
         cachedTracks = renderTracks;
@@ -209,10 +234,18 @@
       }
       ctx.drawImage(noteLayer, 0, 0, w, h);
 
-      const through = preview?.confirmedSeconds;
-      if (through != null && through > 0) {
-        ctx.fillStyle = themeStore.accentColor || '#1db954';
-        ctx.fillRect(0, 0, through / totalDur * w, 2);
+      // Mask only the cached notes. The ruler, viewport and playhead stay visible.
+      const sweep = preview && reveal.sample(now);
+      if (sweep) {
+        const x = sweep.position * w;
+        const feather = Math.min(10, Math.max(0.01, x - sweep.first * w));
+        const mask = ctx.createLinearGradient(x, 0, x + feather, 0);
+        mask.addColorStop(0, `rgba(${bgVal}, ${bgVal}, ${bgVal}, 0)`);
+        mask.addColorStop(1, `rgb(${bgVal}, ${bgVal}, ${bgVal})`);
+        ctx.fillStyle = mask;
+        ctx.fillRect(x, 0, w - x, h);
+        dirty = true;
+        requestPaint();
       }
 
       // 2. Ruler ticks and timestamps (every 10s, 30s, or 60s)

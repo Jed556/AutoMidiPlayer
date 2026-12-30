@@ -4,6 +4,7 @@
   "midiTranscription": {
     "processingDevice": "auto",
     "cpuThreads": null,
+    "catalogRefreshInterval": "everyOpen",
     "preloadModels": true,
     "modelRetention": "adaptive",
     "modelRetentionSeconds": 120,
@@ -147,6 +148,7 @@
   "includeBetaUpdates": false,
   "telemetryOptIn": false,
   "alerts": {
+    "localTranscription": true,
     "macosAccessibility": true,
     "macosAccessibilityLost": true,
     "macosScreenRecording": true

@@ -29,6 +29,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
+    time::Instant,
 };
 
 #[derive(Deserialize, Clone, Copy, PartialEq)]
@@ -72,12 +73,16 @@ pub struct Progress {
     unloaded: bool,
     stage: &'static str,
     fraction: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    elapsed_ms: Option<u64>,
     device: Option<String>,
     pub live: Option<Summary>,
 }
 
 pub(super) struct Active {
     progress: Progress,
+    running_since: Option<Instant>,
+    saved_ms: u64,
     cancel: Arc<AtomicBool>,
     stream: Option<Stream>,
     policy: Policy,
@@ -88,6 +93,25 @@ pub(super) struct Active {
 }
 
 impl Active {
+    // The saved base changes only at a boundary. Reading progress must never
+    // advance it, or frequent polling would lose fractions of a millisecond.
+    fn elapsed_at(&self, now: Instant) -> Option<u64> {
+        let base = self.progress.elapsed_ms?;
+        let running = self
+            .running_since
+            .map_or(0, |start| now.duration_since(start).as_millis() as u64);
+        Some(base.saturating_add(running))
+    }
+
+    fn time_running(&mut self, running: bool, now: Instant) {
+        if running && self.progress.fraction < 1. {
+            self.running_since.get_or_insert(now);
+        } else if self.running_since.is_some() {
+            self.progress.elapsed_ms = self.elapsed_at(now);
+            self.running_since = None;
+        }
+    }
+
     pub(super) fn stream_for(&self, draft: &str, version: &str) -> Option<&Stream> {
         if self.progress.draft_id.as_deref() == Some(draft)
             && self.progress.version_id.as_deref() == Some(version)
@@ -100,12 +124,22 @@ impl Active {
 
     fn request_stop(&mut self) {
         self.cancel.store(true, Ordering::Release);
+        self.time_running(false, Instant::now());
         self.progress.stage = "cancelling";
     }
 
-    fn begin_version(&mut self, id: String, duration_us: u64, progressive: bool) {
+    fn begin_version(
+        &mut self,
+        id: String,
+        duration_us: u64,
+        progressive: bool,
+        elapsed_ms: Option<u64>,
+    ) {
         self.started = true;
+        self.running_since = None;
         self.progress.version_id = Some(id);
+        self.saved_ms = elapsed_ms.unwrap_or_default();
+        self.progress.elapsed_ms = Some(self.saved_ms);
         self.stream = progressive.then(|| Stream::new(duration_us));
         self.progress.live = progressive.then(Summary::default);
     }
@@ -115,8 +149,10 @@ impl Active {
             if let Some(stream) = &mut self.stream {
                 self.progress.live = Some(stream.publish(through_us, tracks)?);
             }
-            self.progress.stage = "running";
             self.progress.fraction = fraction;
+            if fraction >= 1. {
+                self.time_running(false, Instant::now());
+            }
         }
         Ok(())
     }
@@ -137,10 +173,47 @@ impl Drop for Slot {
 }
 
 impl Converter {
+    // Final-only providers may not send a last chunk. Stop their clock before
+    // committing the result so a slow save cannot inflate the displayed time.
+    fn finish_timing(&self) -> Result<()> {
+        if let Some(active) = lock(&self.0.operation)?.as_mut() {
+            active.time_running(false, Instant::now());
+        }
+        Ok(())
+    }
+
+    pub(super) fn capture_elapsed(&self, key: &str, version: &mut Version) -> Result<()> {
+        let mut slot = lock(&self.0.operation)?;
+        if let Some(active) = slot.as_mut().filter(|a| {
+            a.progress.draft_id.as_deref() == Some(key)
+                && a.progress.version_id.as_deref() == Some(&version.id)
+        }) {
+            if let Some(ms) = active.elapsed_at(Instant::now()) {
+                version.elapsed_ms = Some(ms);
+                active.saved_ms = ms;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn save_elapsed_on_exit(&self) -> Result<()> {
+        if let Some(Progress {
+            draft_id: Some(key),
+            version_id: Some(id),
+            elapsed_ms: Some(_),
+            ..
+        }) = self.progress()?
+        {
+            self.update_version(&key, &id, |_| ())?;
+        }
+        Ok(())
+    }
+
     pub fn progress(&self) -> Result<Option<Progress>> {
-        Ok(lock(&self.0.operation)?
-            .as_ref()
-            .map(|a| a.progress.clone()))
+        Ok(lock(&self.0.operation)?.as_ref().map(|a| Progress {
+            elapsed_ms: a.elapsed_at(Instant::now()),
+            ..a.progress.clone()
+        }))
     }
 
     /// Cancel is for preflight/download only. A stale click must never
@@ -165,6 +238,8 @@ impl Converter {
             if let Some(active) = op.as_mut().filter(|a| !a.cancel.load(Ordering::Relaxed)) {
                 active.progress.stage = stage;
                 active.progress.fraction = fraction;
+                active.loaded = stage == "running";
+                active.time_running(active.loaded, Instant::now());
                 if device.is_some() {
                     active.progress.device = device;
                 }
@@ -185,9 +260,11 @@ impl Converter {
         };
         let mut policy = Policy::default();
         policy.can_pause = request.can_pause.unwrap_or(false);
-        policy.arm(request.protect, true, std::time::Instant::now());
+        policy.arm(request.protect, true, Instant::now());
         *op = Some(Active {
             started: false,
+            running_since: None,
+            saved_ms: 0,
             loaded: false,
             confirmed: Arc::new(AtomicBool::new(false)),
             cpu_threads: None,
@@ -205,6 +282,7 @@ impl Converter {
                 model_id: request.model_id.clone(),
                 stage,
                 fraction: 0.,
+                elapsed_ms: None,
                 device: None,
                 live: None,
             },
@@ -492,6 +570,7 @@ impl Converter {
                     device: name,
                     threads,
                     status: Status::Pending,
+                    elapsed_ms: Some(0),
                     checkpoint: None,
                     remote: None,
                     notes: 0,
@@ -536,7 +615,12 @@ impl Converter {
                 active.progress.can_cancel = caps.cancel;
                 active.progress.device = Some(version.device.clone());
                 active.cpu_threads = version.processing.cpu_threads;
-                active.begin_version(version.id.clone(), info.duration_us, caps.progressive);
+                active.begin_version(
+                    version.id.clone(),
+                    info.duration_us,
+                    caps.progressive,
+                    version.elapsed_ms,
+                );
                 if let Some(seed) = seed.filter(|s| !s.point.is_empty()) {
                     let tracks = seed
                         .tracks

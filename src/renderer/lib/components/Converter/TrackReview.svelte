@@ -10,8 +10,9 @@
   import CustomScrollViewer from '../Common/CustomScrollViewer.svelte';
   import TrackCard from './TrackCard.svelte';
 
-  let { tracks, highlight = $bindable(null) }: {
+  let { tracks, restoringNotes = 0, highlight = $bindable(null) }: {
     tracks: StudioRenderTrack[];
+    restoringNotes?: number;
     highlight?: number | null;
   } = $props();
 
@@ -20,7 +21,7 @@
   const completed = $derived(converter.draft?.versions.filter(v => v.status === 'complete' && v.parts.length) ?? []);
   const complete = $derived(!converter.stream && converter.version?.status === 'complete');
   const canCombine = $derived(complete && completed.length > 1);
-  const disabled = $derived(!complete || !review.count || review.saving || converter.combining);
+  const disabled = $derived(!complete || !tracks.length || !review.count || review.saving || converter.combining);
   const expanded = $derived(comparison.expanded);
   let viewport = $state<HTMLDivElement>();
 
@@ -57,10 +58,10 @@
 
 <div class="review-header">
   <span aria-live="polite">{complete
-    ? t('converter.saveCount', { count: expanded ? comparison.ids.length : review.count, total: expanded ? comparison.controls.length : tracks.length })
-    : t('converter.previewCount', { count: tracks.reduce((sum, track) => sum + track.notes.length, 0) })}</span>
+    ? t('converter.saveCount', { count: expanded ? comparison.ids.length : review.count, total: expanded ? comparison.controls.length : converter.parts.length })
+    : t('converter.previewCount', { count: restoringNotes || tracks.reduce((sum, track) => sum + track.notes.length, 0) })}</span>
   {#if canCombine}
-    <Button variant="ghost" size="sm" icon={expanded ? 'Dismiss' : 'Merge'} disabled={review.saving || converter.combining}
+    <Button variant="ghost" size="sm" icon={expanded ? 'Dismiss' : 'Merge'} disabled={!tracks.length || review.saving || converter.combining}
       ariaExpanded={expanded} title={expanded ? t('dialogs.cancel') : t('converter.combineTracks')}
       onclick={toggle}>{t(expanded ? 'dialogs.cancel' : 'converter.combine')}</Button>
   {/if}

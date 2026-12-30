@@ -5,8 +5,7 @@ import { notificationCenter } from '../ui/notificationCenter.svelte';
 import { settingsStore } from './settingsStore.svelte';
 import { uiStore } from './uiStore.svelte';
 
-export function levelsFor(controls: TrackControls[]) {
-  const anySolo = controls.some(c => c.solo);
+export function levelsFor(controls: TrackControls[], anySolo: boolean) {
   return controls.map(c => c.muted || (anySolo && !c.solo) ? 0 : c.volume);
 }
 

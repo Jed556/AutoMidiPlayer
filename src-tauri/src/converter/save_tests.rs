@@ -83,6 +83,7 @@ impl Review {
             device: "CPU".into(),
             threads: 1,
             status: Status::Pending,
+            elapsed_ms: None,
             checkpoint: None,
             remote: None,
             error: None,

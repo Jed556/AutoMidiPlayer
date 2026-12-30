@@ -24,6 +24,7 @@
     topRight?: Snippet;
     toolbar?: Snippet;
     children?: Snippet;
+    footerStart?: Snippet;
     footer?: Snippet;
   }
 
@@ -45,6 +46,7 @@
     topRight,
     toolbar,
     children,
+    footerStart,
     footer
   }: Props = $props();
 </script>
@@ -105,9 +107,12 @@
     {/if}
   </CustomScrollViewer>
 
-  {#if footer && !hideFooter}
+  {#if (footerStart || footer) && !hideFooter}
     <div class="dialog-footer">
-      {@render footer()}
+      {#if footerStart}
+        <div class="footer-start">{@render footerStart()}</div>
+      {/if}
+      {@render footer?.()}
     </div>
   {/if}
 </div>
@@ -230,6 +235,17 @@
   .large-dialog .dialog-footer {
     padding: 14px 24px;
     gap: 10px;
+  }
+
+  .dialog-footer:has(.footer-start) {
+    padding-top: 0;
+  }
+
+  .footer-start {
+    display: flex;
+    align-items: center;
+    flex: 1 1 min-content;
+    min-width: 0;
   }
 
   .dialog-footer:empty {

@@ -48,7 +48,7 @@ fn validate_the_whole_catalog_before_selecting_a_model() {
 }
 
 #[test]
-fn stable_metadata_refresh_observes_daily_and_manual_checks_without_weights() {
+fn stable_metadata_refresh_checks_each_visit_and_manual_request_without_weights() {
     // Simulate GitHub's latest stable asset. Drafts and prereleases are never
     // returned by that route. A normal startup uses the cached catalog first.
     let original = example();
@@ -68,7 +68,7 @@ fn stable_metadata_refresh_observes_daily_and_manual_checks_without_weights() {
         })
         .unwrap()
     };
-    let fresh = Some(Duration::from_secs(86_399));
+    let fresh = Some(Duration::ZERO);
     let due = Some(Duration::from_secs(86_400));
     let first = read(None, false, true, false).unwrap();
     assert_eq!(first.version, "0.1.0");
@@ -76,8 +76,8 @@ fn stable_metadata_refresh_observes_daily_and_manual_checks_without_weights() {
         read(due, false, false, true).unwrap().version,
         first.version
     );
-    assert!(read(fresh, false, false, false).is_none());
     for new in [
+        read(fresh, false, false, false),
         read(due, false, false, false),
         read(fresh, true, false, false),
     ] {
@@ -89,7 +89,7 @@ fn stable_metadata_refresh_observes_daily_and_manual_checks_without_weights() {
         changed.revision = "two".into();
         assert!(!changed.same_weights(&first.models[0]));
     }
-    assert_eq!(calls, vec![DEFAULT_CATALOG_URL; 4]);
+    assert_eq!(calls, vec![DEFAULT_CATALOG_URL; 5]);
     assert!(Catalog::check_default(None, false, |_| Ok(b"{".to_vec())).is_err());
     assert!(Catalog::check_default(None, true, |_| Err(std::io::Error::other("offline"))).is_err());
     assert_eq!(first.version, "0.1.0");

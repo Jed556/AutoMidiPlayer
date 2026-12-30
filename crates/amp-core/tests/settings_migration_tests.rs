@@ -478,10 +478,11 @@ fn missing_legacy_settings_use_app_defaults_and_are_written_to_json() {
             "whenModelCanPause":"alwaysAsk","whenModelCannotPause":"alwaysAsk",
             "resumeDelaySeconds":120,"gameFocus":"throttle","backgroundSpeed":null,
             "paceWhenBackgrounded":false,"modelRetention":"adaptive","modelRetentionSeconds":120,
-            "preloadModels":true
+            "catalogRefreshInterval":"everyOpen","preloadModels":true
         })
     );
     store.update(&json!({"midiTranscription":{"processingDevice":"cpu","cpuThreads":4}})).unwrap();
+    store.update(&json!({"midiTranscription":{"catalogRefreshInterval":"weekly"}})).unwrap();
     store
         .update(&json!({"midiTranscription":{"preloadModels":false}}))
         .unwrap();
@@ -490,6 +491,7 @@ fn missing_legacy_settings_use_app_defaults_and_are_written_to_json() {
     let mut expected = saved["midiTranscription"].clone();
     expected["processingDevice"] = json!("cpu");
     expected["cpuThreads"] = json!(4);
+    expected["catalogRefreshInterval"] = json!("weekly");
     expected["preloadModels"] = json!(false);
     expected["modelRetention"] = json!("custom");
     expected["modelRetentionSeconds"] = json!(95);

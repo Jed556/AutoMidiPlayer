@@ -54,6 +54,7 @@ export interface UiPreferences extends Partial<AccentSettings> {
   songsSortMode?: 'custom' | 'title' | 'artist' | 'dateAdded' | 'duration';
   songsSortDirection?: 'asc' | 'desc';
   scrollPositions?: Record<string, { x: number; y: number }>;
+  transcriptionSpeeds?: [string, number][];
   studioSidebarCollapsed?: boolean;
   studio?: Partial<StudioPreferences>;
   playback?: Partial<PlaybackPreferences>;
@@ -156,6 +157,7 @@ export interface AppSettings {
   includeBetaUpdates: boolean;
   telemetryOptIn: boolean;
   alerts: {
+    localTranscription: boolean;
     macosAccessibility: boolean;
     macosAccessibilityLost: boolean;
     macosScreenRecording: boolean;

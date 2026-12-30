@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { folderBackMaskHeight, folderCover, folderLink, folderLinkPulse } from '../src/renderer/lib/components/Icons/folderMotion.ts';
 import { paperFlight, paperPosition } from '../src/renderer/lib/components/Icons/deleteMotion.ts';
 import { compile } from 'svelte/compiler';
-import { leftPath, rightPath } from '../src/renderer/lib/components/Icons/playPauseMotion.ts';
+import { leftPath, rightPath, playSlices, pauseSlices, shapePath, waitingBar } from '../src/renderer/lib/components/Icons/playPauseMotion.ts';
 import { downloadMotion } from '../src/renderer/lib/components/Icons/downloadMotion.ts';
 import { saveMotion } from '../src/renderer/lib/components/Icons/saveMotion.ts';
 import { iconButton } from '../src/renderer/lib/components/Icons/iconButton.ts';
@@ -60,6 +60,34 @@ test('Play and Pause keep drawable SVG geometry with and without CSS path transi
     assert.equal(play[0], startX);
     assert.equal(pause[0], endX);
     points(0.5).forEach((v, i) => assert.ok(Math.abs(v - (play[i] + pause[i]) / 2) < 1e-8));
+  }
+});
+
+test('waiting splits Play into three slices and grows Pause’s middle bar from the center', () => {
+  assert.equal(playSlices.length, 3);
+  assert.equal(shapePath(pauseSlices[0]), leftPath(1));
+  assert.equal(shapePath(pauseSlices[2]), rightPath(1));
+  assert.ok(pauseSlices[1].every(v => v === 8));
+  const bounds = points => {
+    const xs = points.filter((_, i) => i % 2 === 0);
+    const ys = points.filter((_, i) => i % 2 === 1);
+    return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  };
+  const pieces = playSlices.map(bounds);
+  assert.deepEqual(pieces.map(([left, right]) => [left, right]), [[3, 7.1], [6.9, 11.1], [10.9, 15.25]]);
+  assert.ok(pieces[0][2] < pieces[1][2] && pieces[1][2] < pieces[2][2]);
+  for (let i = 0; i < 3; i++) {
+    for (const height of [3.5, 8, 14]) {
+      const bar = waitingBar(i, height);
+      assert.equal(bar.length, playSlices[i].length);
+      assert.equal(bar.length, pauseSlices[i].length);
+      assert.deepEqual(bar.slice(-2), bar.slice(0, 2));
+      const [left, right, top, bottom] = bounds(bar);
+      assert.equal((left + right) / 2, 3 + i * 5);
+      assert.equal((top + bottom) / 2, 8);
+      assert.equal(bottom - top, height);
+      assert.equal(right - left, 3);
+    }
   }
 });
 

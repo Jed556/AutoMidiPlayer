@@ -3,6 +3,7 @@ import { t } from '../i18n';
 import { notificationCenter } from '../ui/notificationCenter.svelte';
 import { discoveryPreviewStore } from './discoveryPreviewStore.svelte';
 import { playbackStore } from './playbackStore.svelte';
+import { uiStore } from './uiStore.svelte';
 import type { Draft, PreviewMix, PreviewRequest } from '$shared/types/converter';
 
 const POSITION_INTERVAL_MS = 90;
@@ -25,6 +26,9 @@ export class OriginalTransport {
   unseenGain = $derived(this.confirmedSeconds === null ? undefined : this.solo ? 0 : 1);
   private queuedMix?: PreviewMix;
   currentTimeSeconds = $state(0);
+  playbackSpeed = $state(1);
+  // A version can be selected before its MIDI is ready for playback.
+  private selectedVersion?: string;
   durationSeconds = $derived((this.draft?.durationUs ?? 0) / 1e6);
   activeSong = $derived(this.draft ? { id: this.draft.id, keyMarkers: [] } : null);
   isPlaying = $state(false);
@@ -50,7 +54,7 @@ export class OriginalTransport {
     if (!this.isPlaying || !this.clockAt) return this.currentTimeSeconds;
     const elapsed = performance.now() - this.clockAt;
     const correction = this.clockCorrection * Math.max(0, 1 - elapsed / POSITION_INTERVAL_MS);
-    const now = Math.min(this.durationSeconds, this.currentTimeSeconds + Math.min(160, elapsed) / 1000 + correction);
+    const now = Math.min(this.durationSeconds, this.currentTimeSeconds + Math.min(160, elapsed) * this.playbackSpeed / 1000 + correction);
     return this.limit === null ? now : Math.min(now, Math.max(this.currentTimeSeconds, this.limit));
   }
 
@@ -74,6 +78,36 @@ export class OriginalTransport {
     this.levels = [];
     this.currentTimeSeconds = 0;
     this.draft = draft;
+    this.selectSpeed();
+  }
+
+  selectSpeed(versionId?: string) {
+    this.selectedVersion = versionId;
+    this.applySpeed(this.draft ? uiStore.transcriptionSpeed(this.draft.id, versionId) : 1);
+  }
+
+  setPlaybackSpeed(speed: number) {
+    if (!this.draft || !Number.isFinite(speed) || speed < 0.1 || speed > 4) return;
+    this.applySpeed(speed);
+    uiStore.rememberTranscriptionSpeed(this.draft.id, this.selectedVersion, speed);
+  }
+
+  stepSpeed(step: number) {
+    if (!this.draft) return;
+    const next = Math.max(0.1, Math.min(4, Math.round((this.playbackSpeed + step) * 10) / 10));
+    this.setPlaybackSpeed(next);
+    notificationCenter.info(t('player.speedTooltip'), `${next.toFixed(1)}x`);
+  }
+
+  private applySpeed(speed: number) {
+    if (speed === this.playbackSpeed) return;
+    if (this.clockAt) {
+      this.currentTimeSeconds = this.getAnimatedTime();
+      this.clockAt = performance.now();
+      this.clockCorrection = 0;
+    }
+    this.playbackSpeed = speed;
+    if (this.isPlaying && !this.switching) this.send({ action: 'speed', speed });
   }
 
   // Cut the old queue before reading a different version from disk. Keep the
@@ -169,7 +203,7 @@ export class OriginalTransport {
       // The audio cursor advances in 10 ms blocks. Ease small discrepancies
       // over the next poll without delaying seeks, stops or real clock jumps.
       const correction = request.action === 'position' && status.playing ? this.getAnimatedTime() - time : 0;
-      this.clockCorrection = Math.abs(correction) <= 0.03 ? correction : 0;
+      this.clockCorrection = Math.abs(correction) <= 0.03 * Math.max(1, this.playbackSpeed) ? correction : 0;
       this.currentTimeSeconds = time;
       this.isPlaying = status.playing;
       this.clockAt = status.playing ? performance.now() : 0;
@@ -216,7 +250,7 @@ export class OriginalTransport {
     this.queuedMix = undefined;
     this.clockAt = 0;
     this.isPlaying = true;
-    this.send({ action: 'play', startUs: Math.round(this.currentTimeSeconds * 1e6), volume: playbackStore.volume,
+    this.send({ action: 'play', startUs: Math.round(this.currentTimeSeconds * 1e6), volume: playbackStore.volume, speed: this.playbackSpeed,
       ...(this.versionId && this.extraVersionIds.length && { extraVersionIds: this.extraVersionIds }),
       ...(this.versionId && { versionId: this.versionId, mix: this.mix(), midiOnly: !this.originalAvailable }) });
   }

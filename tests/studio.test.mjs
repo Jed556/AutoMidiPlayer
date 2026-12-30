@@ -6,6 +6,7 @@ import { PlaybackPositionGate } from '../src/renderer/lib/utils/playbackPosition
 import { getNoteTextColor } from '../src/renderer/lib/utils/noteAppearance.ts';
 import { TRACK_COLORS } from '../src/renderer/lib/utils/musicConstants.ts';
 import {
+  addedNotesOutsideView,
   createDisplayPitch,
   getDisplayTiming,
   calculateFitKeyHeight,
@@ -16,6 +17,43 @@ import {
 import { trackOffsets, trackRows, trackWindow } from '../src/renderer/lib/utils/trackList.ts';
 import { projectNoteTiming } from '../src/renderer/lib/utils/noteTiming.ts';
 import { StudioZoom } from '../src/renderer/lib/components/Studio/studioZoom.ts';
+import { TimelineReveal } from '../src/renderer/lib/components/Studio/timelineReveal.ts';
+
+test('a fast timeline batch preserves the current reveal position and speed', () => {
+  const reveal = new TimelineReveal();
+  reveal.extend(0.1, 0.5, 0, 400);
+  assert.equal(reveal.sample(0).position, 0.1);
+  const mid = reveal.sample(200);
+  assert.ok(Math.abs(mid.position - 0.3) < 1e-9);
+  assert.ok(mid.speed > 0);
+  reveal.extend(0.5, 0.9, 200, 400);
+  assert.deepEqual(reveal.sample(200), mid);
+  let last = mid.position;
+  for (let time = 210; time < 600; time += 10) {
+    if (time === 370) reveal.extend(0.15, 0.2, time, 400);
+    const { position, speed } = reveal.sample(time);
+    assert.ok(position >= last && position <= 0.9 && speed > 0);
+    last = position;
+  }
+  assert.ok(last > 0.89);
+  assert.equal(reveal.sample(600), undefined);
+});
+
+test('timeline reveals leave prior notes visible, reset per version and honor disabled motion', () => {
+  const reveal = new TimelineReveal();
+  reveal.reset(0.5);
+  reveal.extend(0.15, 0.8, 0, 100);
+  assert.equal(reveal.sample(0).position, 0.5);
+  reveal.finish();
+  assert.equal(reveal.sample(40), undefined);
+  reveal.extend(0.2, 0.6, 40, 100);
+  assert.equal(reveal.sample(50), undefined);
+  reveal.reset();
+  reveal.extend(0.01, 0.4, 60, 100);
+  assert.equal(reveal.sample(60).position, 0.01);
+  reveal.extend(0.4, 0.7, 80, 0);
+  assert.equal(reveal.sample(80), undefined);
+});
 
 test('Studio sidebar mounts a bounded range without changing the full scroll height', () => {
   const count = 10000;
@@ -360,6 +398,35 @@ test('Studio fits projected pitches from unmuted tracks within the keyboard rang
   ];
   assert.deepEqual(visiblePitchRange(tracks, 21, 108), { lowest: 60, highest: 72 });
   assert.equal(visiblePitchRange([tracks[0]], 21, 108), null);
+});
+
+test('live additions refit only pitches crossing the top or bottom of the visible keyboard', () => {
+  // Ten complete rows from 72 down to 63.
+  const outside = (...notes) => addedNotesOutsideView([], [{ notes }], 10, 360, 100);
+  assert.equal(outside({ pitch: 72 }, { noteNumber: 63 }), false);
+  assert.equal(outside({ pitch: 73 }), true);
+  assert.equal(outside({ pitch: 62 }), true);
+  assert.equal(outside({ pitch: 19 }, { pitch: 109 }), false);
+  assert.equal(addedNotesOutsideView([], [{ muted: true, notes: [{ pitch: 80 }] }], 10, 360, 100), false);
+  assert.equal(addedNotesOutsideView([], [{ notes: [{ pitch: 72 }] }], 10, 362, 100), true);
+});
+
+test('late transcription notes and new layers use published batches without refitting for old notes', () => {
+  const index = createNoteIndex([{ startMs: 500, lengthMs: 30, pitch: 90 }]);
+  const publish = (...added) => {
+    index.append(added);
+    return { notes: index.notes, revision: { count: index.notes.length, added } };
+  };
+  const initial = publish();
+  const inside = publish({ startMs: 600, lengthMs: 30, pitch: 66 });
+  assert.equal(addedNotesOutsideView([initial], [inside], 10, 360, 100), false);
+  const late = publish({ startMs: 100, lengthMs: 30, pitch: 48 });
+  assert.equal(addedNotesOutsideView([inside], [late], 10, 360, 100), true);
+  assert.equal(addedNotesOutsideView([late], [{ ...late, color: 'red' }], 10, 360, 100), false);
+  const final = publish({ startMs: 800, lengthMs: 30, pitch: 68 });
+  assert.equal(addedNotesOutsideView([inside], [final], 10, 360, 100), true);
+  assert.equal(addedNotesOutsideView([late], [final], 10, 360, 100), false);
+  assert.equal(addedNotesOutsideView([final], [final, { notes: [{ pitch: 88 }] }], 10, 360, 100), true);
 });
 
 test('fit to height centers the padded note range and clamps scrolling to the piano', () => {

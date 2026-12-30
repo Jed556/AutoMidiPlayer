@@ -8,6 +8,7 @@
   import { t } from '../../i18n';
   import { revealThemeFrom } from '../../utils/themeTransition';
   import FluentIcon from '../Icons/FluentIcon.svelte';
+  import TranscriptionStatus from './TranscriptionStatus.svelte';
 
   let isMaximized = $state(false);
   let hoveredControl = $state<'minimize' | 'maximize' | 'close' | null>(null);
@@ -63,6 +64,7 @@
       <img src="./logo-fill.svg" alt="Logo" class="app-icon" data-tauri-drag-region />
       <span class="app-name" data-tauri-drag-region>{t('titleBar.appName')}</span>
     </div>
+    <TranscriptionStatus />
   </div>
 
   <!-- Non-draggable Controls Area -->
@@ -175,9 +177,12 @@
     display: flex;
     align-items: center;
     padding-left: 14px;
-    gap: 12px;
+    gap: 32px;
     -webkit-app-region: drag;
     min-width: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
   }
 
   .brand {
@@ -194,9 +199,6 @@
   }
 
   .app-name {
-    font-size: 12.5px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
     color: var(--text-primary);
   }
 

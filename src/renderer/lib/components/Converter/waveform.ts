@@ -1,4 +1,6 @@
 import { revealEnd, revealGrowth, type Reveal } from '../../utils/noteGrowth.ts';
+import type { StudioRenderTrack } from '../Studio/studioNotes';
+import type { Transcription } from '$shared/types/converter';
 
 export type Peak = [number, number];
 export type WaveView = 'original' | 'midi' | 'both';
@@ -32,12 +34,16 @@ export function toggleWaveform(view: WaveView, source: 'original' | 'midi'): Wav
   return source === 'original' ? 'midi' : 'original';
 }
 
-interface PeakBar {
+interface Heights {
   up: number;
   down: number;
   magnitude: number;
+}
+
+interface PeakBar extends Heights {
   sourceMs: number;
   growth?: Reveal;
+  from?: Heights & { at: number };
 }
 
 /** Anchor the sweep to source time so panning and zooming do not restart it. */
@@ -50,6 +56,8 @@ export function visibleReveal(fromMs: number, throughMs: number, offset: number,
 }
 
 const BIN_MS = BIN_US / 1000;
+const TILE_US = BIN_US * TILE_BINS;
+const RELEASE_US = 1_000_000;
 const MAX_PEAK_WAIT_MS = 1000;
 type WaveTiles = ReadonlyMap<number, Peak[]>;
 type Sweep = { first: number; end: number; reveal: Reveal; waiting: boolean };
@@ -59,6 +67,8 @@ type Sweep = { first: number; end: number; reveal: Reveal; waiting: boolean };
 export class WaveformReveals {
   private sweeps: Sweep[] = [];
   private cold?: Reveal;
+  private restoredBins = 0;
+  private shown = new Map<number, number>();
 
   // A seek or toggle may cancel a request before it returns. Release the
   // corresponding notes immediately when those tiles are no longer requested.
@@ -73,10 +83,12 @@ export class WaveformReveals {
     return released;
   }
 
-  reset(now: number) {
+  reset(now: number, restoredUs = 0) {
     this.visible(0, -1, now);
     this.sweeps = [];
     this.cold = undefined;
+    this.shown.clear();
+    this.restoredBins = Math.ceil(restoredUs / BIN_US);
   }
 
   // The roll already holds this same reveal. Synchronize only its visual
@@ -101,7 +113,7 @@ export class WaveformReveals {
     return true;
   }
 
-  update(previous: WaveTiles, next: WaveTiles, viewport: Reveal, durationMs: number) {
+  update(previous: WaveTiles, next: WaveTiles, viewport: Reveal, durationMs: number, cached = false) {
     const now = viewport.at;
     // A response that misses the entire note animation gets its own sweep.
     this.sweeps = this.sweeps.filter(s => revealEnd(s.reveal, durationMs) > now);
@@ -116,8 +128,11 @@ export class WaveformReveals {
     // A cold load, a seek, or a silent batch has no accompanying note clock.
     // Reuse the visible sweep across tiles until its leading edge has passed.
     for (const [tile, peaks] of next) {
-      const from = previous.get(tile)?.length ?? 0;
-      if (peaks.length <= from) continue;
+      // A cache hit or a re-render after eviction is not a new note batch.
+      const from = Math.max(previous.get(tile)?.length ?? 0, this.shown.get(tile) ?? 0,
+        this.restoredBins - tile * TILE_BINS);
+      this.shown.set(tile, Math.max(from, peaks.length));
+      if (cached || peaks.length <= from) continue;
       const first = tile * TILE_BINS + from;
       const end = tile * TILE_BINS + peaks.length;
       const firstMs = Math.max(viewport.firstMs, first * BIN_MS);
@@ -170,6 +185,40 @@ export function peakBars(
   return bars;
 }
 
+function heightsAt(bar: PeakBar, now: number, duration: number): Heights {
+  const from = bar.from;
+  if (!from || duration <= 0 || now >= from.at + duration) return bar;
+  const weight = (1 - Math.max(0, now - from.at) / duration) ** 3;
+  return {
+    up: bar.up + (from.up - bar.up) * weight,
+    down: bar.down + (from.down - bar.down) * weight,
+    magnitude: bar.magnitude + (from.magnitude - bar.magnitude) * weight,
+  };
+}
+
+/** Retarget existing columns from their visible height, even on a cache hit.
+ * Newly generated notes keep their own reveal clock. */
+export function easePeakChanges(
+  previous: readonly (PeakBar | undefined)[], next: (PeakBar | undefined)[],
+  columnShift: number, now: number, duration: number,
+) {
+  if (!duration) return false;
+  let changed = false;
+  for (let i = 0; i < next.length; i++) {
+    const bar = next[i], old = previous[i + columnShift];
+    if (!bar || !old || bar.sourceMs !== old.sourceMs) continue;
+    if (bar.up === old.up && bar.down === old.down && bar.magnitude === old.magnitude) {
+      // Panning or a neighboring tile arriving must not restart an in-flight change.
+      if (old.from && old.from.at + duration > now) bar.from = old.from;
+      continue;
+    }
+    const { up, down, magnitude } = heightsAt(old, now, duration);
+    bar.from = { up, down, magnitude, at: now };
+    changed = true;
+  }
+  return changed;
+}
+
 /** One stroke per time column. The two halves always meet at the fixed center line. */
 export function peakPath(
   songBars: readonly (PeakBar | undefined)[], midiBars: readonly (PeakBar | undefined)[],
@@ -180,11 +229,12 @@ export function peakPath(
   const count = Math.max(songBars.length, midiBars.length);
   for (let i = 0; i < count; i++) {
     const song = songBars[i], midi = midiBars[i];
+    const heights = midi && heightsAt(midi, now, durationMs);
     const songScale = song?.growth ? revealGrowth(song.growth, song.sourceMs, now, durationMs) : 1;
     const midiScale = midi?.growth ? revealGrowth(midi.growth, midi.sourceMs, now, durationMs) : 1;
     const up = songScale * (blend.both * (song?.magnitude ?? 0) + blend.song * (song?.up ?? 0)) +
-      midiScale * blend.midi * (midi?.up ?? 0);
-    const down = midiScale * (blend.both * (midi?.magnitude ?? 0) + blend.midi * (midi?.down ?? 0)) +
+      midiScale * blend.midi * (heights?.up ?? 0);
+    const down = midiScale * (blend.both * (heights?.magnitude ?? 0) + blend.midi * (heights?.down ?? 0)) +
       songScale * blend.song * (song?.down ?? 0);
     if (!up && !down) continue;
     path.push(`M${i * BAR_WIDTH + 1} ${Math.round((CENTER - up) * 100) / 100}V${Math.round((CENTER + down) * 100) / 100}`);
@@ -192,8 +242,61 @@ export function peakPath(
   return path.join('');
 }
 
-/** Fetch only visible tiles, one at a time. A jump replaces pending work
- * immediately. Drop distant tiles instead of retaining entire MIDI renders. */
+/** Key the actual audible portion, independent of viewport, zoom and master volume.
+ * The synth includes sustained voices and up to a second of dry release. */
+export function midiTileKey(
+  source: { draft: string; version: string; extras: readonly string[] },
+  tile: number, throughUs: number, tracks: readonly StudioRenderTrack[],
+  parts: Transcription['tracks'], levels: readonly number[], unseenGain = 1,
+) {
+  const start = tile * TILE_US;
+  const end = Math.min(start + TILE_US, throughUs);
+  const inputs: (number | null)[][] = [];
+  let combined = false;
+  for (const track of tracks) {
+    // The sidebar can publish the next comparison group before the mixer switches.
+    const extra = track.index >= parts.length;
+    if (extra && (!source.extras.length || track.index >= levels.length)) continue;
+    const gain = levels[track.index] ?? unseenGain;
+    if (!gain) continue;
+    const events: (number | null)[] = [track.index, parts[track.index]?.program ?? null, gain];
+    for (const note of track.between((start - RELEASE_US) / 1e6, end / 1e6)) {
+      if (note.startMs * 1000 >= end) continue;
+      events.push(note.startMs, note.lengthMs, note.noteNumber, note.velocity ?? 100);
+    }
+    // Extra versions are immutable and identified in mixer order by source.
+    if (events.length > 3) {
+      inputs.push(events);
+      if (extra) combined = true;
+    }
+  }
+  return JSON.stringify([source.draft, source.version, combined ? source.extras : null, tile, end, inputs]);
+}
+
+/** Only peak pairs are retained, never synthesized audio or track references.
+ * 128 eight-second tiles cover about 17 minutes at full resolution. */
+export class MidiPeakCache {
+  private entries = new Map<string, Peak[]>();
+
+  get(key: string) {
+    const peaks = this.entries.get(key);
+    if (peaks) {
+      this.entries.delete(key);
+      this.entries.set(key, peaks);
+    }
+    return peaks;
+  }
+
+  put(key: string, peaks: Peak[]) {
+    this.entries.set(key, peaks);
+    if (this.entries.size > 128) this.entries.delete(this.entries.keys().next().value!);
+  }
+}
+
+type TileReuse = { cache: MidiPeakCache; key: (tile: number) => string };
+
+/** Fetch only visible tiles, one at a time. Keep the display window small
+ * while the bounded cache can serve previous views without recomputing. */
 export class WaveformTiles {
   private first = 0;
   private last = -1;
@@ -202,43 +305,44 @@ export class WaveformTiles {
   private loading?: number;
   private throughUs = 0;
   private fetch?: (tile: number) => Promise<Peak[]>;
+  private reuse?: TileReuse;
   private tiles = new Map<number, Peak[]>();
   private stale = new Set<number>();
-  private display: (tiles: ReadonlyMap<number, Peak[]>) => void;
+  private display: (tiles: ReadonlyMap<number, Peak[]>, cached: boolean) => void;
   private fail: (error: unknown) => void;
 
-  constructor(display: (tiles: ReadonlyMap<number, Peak[]>) => void, fail: (error: unknown) => void) {
+  constructor(display: (tiles: ReadonlyMap<number, Peak[]>, cached: boolean) => void, fail: (error: unknown) => void) {
     this.display = display;
     this.fail = fail;
   }
 
-  source(fetch?: (tile: number) => Promise<Peak[]>) {
+  source(fetch?: (tile: number) => Promise<Peak[]>, reuse?: TileReuse) {
     this.generation++;
     this.fetch = fetch;
+    this.reuse = reuse;
     // Refresh in place so a fader adjustment cannot erase and regrow the other tiles.
     this.stale.clear();
     if (fetch) for (const tile of this.tiles.keys()) this.stale.add(tile);
     if (!fetch) {
       this.tiles.clear();
       this.throughUs = 0;
-      this.display(new Map());
+      this.display(new Map(), false);
     }
     void this.load();
   }
 
   // Reopen the previous partial tile, plus any earlier tiles touched by
   // late attacks. Ignore obsolete replies without cancelling unrelated work.
-  advance(throughUs: number, affected: readonly [number, number][]) {
-    const tileUs = BIN_US * TILE_BINS;
+  advance(throughUs: number, affected: readonly [number, number][], snapshot = false) {
     const previous = this.throughUs;
     this.throughUs = throughUs;
     const stale = (tile: number) => {
-      const start = tile * tileUs;
-      const end = start + tileUs;
-      return (throughUs < previous && end > throughUs) ||
+      const start = tile * TILE_US;
+      const end = start + TILE_US;
+      return snapshot || (throughUs < previous && end > throughUs) ||
         (throughUs > previous && start <= previous && previous < end) ||
         // ReviewSynth retains the dry voice for up to one second of release.
-        affected.some(([from, to]) => from < end && to + 1_000_000 > start);
+        affected.some(([from, to]) => from < end && to + RELEASE_US > start);
     };
     if (this.loading !== undefined && stale(this.loading)) this.generation++;
     for (const tile of this.tiles.keys()) if (stale(tile)) this.stale.add(tile);
@@ -263,8 +367,16 @@ export class WaveformTiles {
         const generation = this.generation;
         try {
           this.loading = index;
-          const peaks = await this.fetch(index);
+          const reuse = this.reuse;
+          const key = reuse?.key(index);
+          const cached = key ? reuse?.cache.get(key) : undefined;
+          if (cached && cached === this.tiles.get(index)) {
+            this.stale.delete(index);
+            continue;
+          }
+          const peaks = cached ?? await this.fetch(index);
           if (generation !== this.generation || index < this.first || index > this.last) continue;
+          if (key && !cached) reuse?.cache.put(key, peaks);
           this.tiles.set(index, peaks);
           this.stale.delete(index);
           for (const i of this.tiles.keys()) {
@@ -273,7 +385,7 @@ export class WaveformTiles {
               this.stale.delete(i);
             }
           }
-          this.display(new Map(this.tiles));
+          this.display(new Map(this.tiles), !!cached);
         } catch (error) {
           if (generation !== this.generation || index < this.first || index > this.last) continue;
           this.fetch = undefined;

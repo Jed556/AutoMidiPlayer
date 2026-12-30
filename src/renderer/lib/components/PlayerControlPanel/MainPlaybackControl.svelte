@@ -18,11 +18,14 @@
   const seekingPreview = $derived(discoveryPreviewStore.isPlaying);
   const original = $derived(converterStore.playerActive ? transport : null);
   const playing = $derived(mainPreview?.playRequested ?? playbackStore.isPlaying);
+  // The playhead can reach unfinished MIDI before Play is pressed or between batches.
+  const waitingForMidi = $derived(transport.waiting && !transport.isScrubbing &&
+    (transport.playRequested || converterStore.playerTranscribing));
   // Transcription has its own audio-only transport. Keep the library's queue settings intact.
   const inTranscription = $derived(uiStore.activeTab === 'converter');
   const discoverBubble = $derived(discoveryPreviewStore.isPlaying ||
     (uiStore.activeTab === 'discover' && discoveryPreviewStore.hasPreview && !transport.playRequested));
-  const transcriptionBubble = $derived(!inTranscription && !!converterStore.draft && transport.available && !discoverBubble);
+  const transcriptionBubble = $derived(!inTranscription && original?.available && !discoverBubble);
   const bubblePlaying = $derived(transcriptionBubble ? transport.playRequested : discoveryPreviewStore.isPlaying);
   const bubbleLabel = $derived(transcriptionBubble
     ? t(bubblePlaying ? 'converter.pausePreview' : 'converter.playPreview', { name: converterStore.draft?.name ?? '' })
@@ -199,7 +202,7 @@
         title={playing ? t('player.pause') : t('player.play')}
         aria-label={playing ? t('player.pause') : t('player.play')}
       >
-        <PlayPauseIcon {playing} size={16} />
+        <PlayPauseIcon {playing} waiting={!!mainPreview && waitingForMidi} size={16} />
       </button>
       {#if discoverBubble || transcriptionBubble}
         <button
@@ -213,6 +216,7 @@
         >
           <PlayPauseIcon
             playing={bubblePlaying}
+            waiting={transcriptionBubble && waitingForMidi}
             size={10}
             duration={animationStore.isOff ? 0 : animationStore.timing * 1.4}
           />

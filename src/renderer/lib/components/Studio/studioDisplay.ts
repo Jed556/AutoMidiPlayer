@@ -130,6 +130,31 @@ export function visiblePitchRange(
   return Number.isFinite(lowest) ? { lowest, highest } : null;
 }
 
+/** Only incoming notes should move a manually positioned transcription view. */
+export function addedNotesOutsideView(
+  previous: readonly Pick<StudioRenderTrack, 'notes' | 'revision'>[],
+  current: readonly Pick<StudioRenderTrack, 'notes' | 'revision' | 'muted'>[],
+  zoomY: number, scrollY: number, height: number, minPitch = 21, maxPitch = 108,
+) {
+  for (const [index, track] of current.entries()) {
+    const prior = previous[index];
+    if (track.muted || track === prior) continue;
+    // The sorted index is mutated in place and late notes can land anywhere.
+    // Use the published count, falling back to the full track after skipped batches.
+    const count = prior?.revision?.count ?? prior?.notes.length ?? 0;
+    const delta = track.notes.length - count;
+    if (delta <= 0) continue;
+    const notes = track.revision?.added.length === delta ? track.revision.added : track.notes;
+    for (const note of notes) {
+      const pitch = note.pitch ?? note.noteNumber;
+      if (pitch < minPitch || pitch > maxPitch) continue;
+      const top = (maxPitch - pitch) * zoomY - scrollY;
+      if (top < -0.01 || top + zoomY > height + 0.01) return true;
+    }
+  }
+  return false;
+}
+
 /** Fit to height parameters: target zoom and vertical center in pitch units from top. */
 export function calculateFitKeyHeight(
   containerH: number,

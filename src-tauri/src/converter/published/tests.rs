@@ -53,17 +53,19 @@ fn published_refresh_is_daily_per_source_and_preserves_last_working_catalog() {
             hosted: BTreeMap::new(),
         };
         let initial = 3000 + i as u64 * 100;
-        record.check(initial, false, |addr| {
+        record.check(initial, RefreshInterval::Daily, |addr| {
             assert_eq!(addr, url);
             Ok(document())
         });
         write(&record_path(root, &source).unwrap(), &record).unwrap();
         let mut reopened = Record::read(root, &source).unwrap();
-        reopened.check(initial + 86_399, false, |_| {
+        reopened.check(initial + 86_399, RefreshInterval::Daily, |_| {
             panic!("unexpected catalog request")
         });
         assert_eq!(reopened.check.last_attempt, Some(initial));
-        reopened.check(initial + 86_400, false, |_| Err("HTTP 404".into()));
+        reopened.check(initial + 86_400, RefreshInterval::Daily, |_| {
+            Err("HTTP 404".into())
+        });
         assert_eq!(reopened.check.last_attempt, Some(initial + 86_400));
         assert_eq!(reopened.check.last_success, Some(initial));
         assert_eq!(reopened.check.error.as_deref(), Some("HTTP 404"));
@@ -76,10 +78,18 @@ fn published_refresh_is_daily_per_source_and_preserves_last_working_catalog() {
                 .replace("https://huggingface.co", "http://bad.example")
                 .into_bytes(),
         ] {
-            reopened.check(initial + 86_401, true, |_| Ok(bad));
+            assert!(reopened.check(initial + 86_401, RefreshInterval::Daily, |_| Ok(bad)));
             assert!(reopened.check.error.is_some());
             assert_eq!(reopened.document, good);
         }
+        // A same-second retry still has to persist the recovered document.
+        assert!(reopened.check(initial + 86_401, RefreshInterval::Daily, |_| Ok(document())));
+        assert!(reopened.check.error.is_none());
+        assert!(
+            !reopened.check(initial + 86_402, RefreshInterval::Daily, |_| panic!(
+                "duplicate"
+            ))
+        );
         write(&record_path(root, &source).unwrap(), &reopened).unwrap();
     }
     let before = serde_json::to_value(c.snapshot().unwrap()).unwrap();
@@ -160,11 +170,15 @@ fn mixed_catalog_validates_every_field_before_using_any_entry() {
         document: None,
         hosted: BTreeMap::new(),
     };
-    record.check(0, true, |_| Ok(serde_json::to_vec(&doc).unwrap()));
-    record.check(1, true, |_| Ok(document()));
+    record.check(0, RefreshInterval::EveryOpen, |_| {
+        Ok(serde_json::to_vec(&doc).unwrap())
+    });
+    record.check(1, RefreshInterval::EveryOpen, |_| Ok(document()));
     let mut switched: Value = serde_json::from_slice(&document()).unwrap();
     switched["models"][0]["id"] = json!("online");
-    record.check(2, true, |_| Ok(serde_json::to_vec(&switched).unwrap()));
+    record.check(2, RefreshInterval::EveryOpen, |_| {
+        Ok(serde_json::to_vec(&switched).unwrap())
+    });
     assert!(record
         .check
         .error

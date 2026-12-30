@@ -31,12 +31,26 @@ function percentage(fraction?: number) {
   return fraction && fraction > 0 ? Math.floor(fraction * 100) + '%' : '';
 }
 
+function transcriptionProgress(run: ConverterProgress | null, saved?: ConversionVersion | null) {
+  const stage = run?.stage ?? saved?.status;
+  if (!stage || stage === 'complete') return null;
+  const fraction = run && (run.fraction > 0 || stage === 'downloading' || stage === 'uploading')
+    ? run.fraction : saved?.checkpoint?.fraction ?? run?.fraction;
+  const elapsedMs = run?.elapsedMs ?? saved?.elapsedMs ?? (run ? 0 : undefined);
+  // Keep 100% on the active line until the saved version confirms completion.
+  const short = ['verifying', 'loading', 'checking', 'uploading', 'pausing'].includes(stage);
+  const key = stage === 'running' ? 'transcribing'
+    : stage === 'interrupted' ? 'pending' : stage + (short ? 'Short' : '');
+  return { fraction, elapsedMs, label: 'converter.' + key };
+}
+
 class ConverterStore {
   readonly transport = new OriginalTransport();
   readonly review = new ConverterReview();
   readonly comparison = new CombinePreview();
   readonly mixControls = $derived(this.comparison.expanded ? this.comparison.controls : this.review.controls);
-  readonly mixLevels = $derived(levelsFor(this.mixControls));
+  readonly hasSolo = $derived(this.mixControls.some(c => c.solo));
+  readonly mixLevels = $derived(levelsFor(this.mixControls, this.hasSolo));
   drafts = $state.raw<Draft[]>([]);
   draft = $state.raw<Draft | null>(null);
   // The main button follows the page. The seekbar and song details follow audible playback.
@@ -106,27 +120,36 @@ class ConverterStore {
   });
   readonly operationPercent = $derived(percentage(this.operation?.fraction));
   readonly playerTranscribing = $derived(this.playerActive && this.operationMatchesSelection && this.operationStage === 'running');
-  // Never attach another draft's progress to the recording in the player.
   readonly playerStatus = $derived.by(() => {
     if (!this.playerActive) return null;
     const run = this.operationMatchesSelection ? this.operation : null;
-    const saved = this.version?.status;
-    const stage = run ? this.operationStage : saved === 'interrupted' ? 'pending' : saved;
-    if (!stage || stage === 'complete') return null;
-    const percent = run ? this.operationPercent : percentage(this.version?.checkpoint?.fraction);
-    // The badge covers normal inference. A waiting preview must never hide a setup or pause stage.
-    if (stage === 'running') {
-      const label = this.transport.playRequested && this.transport.waiting ? t('converter.waitingMidiShort') : '';
-      return label || percent ? { percent, label } : null;
+    // Only a matching resume can borrow the selected version's clock.
+    const saved = !run || run.versionId ? this.version : null;
+    const progress = transcriptionProgress(run, saved);
+    if (!progress && !this.operation && this.checkingLocal && this.selected?.localCandidate) {
+      return { label: 'converter.verifyingShort', percent: '', elapsedMs: undefined };
     }
-    if (stage === 'paused' && run?.reason === 'idle') {
-      const time = countdown(run.remainingSeconds ?? 0).replace(/^00:/, '');
-      return { percent, label: t('converter.resumeIn', { time }), brief: time };
-    }
-    const short = ['verifying', 'loading', 'checking', 'uploading'].includes(stage);
-    return { percent, label: t('converter.' + stage + (short ? 'Short' : '')) };
+    if (!progress) return null;
+    const { label, fraction, elapsedMs } = progress;
+    return { label, percent: fraction === undefined ? '' : percentage(fraction) || '0%', elapsedMs };
   });
   activeDraft = $derived(this.drafts.find(d => d.id === this.operation?.draftId));
+  // Away from Transcribe the title bar follows the job, even when another song is open.
+  readonly transcriptionStatus = $derived.by(() => {
+    if (uiStore.activeTab === 'converter') return null;
+    const run = this.operation?.draftId ? this.operation : null;
+    // A supplied model can be verified before a transcription version exists.
+    if (!run && this.checkingLocal && this.selected?.localCandidate) {
+      return { label: t('converter.verifyingShort'), fraction: undefined, elapsedMs: undefined,
+        working: true, interrupted: false };
+    }
+    if (!run) return null;
+    const saved = this.activeDraft?.versions.find(v => v.id === run.versionId);
+    const progress = transcriptionProgress(run, saved);
+    if (!progress) return null;
+    const working = !['pausing', 'paused', 'cancelling'].includes(run.stage);
+    return { ...progress, label: t(progress.label), working, interrupted: false };
+  });
   importing = $state(0);
   refreshing = $state(false);
   changingModels = $state(false);
@@ -143,6 +166,10 @@ class ConverterStore {
   private liveRead = 0;
   private remembered = new Map<string, string>();
   private attached = false;
+  // The view remounts on navigation. Keep its pending choice and dismissal for this session.
+  private deviceNoticeDismissed = $state(false);
+  neverShowDeviceNoticeAgain = $state(true);
+  readonly deviceNoticeVisible = $derived(!this.deviceNoticeDismissed && settingsStore.settings.alerts.localTranscription);
   changingJob = $state(false);
   deletingModels = $state(false);
   readonly canDeleteModels = $derived(!this.deletingModels && !this.changingModels && !this.changingJob &&
@@ -185,6 +212,25 @@ class ConverterStore {
       this.transport.looping = false;
       this.setBackgrounded(true);
     };
+  }
+
+  openTranscription() {
+    uiStore.activeTab = 'converter';
+    const run = this.operation;
+    if (!run?.draftId || this.operationMatchesSelection) return;
+    this.followRun = true;
+    void this.reload({ preferred: run.draftId, versionId: run.versionId ?? undefined }).catch(report);
+  }
+
+  openSettings() {
+    uiStore.requestedSettingsSection = 'section-midi-transcription';
+    uiStore.activeTab = 'settings';
+  }
+
+  dismissDeviceNotice() {
+    if (!this.deviceNoticeVisible) return;
+    this.deviceNoticeDismissed = true;
+    if (this.neverShowDeviceNoticeAgain) void settingsStore.setAlert('localTranscription', false);
   }
 
   setBackgrounded(hidden: boolean) {
@@ -482,18 +528,16 @@ class ConverterStore {
       }
       const draft = this.drafts.find(d => d.id === (preferred ?? this.draft?.id))
         ?? this.activeDraft ?? this.drafts[0] ?? null;
-      // Reopening the same draft must notice a moved or restored recording.
-      // Catalog-only updates can keep the already validated waveform.
-      if (recheckLink) this.waveform = null;
+      // Recheck moved recordings on return without blanking the current waveform.
       const current = draft?.versions.find(v => v.id === this.version?.id);
       const progressive = !!current && current.status !== 'complete' && current.id === this.operation?.versionId && !!this.operation.live;
-      if (draft?.id !== this.draft?.id || !this.waveform || preferred || follow ||
+      if (draft?.id !== this.draft?.id || recheckLink || !this.waveform || preferred || follow ||
           !!this.stream !== progressive || current?.status !== this.version?.status ||
           (!progressive && current?.remote?.sequence !== this.version?.remote?.sequence) ||
           (!this.version && draft?.versions.length)) {
         // A discarded import may have fallen back to a different draft.
         const fresh = draft?.id === preferred ? importedWaveform : undefined;
-        await this.select(draft, follow ? target ?? draft?.versions.at(-1)?.id : current?.id, false, animate, fresh);
+        await this.select(draft, follow ? target ?? draft?.versions.at(-1)?.id : current?.id, false, animate, fresh, recheckLink);
       } else {
         this.draft = draft;
         this.version = current ?? null;
@@ -506,7 +550,7 @@ class ConverterStore {
     return next;
   }
 
-  async select(draft: Draft | null, versionId?: string, manual = true, animate = false, fresh?: Waveform) {
+  async select(draft: Draft | null, versionId?: string, manual = true, animate = false, fresh?: Waveform, recheckLink = false) {
     if (this.comparison.expanded) this.comparison.close();
     if (manual) {
       this.followRun = false;
@@ -516,6 +560,7 @@ class ConverterStore {
     const token = ++this.selection;
     this.liveRead++;
     const changed = draft?.id !== this.draft?.id;
+    const priorVersion = this.version;
     const previous = this.stream;
     this.error = '';
     this.draft = draft;
@@ -523,12 +568,20 @@ class ConverterStore {
     this.version = draft?.versions.find(v => v.id === wanted) ?? draft?.versions.at(-1) ?? null;
     this.prepareSelection();
     if (draft && this.version) this.remembered.set(draft.id, this.version.id);
-    const finishing = previous && !changed && previous.versionId === this.version?.id && this.version.status === 'complete';
+    const version = this.version;
+    const progressive = !!version && version.status !== 'complete' && version.id === this.operation?.versionId &&
+      this.operation.draftId === draft?.id && !!this.operation.live;
+    const partial = !progressive && !!version?.checkpoint?.progressive && version.checkpoint.sequence > 0;
+    const finishing = previous && !changed && previous.versionId === version?.id && version.status === 'complete';
+    // Reopening this same score rechecks its files. Keep the cards and their
+    // mixer state mounted until the replacement snapshot arrives.
+    const refreshing = !changed && version && priorVersion?.id === version.id && priorVersion.status === version.status &&
+      (version.status === 'complete' || partial || (progressive && !!this.operation?.live?.notes));
     if (!finishing) {
-      this.review.select(this.version, draft?.id);
+      if (!refreshing || version?.status === 'complete') this.review.select(version, draft?.id);
       this.stream = null;
       this.change = null;
-      this.result = null;
+      if (!refreshing) this.result = null;
     }
     if (changed) {
       this.transport.attach(draft);
@@ -540,19 +593,16 @@ class ConverterStore {
     }
     if (changed || fresh) this.waveform = fresh ?? null;
     if (!draft) return;
-    const version = this.version;
     if (this.transport.versionId && this.transport.versionId !== version?.id) this.transport.beginSwitch();
-    const progressive = !!version && version.status !== 'complete' && version.id === this.operation?.versionId &&
-      this.operation.draftId === draft.id && !!this.operation.live;
-    const partial = !progressive && !!version?.checkpoint?.progressive && version.checkpoint.sequence > 0;
+    this.transport.selectSpeed(version?.id);
     // Each source remains useful if the other file has been moved or damaged.
     const [wave, notes] = await Promise.allSettled([
-      this.waveform ?? api.converter.waveform(draft.id),
+      (recheckLink ? fresh : this.waveform) ?? api.converter.waveform(draft.id),
       version && (version.status === 'complete' || partial) ? api.converter.result(draft.id, version.id) : null,
     ]);
     if (token !== this.selection) return;
     this.waveform = wave.status === 'fulfilled' ? wave.value : null;
-    this.result = notes.status === 'fulfilled' ? notes.value : null;
+    if (!progressive) this.result = notes.status === 'fulfilled' ? notes.value : null;
     this.error = notes.status === 'rejected' ? String(notes.reason)
       : wave.status === 'rejected' ? String(wave.reason) : wave.value.linkError ?? version?.error ?? '';
     const original = !!this.waveform && !this.waveform.linkError;
@@ -563,9 +613,9 @@ class ConverterStore {
     }
     if (progressive && version) {
       this.stream = new LiveNotes(draft.id, version.id, draft.durationUs);
-      this.result = this.stream.result;
+      this.result ??= this.stream.result;
       const through = this.operation?.live?.throughUs ?? 0;
-      this.transport.useVersion(version.id, this.mixLevels, original, through, this.mixControls.some(c => c.solo));
+      this.transport.useVersion(version.id, this.mixLevels, original, through, this.hasSolo);
       if (this.operation?.live?.revision) await this.readNotes(animate);
     } else {
       if (partial && this.result && version) this.review.extend(version.id, this.result.tracks.length);
@@ -612,14 +662,14 @@ class ConverterStore {
   }
 
   private syncLevels() {
-    const { transport, mixLevels, mixControls } = this;
+    const { transport, mixLevels } = this;
     const extras = this.comparison.extraVersionIds;
     // Switch audio once after loading, or sooner if a visible track is adjusted.
     // The native mixer needs exactly one level per track in its current score.
     if (extras.length !== transport.extraVersionIds.length) {
       transport.useVersion(this.version?.id, mixLevels, transport.originalAvailable, undefined, false, extras);
     } else {
-      transport.setMix(transport.midiPercent, mixLevels, mixControls.some(c => c.solo));
+      transport.setMix(transport.midiPercent, mixLevels, this.hasSolo);
     }
   }
 
@@ -896,7 +946,7 @@ class ConverterStore {
     this.followRun = converting;
     this.executing = true;
     conversionProtection.active = converting;
-    this.operation = { modelId: request.modelId, draftId: request.draftId ?? null,
+    this.operation = { modelId: request.modelId, draftId: request.draftId ?? null, versionId: request.versionId,
       stage: action === 'delete' ? 'deleting' : 'starting', fraction: 0, device: null };
     this.scheduleProgress();
     let failure = '';

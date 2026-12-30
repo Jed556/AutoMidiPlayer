@@ -11,6 +11,39 @@ pub const DEFAULT_CATALOG_URL: &str =
 pub const MAX_BYTES: u64 = 1024 * 1024;
 pub const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// Model catalogs are checked on page entry. There is no background timer.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum RefreshInterval {
+    #[default]
+    EveryOpen,
+    #[serde(rename = "10min")]
+    TenMinutes,
+    Hourly,
+    Daily,
+    Weekly,
+    Manual,
+}
+
+impl RefreshInterval {
+    pub fn from_setting(value: &serde_json::Value) -> Option<Self> {
+        value.as_str()?;
+        Self::deserialize(value).ok()
+    }
+
+    pub fn due(self, since_success: Option<Duration>) -> bool {
+        let interval = match self {
+            Self::EveryOpen => return true,
+            Self::TenMinutes => Duration::from_secs(10 * 60),
+            Self::Hourly => Duration::from_secs(60 * 60),
+            Self::Daily => DAY,
+            Self::Weekly => DAY * 7,
+            Self::Manual => return false,
+        };
+        since_success.is_none_or(|age| age >= interval)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Catalog {
@@ -195,14 +228,15 @@ impl Catalog {
         Ok(catalog)
     }
 
-    /// Read only the stable release asset on the first, daily or manual check.
+    /// Check the stable release asset using the default schedule. Pass no age
+    /// when the most recent attempt failed or was interrupted.
     /// Return a validated candidate so failures cannot overwrite the active copy.
     pub fn check_default(
-        since_check: Option<Duration>,
+        since_success: Option<Duration>,
         manual: bool,
         fetch: impl FnOnce(&str) -> std::io::Result<Vec<u8>>,
     ) -> Result<Option<Self>, TranscriptionError> {
-        if !manual && since_check.is_some_and(|elapsed| elapsed < DAY) {
+        if !manual && !RefreshInterval::default().due(since_success) {
             return Ok(None);
         }
         let candidate = Self::parse(&fetch(DEFAULT_CATALOG_URL)?)?;

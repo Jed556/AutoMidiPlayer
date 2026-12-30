@@ -3,7 +3,7 @@
 use super::network::Verified;
 use super::{dir, read, regular_file, write, Converter, Result, Store};
 use amp_core::transcription::{
-    catalog::{Catalog, Model, DAY},
+    catalog::{Catalog, Model, RefreshInterval},
     ModelFile,
 };
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::atomic::AtomicBool,
+    time::Duration,
 };
 
 const SEED: &[u8] = include_bytes!("default-manifest.json");
@@ -83,6 +84,23 @@ pub(super) struct Check {
     pub last_attempt: Option<u64>,
     pub last_success: Option<u64>,
     pub error: Option<String>,
+}
+
+impl Check {
+    pub fn begin(&mut self, now: u64, interval: RefreshInterval) -> bool {
+        // A failed manual check or an interrupted request supersedes an earlier
+        // success. A clock adjustment into the past must not block future checks.
+        let age = self
+            .last_success
+            .filter(|&at| self.last_attempt == Some(at) && self.error.is_none())
+            .and_then(|at| now.checked_sub(at))
+            .map(Duration::from_secs);
+        if !interval.due(age) {
+            return false;
+        }
+        self.last_attempt = Some(now);
+        true
+    }
 }
 
 #[derive(Serialize)]
@@ -189,15 +207,10 @@ impl Store {
     pub fn begin_check(&self, now: u64, manual: bool) -> Result<bool> {
         let path = self.check_path()?;
         let mut check = read::<Check>(&path)?.unwrap_or_default();
-        if !manual
-            && check
-                .last_attempt
-                .is_some_and(|t| t <= now && now - t < DAY.as_secs())
-        {
+        if !check.begin(now, self.refresh_interval(manual)) {
             return Ok(false);
         }
-        // Persist attempts, even when offline or interrupted before completion.
-        check.last_attempt = Some(now);
+        // An interrupted request remains eligible on the next visit.
         write(&path, &check)?;
         Ok(true)
     }

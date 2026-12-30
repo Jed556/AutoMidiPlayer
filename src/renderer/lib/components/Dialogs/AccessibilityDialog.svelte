@@ -24,7 +24,7 @@
   async function setNeverShow(checked: boolean) {
     saving = true;
     try {
-      await settingsStore.setPermissionAlert(alertKey, !checked);
+      await settingsStore.setAlert(alertKey, !checked);
     } finally {
       saving = false;
     }

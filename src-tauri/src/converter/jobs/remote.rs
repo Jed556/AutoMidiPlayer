@@ -214,6 +214,7 @@ impl Converter {
                 device: service.endpoint.clone(),
                 threads: 0,
                 status: Status::Pending,
+                elapsed_ms: Some(0),
                 checkpoint: None,
                 remote: Some(job.clone()),
                 error: None,
@@ -329,7 +330,12 @@ impl Session<'_> {
         active.progress.can_cancel = caps.cancel;
         active.progress.device = Some(self.job.endpoint.clone());
         active.progress.stage = "loading";
-        active.begin_version(self.version.id.clone(), self.duration, caps.progressive);
+        active.begin_version(
+            self.version.id.clone(),
+            self.duration,
+            caps.progressive,
+            self.version.elapsed_ms,
+        );
         if cursor.sequence > 0 {
             let changes = seed
                 .tracks
@@ -356,6 +362,7 @@ impl Session<'_> {
             Err(error) => {
                 // Disconnection is neither a successful control nor a reason
                 // to discard an already confirmed preview.
+                self.owner.finish_timing()?;
                 self.owner.update_version(self.key, &self.version.id, |v| {
                     if v.status.unfinished() {
                         v.status = Status::Unknown;
@@ -424,7 +431,9 @@ impl Session<'_> {
     }
 
     fn receive(&mut self, mut feed: Feed, complete: bool) -> Result<Outcome> {
-        self.owner.report("running", feed.state.fraction, None);
+        if !complete {
+            self.owner.report("running", feed.state.fraction, None);
+        }
         let path = self.job.path()?;
         let mut stale = 0;
         let mut delay = 200;
@@ -465,7 +474,7 @@ impl Session<'_> {
                     tracks,
                     resume_point,
                 }) => {
-                    self.owner.store()?.checkpoint(
+                    self.owner.checkpoint(
                         self.key,
                         &self.version.id,
                         fraction,

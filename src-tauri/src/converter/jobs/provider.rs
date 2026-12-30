@@ -224,7 +224,7 @@ impl Run<'_> {
                             ..
                         } = event
                         {
-                            self.owner.store()?.checkpoint(
+                            self.owner.checkpoint(
                                 self.key,
                                 &self.version.id,
                                 fraction,

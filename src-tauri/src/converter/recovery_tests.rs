@@ -89,16 +89,14 @@ fn interrupted_batches_are_atomic_and_reviewable_without_the_worker() {
             }],
         },
     };
-    store
-        .checkpoint(&key, &id, 0.25, 25, "fa".into(), &[delta(42)])
+    drop(store);
+    c.checkpoint(&key, &id, 0.25, 25, "fa".into(), &[delta(42)])
         .unwrap();
-    let saved = store.draft(&key).unwrap();
-    store
-        .checkpoint(&key, &id, 0.50, 50, "ff".into(), &[delta(53)])
+    let saved = c.store().unwrap().draft(&key).unwrap();
+    c.checkpoint(&key, &id, 0.50, 50, "ff".into(), &[delta(53)])
         .unwrap();
     // Simulate power loss after writing the second batch and before advancing the cursor.
-    store.save(&saved).unwrap();
-    drop(store);
+    c.store().unwrap().save(&saved).unwrap();
     fs::remove_file(source).unwrap();
     let restarted = Converter::new(temp.path().into());
     let store = restarted.store().unwrap();
@@ -113,9 +111,11 @@ fn interrupted_batches_are_atomic_and_reviewable_without_the_worker() {
     assert_eq!(original.tracks[0].notes.len(), 1);
     assert_eq!(original.duration_us, 25);
     assert!(store.result(&key, &id).is_err());
-    store
+    drop(store);
+    restarted
         .checkpoint(&key, &id, 0.50, 50, "fe".into(), &[delta(54)])
         .unwrap();
+    let store = restarted.store().unwrap();
     let resumed = store
         .recover(&store.draft(&key).unwrap().versions[0])
         .unwrap();
@@ -237,9 +237,10 @@ fn real_desktop_recovery_through_idle_pause_park_and_restart() {
     };
     c.configure(&serde_json::json!({"midiTranscription":{"resumeDelaySeconds":0}}));
     c.observe_song(true);
-    let (id, prefix) = thread::scope(|scope| {
+    let (id, prefix, elapsed) = thread::scope(|scope| {
         let handle = scope.spawn(|| block_on(c.execute(request(None), Processing::default())));
         let initial = wait(&c, |p| p["reason"] == "playback" && p["unloaded"] == true);
+        assert_eq!(initial["elapsedMs"], 0);
         let attempt = initial["attempt"].as_str().unwrap();
         let id = initial["versionId"].as_str().unwrap().to_owned();
         assert!(c
@@ -249,7 +250,13 @@ fn real_desktop_recovery_through_idle_pause_park_and_restart() {
         wait(&c, |p| p["live"]["revision"].as_u64().unwrap_or(0) >= 1);
         c.control(attempt, Command::Pause, Processing::default())
             .unwrap();
-        wait(&c, |p| p["stage"] == "paused" && p["reason"] == "manual");
+        let paused = wait(&c, |p| p["stage"] == "paused" && p["reason"] == "manual");
+        let elapsed = paused["elapsedMs"].as_u64().unwrap();
+        assert!(elapsed > 0);
+        assert_eq!(
+            c.store().unwrap().draft(&key).unwrap().versions[0].elapsed_ms,
+            Some(elapsed)
+        );
         c.control(attempt, Command::Park, Processing::default())
             .unwrap();
         handle.join().unwrap().unwrap();
@@ -259,9 +266,13 @@ fn real_desktop_recovery_through_idle_pause_park_and_restart() {
             old.tracks.len(),
             old.duration_us
         );
-        (id, old)
+        (id, old, elapsed)
     });
     let restart = Converter::new(temp.path().into());
+    assert_eq!(
+        restart.store().unwrap().draft(&key).unwrap().versions[0].elapsed_ms,
+        Some(elapsed)
+    );
     restart.configure(&serde_json::json!({}));
     restart.0.startup.visibility(true);
     block_on(
@@ -291,6 +302,7 @@ fn real_desktop_recovery_through_idle_pause_park_and_restart() {
     let result = store.result(&key, &id).unwrap();
     assert_eq!(draft.versions.len(), 1);
     assert_eq!(draft.versions[0].threads, 1);
+    assert!(draft.versions[0].elapsed_ms.unwrap() > elapsed);
     for (i, part) in prefix.tracks.iter().enumerate() {
         assert!(result.tracks[i].notes.starts_with(&part.notes));
     }
@@ -442,18 +454,20 @@ fn real_desktop_recovery_after_forced_shutdown() {
     }
     drop(c);
     let restarted = Converter::new(temp.path().into());
-    let (id, prefix) = {
+    let (id, prefix, elapsed) = {
         let store = restarted.store().unwrap();
         let draft = store.draft(&key).unwrap();
         let interrupted = &draft.versions[1];
         assert_eq!(interrupted.status, Status::Pending);
+        let elapsed = interrupted.elapsed_ms.unwrap();
+        assert!(elapsed > 0);
         let preview = store.preview_result(&key, &interrupted.id).unwrap();
         assert!(!preview.tracks.is_empty());
         eprintln!(
             "Forced shutdown recovered {} notes at {} us",
             interrupted.notes, preview.duration_us
         );
-        (interrupted.id.clone(), preview)
+        (interrupted.id.clone(), preview, elapsed)
     };
     let mut wrong = request(Some(id.clone()));
     wrong.sha256 = "0".repeat(64);
@@ -473,6 +487,7 @@ fn real_desktop_recovery_after_forced_shutdown() {
     assert_eq!(draft.versions[0].id, previous);
     assert!(!draft.versions[0].parts[0].controls.save);
     assert_eq!(draft.versions[1].id, id);
+    assert!(draft.versions[1].elapsed_ms.unwrap() > elapsed);
     assert_eq!(store.result(&key, &id).unwrap(), reference);
     eprintln!(
         "Recovered all {} notes, identical to uninterrupted run",

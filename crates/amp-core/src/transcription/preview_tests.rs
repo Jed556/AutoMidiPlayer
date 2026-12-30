@@ -19,6 +19,10 @@ struct Recording(PathBuf, AudioInfo);
 
 impl Recording {
     fn new(rate: u32) -> Self {
+        Self::from_samples(rate, |i| if i < rate / 2 { 8192 } else { -8192 })
+    }
+
+    fn from_samples(rate: u32, sample: impl Fn(u32) -> i16) -> Self {
         let path = std::env::temp_dir().join(format!("amp-test-{}.wav", uuid::Uuid::new_v4()));
         let mut b = Vec::new();
         b.extend_from_slice(b"RIFF");
@@ -29,7 +33,7 @@ impl Recording {
         b.extend_from_slice(b"\x02\0\x10\0data");
         b.extend_from_slice(&(rate * 2).to_le_bytes());
         for i in 0..rate {
-            b.extend_from_slice(&(if i < rate / 2 { 8192i16 } else { -8192i16 }).to_le_bytes());
+            b.extend_from_slice(&sample(i).to_le_bytes());
         }
         fs::write(&path, b).unwrap();
         let info = AudioInfo::inspect(&path).unwrap();
@@ -113,6 +117,86 @@ fn preview_mix_accepts_only_whole_midi_percentages_in_range() {
     assert!(parse(101).unwrap().validate(None).is_err());
     assert!(parse(-1).is_err());
     assert!(parse(55.8).is_err());
+}
+
+#[test]
+fn preview_speed_preserves_pitch_and_tracks_source_time_at_every_rate() {
+    let rate = ReviewSynth::RATE;
+    let rec = Recording::from_samples(rate, |i| {
+        ((std::f32::consts::TAU * 440. * i as f32 / rate as f32).sin() * 16000.) as i16
+    });
+    for speed in [0.1, 0.5, 0.75, 1., 1.25, 2., 4.] {
+        validate_speed(speed).unwrap();
+        let mut stream = MixStream::new(
+            Some((&rec.0, &rec.1)),
+            1_000_000,
+            0,
+            None,
+            Arc::new(Mutex::new(None)),
+        )
+        .unwrap();
+        let mut tempo = tempo::Tempo::default();
+        let mut end = 0;
+        let mut left = Vec::new();
+        while let Some((block, time)) = tempo
+            .next_block(&mut stream, &PreviewMix::default(), speed)
+            .unwrap()
+        {
+            assert!(time > end && time <= 1_000_000);
+            end = time;
+            for frame in block.chunks_exact(2) {
+                assert_eq!(frame[0], frame[1]);
+                left.push(frame[0]);
+            }
+        }
+        assert_eq!(end, 1_000_000);
+        assert!((left.len() as f32 - rate as f32 / speed).abs() <= 1.);
+        let cycles = left
+            .windows(2)
+            .filter(|pair| pair[0] <= 0. && pair[1] > 0.)
+            .count();
+        let pitch = cycles as f32 * rate as f32 / left.len() as f32;
+        assert!((pitch - 440.).abs() < 6., "{speed}x produced {pitch} Hz");
+    }
+    for invalid in [f32::NAN, f32::INFINITY, 0., 0.09, 4.01] {
+        assert!(validate_speed(invalid).is_err());
+    }
+}
+
+#[test]
+fn a_speed_change_mid_mix_keeps_the_cursor_and_stops_at_the_live_boundary() {
+    let rec = Recording::new(48_000);
+    let score = Arc::new(ReviewScore::progressive(1_000_000));
+    score
+        .confirm(385_000, &[delta(0, 67, 100_000, 300_000)])
+        .unwrap();
+    let mut stream = MixStream::new(
+        Some((&rec.0, &rec.1)),
+        1_000_000,
+        100_000,
+        Some(partial(&score, 100_000)),
+        Arc::new(Mutex::new(None)),
+    )
+    .unwrap();
+    let mix = PreviewMix {
+        midi_percent: 50,
+        levels: vec![1.],
+        unseen_gain: Some(1.),
+    };
+    let mut tempo = tempo::Tempo::default();
+    let mut end = 100_000;
+    for speed in [1., 0.5, 2., 0.25, 1., 1.75] {
+        let (block, time) = tempo.next_block(&mut stream, &mix, speed).unwrap().unwrap();
+        assert_eq!(block.len(), 2 * ReviewSynth::RATE as usize / 100);
+        end += (10_000. * speed) as u64;
+        assert!(time.abs_diff(end) < 23);
+    }
+    while let Some((_, time)) = tempo.next_block(&mut stream, &mix, 2.).unwrap() {
+        assert!(time > end && time <= 385_000);
+        end = time;
+    }
+    assert!(end.abs_diff(385_000) < 23);
+    assert_eq!(end, stream.position_us());
 }
 
 #[test]

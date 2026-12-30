@@ -1,3 +1,4 @@
+use crate::transcription::catalog::RefreshInterval;
 use serde_json::Value;
 
 fn valid(key: &str, value: &Value) -> bool {
@@ -12,6 +13,7 @@ fn valid(key: &str, value: &Value) -> bool {
         "resumeDelaySeconds" | "modelRetentionSeconds" => {
             value.as_u64().is_some_and(|n| n < 100 * 3600)
         }
+        "catalogRefreshInterval" => RefreshInterval::from_setting(value).is_some(),
         "modelRetention" => matches!(value.as_str(), Some("adaptive" | "immediate" | "custom")),
         "gameFocus" => matches!(value.as_str(), Some("throttle" | "pauseAndUnload")),
         "backgroundSpeed" => {
@@ -57,6 +59,49 @@ pub(super) fn validate_patch(patch: &Value) -> Result<(), String> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::time::Duration;
+
+    #[test]
+    fn catalog_refresh_intervals_follow_the_saved_setting() {
+        assert_eq!(RefreshInterval::default(), RefreshInterval::EveryOpen);
+        for (value, seconds) in [
+            ("everyOpen", 0),
+            ("10min", 600),
+            ("hourly", 3_600),
+            ("daily", 86_400),
+            ("weekly", 604_800),
+        ] {
+            let mut doc = json!({"midiTranscription":{"catalogRefreshInterval":value}});
+            validate_patch(&doc).unwrap();
+            normalize(&mut doc);
+            let setting = &doc["midiTranscription"]["catalogRefreshInterval"];
+            assert_eq!(setting, value);
+            let interval = RefreshInterval::from_setting(setting).unwrap();
+            assert!(interval.due(None));
+            if seconds > 0 {
+                assert!(!interval.due(Some(Duration::from_secs(seconds - 1))));
+            }
+            assert!(interval.due(Some(Duration::from_secs(seconds))));
+        }
+        let manual = json!({"midiTranscription":{"catalogRefreshInterval":"manual"}});
+        validate_patch(&manual).unwrap();
+        assert!(!RefreshInterval::Manual.due(None));
+        assert!(!RefreshInterval::Manual.due(Some(Duration::MAX)));
+        for invalid in [
+            json!("launch"),
+            json!(false),
+            json!(null),
+            json!({"daily":null}),
+        ] {
+            let mut doc = json!({"midiTranscription":{"catalogRefreshInterval":invalid}});
+            assert!(validate_patch(&doc).is_err());
+            normalize(&mut doc);
+            assert_eq!(
+                doc["midiTranscription"]["catalogRefreshInterval"],
+                "everyOpen"
+            );
+        }
+    }
 
     #[test]
     fn model_preloading_defaults_on_and_only_accepts_booleans() {
@@ -86,6 +131,7 @@ mod tests {
             normalize(&mut values);
             let section = &values["midiTranscription"];
             assert_eq!(section["modelRetention"], mode);
+            assert_eq!(section["catalogRefreshInterval"], "everyOpen");
             assert_eq!(section["modelRetentionSeconds"], seconds);
             assert_eq!(section["resumeDelaySeconds"], 7);
         }

@@ -13,6 +13,7 @@ export interface TranscriptionSettings extends ProcessingSettings {
   whenModelCannotPause: NonPausingChoice;
   gameFocus: 'throttle' | 'pauseAndUnload';
   backgroundSpeed: number | null;
+  catalogRefreshInterval: 'everyOpen' | '10min' | 'hourly' | 'daily' | 'weekly' | 'manual';
   preloadModels: boolean;
   modelRetention: 'adaptive' | 'immediate' | 'custom';
   modelRetentionSeconds: number;
@@ -145,6 +146,8 @@ export interface ConversionVersion {
   processing: ProcessingSettings;
   device: string;
   threads: number;
+  /** Active transcription time across attempts. Older and combined versions have no timer. */
+  elapsedMs?: number;
   status: 'pending' | 'complete' | 'paused' | 'interrupted' | 'stopped' | 'failed' | 'cancelled' | 'unknown' | 'incomplete' | 'expired';
   remote?: {
     attempt: string;
@@ -211,6 +214,7 @@ export interface NoteUpdates extends LiveProgress {
 export interface ConverterProgress {
   draftId: string | null;
   versionId?: string | null;
+  elapsedMs?: number;
   live?: LiveProgress | null;
   modelId: string;
   attempt?: string;
@@ -258,8 +262,9 @@ export type SaveOutcome =
   | { kind: 'saved'; path: string; songId: string | null };
 
 export type PreviewRequest =
-  | { action: 'play'; startUs: number; volume: number; versionId?: string; extraVersionIds?: string[];
+  | { action: 'play'; startUs: number; volume: number; speed: number; versionId?: string; extraVersionIds?: string[];
       mix?: PreviewMix; midiOnly?: boolean }
+  | { action: 'speed'; speed: number }
   | { action: 'mix'; mix: PreviewMix }
   | { action: 'volume'; volume: number }
   | { action: 'position' | 'stop' };

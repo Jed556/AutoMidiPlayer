@@ -4,7 +4,7 @@
 use super::{
     dir,
     drafts::{validate_id, Version},
-    hex, read, regular_file, write, Result, Store,
+    hex, read, regular_file, write, Converter, Result, Store,
 };
 use amp_core::transcription::{catalog::Capabilities, Resume, TrackDelta};
 use serde::{Deserialize, Serialize};
@@ -88,8 +88,10 @@ impl Store {
         }
         Ok(dir(&self.root, &["converter", "checkpoints"])?.join(format!("{id}-{sequence}.json")))
     }
+}
 
-    pub fn checkpoint(
+impl Converter {
+    pub(super) fn checkpoint(
         &self,
         key: &str,
         id: &str,
@@ -98,12 +100,14 @@ impl Store {
         point: String,
         tracks: &[TrackDelta],
     ) -> Result<()> {
-        let mut draft = self.draft(key)?;
+        let store = self.store()?;
+        let mut draft = store.draft(key)?;
         let v = draft
             .versions
             .iter_mut()
             .find(|v| v.id == id && v.status.unfinished())
             .ok_or("This version is no longer active.")?;
+        self.capture_elapsed(key, v)?;
         let cursor = v.checkpoint.as_mut().ok_or("Missing conversion cursor.")?;
         if !(cursor.fraction..=1.).contains(&fraction)
             || !(cursor.through_us..=draft.duration_us).contains(&through_us)
@@ -131,10 +135,12 @@ impl Store {
         v.status = super::drafts::Status::Pending;
         v.notes += tracks.iter().map(|t| t.track.notes.len()).sum::<usize>();
         v.tracks = tracks.iter().fold(v.tracks, |n, t| n.max(t.index + 1));
-        write(&self.batch_path(id, cursor.sequence)?, &batch)?;
-        self.save(&draft)
+        write(&store.batch_path(id, cursor.sequence)?, &batch)?;
+        store.save(&draft)
     }
+}
 
+impl Store {
     /// This path deliberately doesn't require source, weights or worker.
     /// Partial MIDI stays playable when dependencies have gone missing.
     pub fn recover(&self, version: &Version) -> Result<Resume> {

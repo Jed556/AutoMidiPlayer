@@ -297,6 +297,7 @@ fn macos_permission_history_is_session_state_and_alert_choices_are_settings() {
     .unwrap();
     let store = profile.open(&db).unwrap();
     let original = store.get().unwrap();
+    assert_eq!(original["alerts"]["localTranscription"], true);
     assert_eq!(original["alerts"]["macosAccessibility"], false);
     assert_eq!(original["alerts"]["macosAccessibilityLost"], true);
     assert_eq!(original["alerts"]["macosScreenRecording"], true);
@@ -314,12 +315,13 @@ fn macos_permission_history_is_session_state_and_alert_choices_are_settings() {
     assert!(state.get("alerts").is_none());
 
     store
-        .update(&json!({"alerts":{"macosAccessibilityLost":false}}))
+        .update(&json!({"alerts":{"macosAccessibilityLost":false,"localTranscription":false}}))
         .unwrap();
     store
         .update(&json!({"alerts":{"macosAccessibility":true}}))
         .unwrap();
     let settings = profile.read("settings.json");
+    assert_eq!(settings["alerts"]["localTranscription"], false);
     assert_eq!(settings["alerts"]["macosAccessibility"], true);
     assert_eq!(settings["alerts"]["macosAccessibilityLost"], false);
     assert_eq!(settings["alerts"]["macosScreenRecording"], true);

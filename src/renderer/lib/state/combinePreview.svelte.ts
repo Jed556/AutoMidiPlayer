@@ -48,7 +48,7 @@ export class CombinePreview {
     const versions = draft.versions.filter(v => v.status === 'complete' && v.parts.length);
     if (versions.length < 2 || !versions.some(v => v.id === current.id)) return false;
     this.versions = versions;
-    const copy = (version: ConversionVersion) => controlsFor(version).map(c => ({ ...c, save: false }));
+    const copy = (version: ConversionVersion) => controlsFor(version).map(c => ({ ...c }));
     this.controls = copy(current);
     this.partIds = current.parts.map(part => part.id);
     this.loading = true;

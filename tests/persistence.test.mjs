@@ -33,6 +33,21 @@ async function createUi(preferences = {}) {
   return { ui: uiStore, saved };
 }
 
+test('transcription speed persists separately for recordings and their versions', async () => {
+  const { ui, saved } = await createUi({ transcriptionSpeeds: [['bad', 100], ['bad2', '0.7'], null] });
+  assert.equal(ui.transcriptionSpeed('bad'), 1);
+  assert.equal(ui.transcriptionSpeed('bad2'), 1);
+  ui.rememberTranscriptionSpeed('a', undefined, 0.75);
+  ui.rememberTranscriptionSpeed('a', 'first', 1.25);
+  ui.rememberTranscriptionSpeed('b', 'first', 2);
+  const { ui: restored } = await createUi(saved.at(-1));
+  assert.equal(restored.transcriptionSpeed('a'), 0.75);
+  assert.equal(restored.transcriptionSpeed('a', 'first'), 1.25);
+  assert.equal(restored.transcriptionSpeed('a', 'second'), 0.75);
+  assert.equal(restored.transcriptionSpeed('b', 'first'), 2);
+  assert.equal(restored.transcriptionSpeed('b'), 1);
+});
+
 test('macOS permission requests preserve an open editor and show only one dialog', async () => {
   const { ui } = await createUi();
   ui.openDialog('edit', { title: 'Unfinished' });

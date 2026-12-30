@@ -223,7 +223,7 @@ test('muting all permission reminders does not authorize input or block process-
 test('re-enabling a muted Accessibility reminder works before restarting AMP', async () => {
   const h = await createPlayer();
   h.settingsStore.isMacOS = true;
-  h.settingsStore.setPermissionAlert = async (key, value) => {
+  h.settingsStore.setAlert = async (key, value) => {
     h.settingsStore.settings.alerts[key] = value;
     return true;
   };
@@ -243,7 +243,7 @@ test('re-enabling a muted Accessibility reminder works before restarting AMP', a
 test('the lost Accessibility switch only silences revocations and leaves the lock and toast active', async () => {
   const h = await createPlayer();
   h.settingsStore.isMacOS = true;
-  h.settingsStore.setPermissionAlert = async (key, value) => {
+  h.settingsStore.setAlert = async (key, value) => {
     h.settingsStore.settings.alerts[key] = value;
     return true;
   };

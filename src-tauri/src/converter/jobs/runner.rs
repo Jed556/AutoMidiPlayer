@@ -39,6 +39,7 @@ impl Converter {
             .iter_mut()
             .find(|v| v.id == id)
             .ok_or("Conversion version is missing.")?;
+        self.capture_elapsed(key, version)?;
         let result = update(version);
         store.save(&draft)?;
         Ok(result)
@@ -65,6 +66,7 @@ impl Converter {
         version: Version,
         outcome: Result<Outcome>,
     ) -> Result<()> {
+        self.finish_timing()?;
         let id = version.id.clone();
         let store = self.store()?;
         let mut draft = store.draft(key)?;
@@ -73,6 +75,7 @@ impl Converter {
             .iter_mut()
             .find(|v| v.id == id)
             .ok_or("Conversion version is missing.")?;
+        self.capture_elapsed(key, current)?;
         current.device = version.device;
         let mut cleanup = None;
         let result = match outcome {
@@ -267,7 +270,6 @@ impl Converter {
             WorkerEvent::Loading => self.report("loading", initial, None),
             WorkerEvent::Loaded { gpu } => {
                 if let Some(active) = lock(&self.0.operation)?.as_mut() {
-                    active.loaded = true;
                     active.policy.gpu = gpu;
                 }
                 self.report("running", initial, None);
@@ -287,14 +289,7 @@ impl Converter {
                 // The final assembler flush has no restart token. Keep the
                 // previous durable boundary until the whole result commits.
                 if !resume_point.is_empty() {
-                    self.store()?.checkpoint(
-                        key,
-                        id,
-                        fraction,
-                        through_us,
-                        resume_point,
-                        &tracks,
-                    )?;
+                    self.checkpoint(key, id, fraction, through_us, resume_point, &tracks)?;
                 }
                 let mut slot = lock(&self.0.operation)?;
                 let active = slot.as_mut().ok_or("Conversion slot closed.")?;

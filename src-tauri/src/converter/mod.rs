@@ -17,7 +17,9 @@ mod tests;
 
 use amp_core::{
     audio::{ReviewScore, ReviewSynth},
-    transcription::{audio::AudioInfo, AudioPreview, PreviewMix, Transcription},
+    transcription::{
+        audio::AudioInfo, catalog::RefreshInterval, AudioPreview, PreviewMix, Transcription,
+    },
     AudioSynth,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -108,6 +110,17 @@ fn hex(digest: &[u8]) -> String {
 
 struct Store {
     root: PathBuf,
+    catalog_refresh: RefreshInterval,
+}
+
+impl Store {
+    fn refresh_interval(&self, manual: bool) -> RefreshInterval {
+        if manual {
+            RefreshInterval::EveryOpen
+        } else {
+            self.catalog_refresh
+        }
+    }
 }
 
 /// The active version comes first, then the expanded sidebar groups in fader order.
@@ -160,7 +173,10 @@ impl Converter {
             addons: addons::Registry::default(),
             published: published::Registry::default(),
             offer: Mutex::new(None),
-            store: Mutex::new(Store { root }),
+            store: Mutex::new(Store {
+                root,
+                catalog_refresh: RefreshInterval::default(),
+            }),
             refreshing: AtomicBool::new(false),
             operation: Mutex::new(None),
             signals: Mutex::new(protection::Signals::default()),
@@ -173,6 +189,12 @@ impl Converter {
 
     pub fn configure(&self, settings: &serde_json::Value) {
         self.0.startup.configure(settings);
+        if let Ok(mut store) = self.store() {
+            store.catalog_refresh = RefreshInterval::from_setting(
+                &settings["midiTranscription"]["catalogRefreshInterval"],
+            )
+            .unwrap_or_default();
+        }
         if let Ok(mut s) = self.0.signals.lock() {
             s.preferences = protection::Preferences::read(settings);
         }
@@ -627,6 +649,7 @@ pub enum PreviewAction {
     Play {
         start_us: u64,
         volume: f32,
+        speed: Option<f32>,
         version_id: Option<String>,
         #[serde(default)]
         extra_version_ids: Vec<String>,
@@ -640,6 +663,9 @@ pub enum PreviewAction {
     },
     Volume {
         volume: f32,
+    },
+    Speed {
+        speed: f32,
     },
     Position,
     Stop,
@@ -704,6 +730,7 @@ impl Converter {
         if let PreviewAction::Play {
             start_us,
             volume,
+            speed,
             version_id,
             extra_version_ids,
             mix,
@@ -743,6 +770,7 @@ impl Converter {
                 volume,
                 synth,
                 mix,
+                speed.unwrap_or(1.),
             )?;
             *slot = Some(Preview { source, player });
             return Ok(Cursor {
@@ -760,6 +788,9 @@ impl Converter {
         let position_us = preview.player.position_us();
         if let PreviewAction::Volume { volume } = action {
             preview.player.set_volume(volume);
+        }
+        if let PreviewAction::Speed { speed } = action {
+            preview.player.set_speed(speed)?;
         }
         if let PreviewAction::Mix { mix } = action {
             preview.player.set_mix(mix)?;

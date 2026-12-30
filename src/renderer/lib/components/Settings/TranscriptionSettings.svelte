@@ -7,6 +7,7 @@
   import ToggleSwitch from '../Common/ToggleSwitch.svelte';
   import SettingReveal from './SettingReveal.svelte';
   import ConversionActions from './ConversionActions.svelte';
+  import { getCatalogRefreshOptions } from './settingsOptions';
   import Dropdown from '../Common/Dropdown.svelte';
   import Slider from '../Common/Slider.svelte';
   import WrappingText from '../Common/WrappingText.svelte';
@@ -22,6 +23,7 @@
   let sliderValue = $state(1);
   $effect(() => { sliderValue = effective; });
   const update = settingsStore.setTranscription.bind(settingsStore);
+  const refreshOptions = $derived(getCatalogRefreshOptions(t));
   const delay = $derived(prefs.resumeDelaySeconds);
   const keep = $derived(prefs.modelRetentionSeconds);
   const speed = $derived(prefs.backgroundSpeed ?? 25);
@@ -99,6 +101,16 @@
     </SettingReveal>
   </div>
   <small><WrappingText text={t('converter.keepLoadedHint')} /></small>
+</div>
+
+<div class="control">
+  <WrappingText text={t('converter.catalogRefreshInterval')} />
+  <Dropdown width="100%" portalMenu ariaLabel={t('converter.catalogRefreshInterval')}
+    value={prefs.catalogRefreshInterval} options={refreshOptions}
+    onchange={v => update('catalogRefreshInterval', v)} />
+  <small>
+    <WrappingText text={t(prefs.catalogRefreshInterval === 'manual' ? 'converter.catalogManualHint' : 'converter.catalogRefreshHint')} />
+  </small>
 </div>
 
 {#if settingsStore.isWayland}

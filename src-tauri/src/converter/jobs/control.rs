@@ -97,11 +97,13 @@ impl Converter {
         let mut slot = lock(&self.0.operation)?;
         let active = slot.as_mut().ok_or("Conversion slot closed.")?;
         let policy = &mut active.policy;
+        let reloading = policy.reload;
         if cold {
             policy.reload = false;
             policy.acknowledged = None;
         }
-        let plan = policy.plan(signals, Instant::now());
+        let now = Instant::now();
+        let plan = policy.plan(signals, now);
         let p = &mut active.progress;
         p.reason = plan.reason;
         p.remaining_seconds = plan.seconds;
@@ -116,9 +118,32 @@ impl Converter {
                 };
             } else {
                 policy.acknowledged = None;
-                if matches!(p.stage, "paused" | "pausing") {
-                    p.stage = if cold { "loading" } else { "running" };
+                // With new settings, wait for the replacement worker's own
+                // loading event. The old one is still shutting down here.
+                if !reloading && matches!(p.stage, "paused" | "pausing") {
+                    p.stage = if cold || !active.loaded {
+                        "loading"
+                    } else {
+                        "running"
+                    };
                 }
+            }
+        }
+        let running = !reloading && p.stage == "running";
+        active.time_running(running, now);
+        // A slow batch can take much longer than the interval between clock ticks.
+        // Save just the draft between batches, leaving its recovery cursor untouched.
+        if running
+            && active
+                .elapsed_at(now)
+                .is_some_and(|ms| ms.saturating_sub(active.saved_ms) >= 2_000)
+        {
+            if let (Some(key), Some(id)) = (
+                active.progress.draft_id.clone(),
+                active.progress.version_id.clone(),
+            ) {
+                drop(slot);
+                self.update_version(&key, &id, |_| ())?;
             }
         }
         Ok(plan)

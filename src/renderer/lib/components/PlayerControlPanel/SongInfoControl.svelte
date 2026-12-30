@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { quadIn, quadOut } from 'svelte/easing';
+  import { prefersReducedMotion } from 'svelte/motion';
   import type { TransitionConfig } from 'svelte/transition';
   import { animationStore } from '../../state/animationStore.svelte';
   import { discoveryPreviewStore } from '../../state/discoveryPreviewStore.svelte';
@@ -9,28 +10,70 @@
   import { t } from '../../i18n';
   import { peekDiscoveryImage, resolveDiscoveryImage } from '../../utils/discoveryImage';
   import FluentIcon from '../Icons/FluentIcon.svelte';
+  import GradientSweep from '../Common/GradientSweep.svelte';
   import OverflowText from '../Common/OverflowText.svelte';
 
   let isDiscoverPreviewPlaying = $derived(
     discoveryPreviewStore.isPlaying
   );
-  const recording = $derived(converterStore.playerActive ? converterStore.draft : null);
-  const status = $derived(converterStore.playerStatus);
-  let infoWidth = $state(0);
-  let artistWidth = $state(0);
-  const compact = $derived(infoWidth > 0 && infoWidth < 260);
-  const statusText = $derived((compact && status?.brief) || status?.label || '');
-  // Sweep between messages, but let a running clock update in place.
-  const statusKey = $derived(statusText.replace(/\d+/g, '#'));
-  const showBadge = $derived(isDiscoverPreviewPlaying || converterStore.playerTranscribing);
-  let transcriptionBadge = $state(false);
+  const recording = $derived(!isDiscoverPreviewPlaying && converterStore.playerActive ? converterStore.draft : null);
+  const status = $derived(recording ? converterStore.playerStatus : null);
+  let holdingCompletion = $state(false);
+  const coverProgress = $derived.by(() => {
+    if (holdingCompletion) return 100;
+    const run = converterStore.operation;
+    if (!recording || !converterStore.operationMatchesSelection || !run) return null;
+    // Keep the bar through pauses and model reloads, but skip download and upload progress.
+    const paused = run.stage === 'paused' || run.stage === 'pausing';
+    const resuming = run.fraction > 0 && (run.stage === 'verifying' || run.stage === 'loading');
+    if (run.stage !== 'running' && !(run.versionId && (paused || resuming))) return null;
+    return Math.max(0, Math.min(1, run.fraction)) * 100;
+  });
+  const activeBadge = $derived.by(() => {
+    if (isDiscoverPreviewPlaying) return 'discover.previewing';
+    if (!recording) return null;
+    if (status) return status.label;
+    return converterStore.version?.status === 'complete' ? 'converter.transcribed' : null;
+  });
+  let lastBadge = $state('discover.previewing');
+  const badge = $derived(activeBadge ?? lastBadge);
+  const badgeText = $derived(t(badge));
+  const badgePercent = $derived(badge === 'converter.transcribed' ? '100%' : status?.percent);
+  type BadgePart = 'badge-label' | 'badge-percent' | 'elapsed';
+  const badgeWidths = $state<Partial<Record<BadgePart, number>>>({});
+
+  // Hold the full bar and its percentage together only when the visible run finishes.
+  const selectedVersionId = $derived(converterStore.version?.id);
+  let previousRunId: string | undefined;
+  $effect.pre(() => {
+    const finished = activeBadge === 'converter.transcribed' && !!selectedVersionId && previousRunId === selectedVersionId;
+    previousRunId = activeBadge === 'converter.transcribing' ? selectedVersionId : undefined;
+    holdingCompletion = finished;
+    if (!finished) return;
+    const timer = setTimeout(() => { holdingCompletion = false; }, 1000);
+    return () => clearTimeout(timer);
+  });
 
   // Keep the outgoing icon and label in place while the badge slides away.
   $effect.pre(() => {
-    if (showBadge) transcriptionBadge = converterStore.playerTranscribing;
+    if (activeBadge) lastBadge = activeBadge;
+  });
+
+  const elapsedLabel = $derived.by(() => {
+    const elapsedMs = badge === 'converter.transcribed' ? converterStore.version?.elapsedMs : status?.elapsedMs;
+    if (elapsedMs === undefined) return '';
+    const elapsedSeconds = Math.floor(elapsedMs / 1000);
+    const hours = Math.floor(elapsedSeconds / 3600);
+    const minutes = Math.floor(elapsedSeconds / 60) % 60;
+    const seconds = String(elapsedSeconds % 60).padStart(2, '0');
+    if (hours) return t('converter.elapsedHours', { hours, minutes, seconds });
+    if (minutes) return t('converter.elapsedMinutes', { minutes, seconds });
+    return t('converter.elapsedSeconds', { seconds: elapsedSeconds });
   });
 
   const preview = converterStore.transport;
+  let artistWidth = $state(0);
+  const waiting = $derived(converterStore.playerTranscribing && preview.playRequested && preview.waiting);
   const reviewLabel = $derived.by(() => {
     const version = converterStore.version;
     if (!version || !preview.versionId || preview.effectiveMidiPercent === 0) return t('converter.original');
@@ -222,23 +265,39 @@
   }
 </script>
 
+{#snippet badgePart(part: BadgePart, value: string, role?: 'status' | 'timer')}
+  <span class="text-sweep-host badge-part" style:width={badgeWidths[part] ? badgeWidths[part] + 'px' : undefined}>
+    <span class="badge-measure" data-value={value} aria-hidden="true"
+      bind:contentRect={null, rect => badgeWidths[part] = rect.width}></span>
+    {#key value}
+      <span {role} class={part} transition:textSweep>{value}</span>
+    {/key}
+  </span>
+{/snippet}
+
 <div class="song-info-control">
-  <div class="cover-box">
-    <div class="note-icon-wrap" class:hidden={!!readyCoverUrl}>
-      <FluentIcon name="MusicNote2" size={24} filled={true} />
+  <div class="cover-box" class:progress={coverProgress !== null} class:completed={activeBadge === 'converter.transcribed'}
+    role={coverProgress !== null ? 'progressbar' : undefined}
+    aria-label={coverProgress !== null ? t(holdingCompletion ? 'converter.transcribed' : 'converter.transcribing') : undefined}
+    aria-valuenow={coverProgress !== null ? Math.floor(coverProgress) : undefined}
+    style:--cover-progress="{coverProgress ?? 0}%">
+    <div class="cover-content">
+      <div class="note-icon-wrap" class:hidden={!!readyCoverUrl}>
+        <FluentIcon name="MusicNote2" size={24} filled={true} />
+      </div>
+      {#each readyCoverUrl ? [readyCoverUrl] : [] as src (src)}
+        <img
+          {src}
+          alt={displayTitle}
+          class="cover-img"
+          in:coverIn
+          out:coverOut
+        />
+      {/each}
     </div>
-    {#each readyCoverUrl ? [readyCoverUrl] : [] as src (src)}
-      <img
-        {src}
-        alt={displayTitle}
-        class="cover-img"
-        in:coverIn
-        out:coverOut
-      />
-    {/each}
   </div>
 
-  <div class="info-stack" class:has-badge={showBadge} bind:clientWidth={infoWidth}>
+  <div class="info-stack" class:has-badge={!!activeBadge}>
     <div class="text-sweep-host">
       {#key displayTitle}
         <div class="text-sweep-layer" transition:textSweep>
@@ -256,13 +315,12 @@
     </div>
     <div class="text-sweep-host">
       {#key !!recording}
-        <div class="text-sweep-layer artist-row" class:tight={recording && infoWidth > 0 && infoWidth < 200} transition:textSweep>
+        <div class="text-sweep-layer artist-row" transition:textSweep>
           <div class="text-sweep-host artist-host"
             style:flex-basis={recording && artistWidth ? artistWidth + 'px' : undefined}
             style:--sweep-duration="{getTextSweepDuration()}ms">
             {#if recording}
-              <!-- Match the incoming label exactly. Rounding can resize OverflowText again
-                   when it removes its scrolling copy at the end of a transcription sweep. -->
+              <!-- Preserve the fractional width when OverflowText removes its scrolling copy. -->
               <span class="artist-measure" aria-hidden="true"
                 bind:contentRect={null, rect => artistWidth = rect.width}>{displayArtist}</span>
             {/if}
@@ -280,28 +338,31 @@
               </div>
             {/key}
           </div>
-          {#if status}
-            <div class="preview-status" role="status" transition:textSweep>
-              {#if status.percent}<span class="percent">{status.percent}</span>{/if}
-              {#if statusText}
-                <span class="status-label">
-                  {#key statusKey}
-                    <span class="status-copy" transition:textSweep>
-                      <OverflowText text={statusText} showTooltip={false} />
-                    </span>
-                  {/key}
-                </span>
-              {/if}
-            </div>
+          {#if recording && waiting}
+            <span class="waiting" role="status" transition:textSweep>· {t('converter.waitingMidiShort')}</span>
           {/if}
         </div>
       {/key}
     </div>
-    <div class="preview-badge-slot" aria-hidden={!showBadge}>
+    <div class="preview-badge-slot" aria-hidden={!activeBadge}>
       <div class="preview-badge-mask">
-        <div class="preview-badge">
-          <FluentIcon name={transcriptionBadge ? 'ArrowSync' : 'GlobeSearch'} size={10} />
-          <span>{transcriptionBadge ? t('converter.transcribing') : t('discover.previewing')}</span>
+        <div class="preview-badge" class:interrupted={badge === 'converter.pending'}>
+          {#if badge === 'discover.previewing'}
+            <FluentIcon name="GlobeSearch" size={10} />
+          {:else}
+            <FluentIcon name="Transcription" size={10} filled />
+          {/if}
+          <div class="badge-line" style:--sweep-duration="{getTextSweepDuration()}ms">
+            {@render badgePart('badge-label', badgeText, 'status')}
+            {#if badgePercent}
+              <GradientSweep visible={badge !== 'converter.transcribed' || holdingCompletion} reducedMotion={prefersReducedMotion.current}>
+                <span class="badge-stat">{@render badgePart('badge-percent', badgePercent)}</span>
+              </GradientSweep>
+            {/if}
+            {#if elapsedLabel}
+              <span class="badge-stat">{@render badgePart('elapsed', elapsedLabel, converterStore.playerTranscribing ? 'timer' : undefined)}</span>
+            {/if}
+          </div>
         </div>
       </div>
     </div>
@@ -319,12 +380,12 @@
   }
 
   .cover-box {
+    --cover-size: 56px;
+    --cover-duration: var(--anim-slow);
     position: relative;
-    width: 56px;
-    height: 56px;
-    min-width: 56px;
-    min-height: 56px;
-    aspect-ratio: 1 / 1;
+    width: var(--cover-size);
+    height: var(--cover-size);
+    min-width: 0;
     border-radius: 4px;
     background: var(--control-fill);
     border: none;
@@ -333,6 +394,53 @@
     justify-content: center;
     overflow: hidden;
     flex-shrink: 0;
+    transition: width var(--cover-duration) cubic-bezier(0.4, 0, 0.2, 1), background-color var(--transition-normal);
+  }
+
+  .cover-box.completed {
+    /* Match the percentage's GradientSweep duration, including its 120ms minimum. */
+    --cover-duration: max(120ms, var(--anim-normal));
+  }
+
+  .cover-box.progress {
+    width: 5px;
+    background-color: var(--border-medium);
+  }
+
+  /* Drain across the whole expanding cover before resetting the entrance offset. */
+  .cover-box::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: var(--cover-progress);
+    border-radius: inherit;
+    background: var(--accent-color);
+    transform: translateY(100%);
+    transition: height var(--cover-duration) ease-in-out, transform 0s var(--cover-duration);
+  }
+
+  .cover-box:where(.progress)::after {
+    transform: translateY(0);
+    /* Delay only the entrance. New progress values should respond immediately. */
+    transition: height var(--transition-normal),
+      transform var(--transition-normal) calc(var(--anim-slow) * 0.7);
+  }
+
+  /* Fade the artwork and fallback icon together without squeezing either. */
+  .cover-content {
+    position: relative;
+    z-index: 1;
+    width: var(--cover-size);
+    height: 100%;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    transition: opacity var(--transition-fast) calc(var(--cover-duration) * 0.55);
+  }
+
+  :where(.progress) .cover-content {
+    opacity: 0;
+    transition-delay: 0s;
   }
 
   .cover-img {
@@ -381,30 +489,27 @@
   .artist-row {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     margin-top: 2px;
     font-size: 12px;
     line-height: 1.25;
   }
 
-  .artist-measure {
+  .artist-measure, .badge-measure {
     position: absolute;
     width: max-content;
     visibility: hidden;
     white-space: nowrap;
   }
 
-  /* Only measured source labels interpolate. Library artists retain their full, automatic basis. */
   .artist-host {
     max-width: 100%;
     transition: flex-basis var(--sweep-duration) cubic-bezier(0.3333, 0.6667, 0.6667, 1);
   }
 
-  .artist-host:has(+ .preview-status) { max-width: 64%; }
-
-  .artist-row.tight {
-    font-size: 11px;
-    gap: 3px;
+  .waiting {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .text-sweep-layer {
@@ -432,30 +537,14 @@
     line-height: 1.25;
   }
 
-  .preview-status {
-    display: flex;
-    align-items: center;
-    gap: inherit;
-    flex-shrink: 0;
-    max-width: 64%;
-    min-width: 0;
-    font-variant-numeric: tabular-nums;
-    color: var(--text-secondary);
-    white-space: nowrap;
-  }
-
-  .preview-status::before { content: '·'; }
-  .percent { color: var(--accent-color); font-weight: 600; }
-  .status-label { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
-  .status-copy { grid-area: 1 / 1; min-width: 0; display: flex; align-items: center; }
-
-  .artist-text {
+  .artist-text, .waiting {
     opacity: 0.6;
     color: var(--text-primary);
   }
 
   .preview-badge-slot {
     display: grid;
+    container-type: inline-size;
     grid-template-rows: 0fr;
     transition: grid-template-rows var(--transition-slow, 0.28s cubic-bezier(0.22, 1, 0.36, 1));
   }
@@ -481,9 +570,11 @@
   }
 
   .preview-badge {
+    --badge-gap: 4px;
     display: flex;
     align-items: center;
-    gap: 4px;
+    max-width: 100%;
+    gap: var(--badge-gap);
     padding: 4px 0 2px;
     color: var(--accent-color, #1DB954);
     font-size: 9.5px;
@@ -495,7 +586,12 @@
     transform: translateY(100%);
     transition:
       transform var(--transition-slow, 0.28s cubic-bezier(0.22, 1, 0.36, 1)),
+      color var(--transition-normal),
       opacity var(--transition-normal, 0.22s ease);
+  }
+
+  .preview-badge.interrupted {
+    color: var(--danger-color);
   }
 
   .has-badge .preview-badge {
@@ -507,8 +603,58 @@
     text-box: trim-both cap alphabetic;
   }
 
+  .badge-line {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+  }
+
+  .badge-part {
+    width: auto;
+    /* Clip the sweep horizontally without cutting off taller glyphs. */
+    overflow-x: clip;
+    transition: width var(--sweep-duration) cubic-bezier(0.3333, 0.6667, 0.6667, 1);
+  }
+
+  /* Measure only the incoming value, even while the old one is sweeping out. */
+  .badge-measure::before { content: attr(data-value); }
+
+  .badge-part > span:not(.badge-measure) {
+    grid-area: 1 / 1;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .badge-stat {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: var(--badge-gap);
+    padding-inline-start: var(--badge-gap);
+    text-transform: none;
+    letter-spacing: normal;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .badge-stat::before {
+    content: '•';
+  }
+
+  /* Leave room for the elapsed hours when the full cover is visible. */
+  @container (width < 184px) {
+    .preview-badge {
+      --badge-gap: 2px;
+      letter-spacing: normal;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .artist-host,
+    .badge-part,
+    .cover-box,
+    .cover-box::after,
+    .cover-content,
     .note-icon-wrap,
     .preview-badge-slot,
     .preview-badge-mask,
@@ -518,6 +664,10 @@
   }
 
   :global(.no-animations) .artist-host,
+  :global(.no-animations) .badge-part,
+  :global(.no-animations) .cover-box,
+  :global(.no-animations) .cover-box::after,
+  :global(.no-animations) .cover-content,
   :global(.no-animations) .note-icon-wrap,
   :global(.no-animations) .preview-badge-slot,
   :global(.no-animations) .preview-badge-mask,

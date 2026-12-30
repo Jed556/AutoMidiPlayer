@@ -19,7 +19,7 @@ fn start(service: &Converter, progressive: bool) -> Slot {
         .unwrap()
         .as_mut()
         .unwrap()
-        .begin_version("run".into(), 12_000_000, progressive);
+        .begin_version("run".into(), 12_000_000, progressive, None);
     slot
 }
 
@@ -37,6 +37,115 @@ fn notes(index: usize, start_us: u64) -> TrackDelta {
             }],
         },
     }
+}
+
+#[test]
+fn elapsed_time_counts_running_intervals_once_and_carries_the_remainder_across_attempts() {
+    use std::time::Duration;
+    let temp = tempfile::tempdir().unwrap();
+    let c = Converter::new(temp.path().into());
+    let _slot = start(&c, true);
+    let mut slot = lock(&c.0.operation).unwrap();
+    let op = slot.as_mut().unwrap();
+    let origin = Instant::now();
+    let at = |ms| origin + Duration::from_millis(ms);
+    assert_eq!(op.elapsed_at(at(900)), Some(0));
+    op.time_running(true, at(1_000));
+    op.time_running(true, at(1_100));
+    assert_eq!(op.elapsed_at(at(1_400)), Some(400));
+    op.time_running(false, at(1_750));
+    op.time_running(false, at(5_500));
+    assert_eq!(op.elapsed_at(at(9_000)), Some(750));
+    op.time_running(true, at(10_000));
+    op.time_running(false, at(10_499));
+    let saved = op.elapsed_at(at(11_000));
+    assert_eq!(saved, Some(1_249));
+    op.begin_version("run".into(), 12_000_000, true, saved);
+    op.chunk(0.6, 7_200_000, vec![]).unwrap();
+    assert_eq!(op.elapsed_at(at(50_000)), saved);
+    op.time_running(true, at(51_000));
+    op.time_running(false, at(51_751));
+    op.chunk(1., 12_000_000, vec![]).unwrap();
+    op.time_running(true, at(52_000));
+    assert_eq!(op.elapsed_at(at(60_000)), Some(2_000));
+}
+
+#[test]
+fn slow_batches_and_exit_save_the_clock_without_moving_the_note_cursor() {
+    use crate::converter::{drafts::Draft, recovery::Checkpoint, tests::version};
+    use std::time::Duration;
+
+    let temp = tempfile::tempdir().unwrap();
+    let c = Converter::new(temp.path().into());
+    let model = c.store().unwrap().catalog().unwrap().models.remove(1);
+    let mut v = version(&model);
+    let key = drafts::id().unwrap();
+    let id = v.id.clone();
+    v.checkpoint =
+        Some(Checkpoint::new(&key, &v, "source", "engine", &model.capabilities).unwrap());
+    c.store()
+        .unwrap()
+        .save(&Draft {
+            id: key.clone(),
+            name: "Clock".into(),
+            path: temp.path().join("test.wav"),
+            created_ms: 0,
+            duration_us: 12_000_000,
+            rate: 44_100,
+            channels: 1,
+            versions: vec![v.clone()],
+            last_number: 1,
+        })
+        .unwrap();
+    let read = || c.store().unwrap().draft(&key).unwrap().versions.remove(0);
+    assert_eq!(read().elapsed_ms, None);
+    let _slot = start(&c, false);
+    {
+        let mut slot = lock(&c.0.operation).unwrap();
+        let a = slot.as_mut().unwrap();
+        a.progress.draft_id = Some(key.clone());
+        a.begin_version(id.clone(), 12_000_000, false, Some(1_200));
+    }
+    c.report("loading", 0., None);
+    assert_eq!(c.progress().unwrap().unwrap().elapsed_ms, Some(1_200));
+    c.report("running", 0., None);
+    let advance = |ms| {
+        let mut slot = lock(&c.0.operation).unwrap();
+        let a = slot.as_mut().unwrap();
+        a.running_since = Some(a.running_since.unwrap() - Duration::from_millis(ms));
+    };
+    advance(2_100);
+    c.plan(false).unwrap();
+    let saved = read();
+    assert!(saved.elapsed_ms.unwrap() >= 3_300);
+    assert_eq!(saved.checkpoint.unwrap().sequence, 0);
+    advance(600);
+    c.checkpoint(&key, &id, 0.25, 3_000_000, "01".into(), &[])
+        .unwrap();
+    let batch = read().elapsed_ms.unwrap();
+    assert!(batch >= 3_900);
+    advance(350);
+    c.save_elapsed_on_exit().unwrap();
+    let reopened = Converter::new(temp.path().into());
+    let recovered = reopened
+        .store()
+        .unwrap()
+        .draft(&key)
+        .unwrap()
+        .versions
+        .remove(0);
+    assert!(recovered.elapsed_ms.unwrap() >= batch + 350);
+    assert_eq!(recovered.checkpoint.unwrap().sequence, 1);
+    advance(150);
+    c.finish_run(&key, v, Err("Lost worker".into()))
+        .unwrap_err();
+    let interrupted = read();
+    assert_eq!(interrupted.status, Status::Interrupted);
+    assert_eq!(
+        interrupted.elapsed_ms,
+        c.progress().unwrap().unwrap().elapsed_ms
+    );
+    assert!(interrupted.elapsed_ms.unwrap() >= batch + 500);
 }
 
 #[test]

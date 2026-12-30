@@ -20,17 +20,21 @@
 
 {#snippet endpoint(song: boolean)}
   {@const value = song ? 0 : 100}
+  {@const pressed = player.available && mix === value}
   {@const label = t(song ? 'converter.audio' : 'converter.midi')}
   <Button variant="ghost" size="sm" class={song ? 'source' : 'synth'} disabled={!canMix}
-    pressed={player.available && mix === value} ariaLabel={label}
+    {pressed} ariaLabel={label}
     title={t(song ? 'converter.listenOriginal' : 'converter.listenMidi')} onclick={() => player.setMix(value)}>
     <GradientSweep visible={compact} reducedMotion={prefersReducedMotion.current} gradientLength="10px">
       {#if song}
-        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-          <path d="M1.5 7v4m3-7v10m3-12v14m3-10v6m3-8v10m3-7v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-        </svg>
+        <FluentIcon name="MusicNote2" size={18} filled={pressed} />
       {:else}
-        <FluentIcon name="MusicNote2" size={18} />
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"
+          stroke="currentColor" stroke-width="1" fill={pressed ? 'currentColor' : 'none'}>
+          <rect x="9.5" y="2.5" width="5" height="2" rx="0.25" />
+          <rect x="2.5" y="8" width="13" height="2" rx="0.25" />
+          <rect x="3.5" y="13.5" width="5" height="2" rx="0.25" />
+        </svg>
       {/if}
     </GradientSweep>
     <GradientSweep visible={!compact} anchor="right" reducedMotion={prefersReducedMotion.current}>
@@ -54,4 +58,9 @@
   .mix :global(.fluent-btn) { height: 32px; min-width: 26px; padding: 0 4px; gap: 0; }
   .mix :global(.source) { --accent-color: color-mix(in srgb, #73a9f8 82%, var(--text-primary)); }
   .mix :global(.fluent-btn svg) { color: var(--accent-color); }
+
+  /* Snap the middle block's half-pixel edges so its 1px opening stays clear. */
+  @media (resolution: 1dppx) {
+    rect { shape-rendering: crispEdges; }
+  }
 </style>

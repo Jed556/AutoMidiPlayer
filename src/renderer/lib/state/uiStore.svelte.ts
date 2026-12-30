@@ -71,6 +71,21 @@ class UiStore {
   showEmptyTracks = $state(false);
   studioSidebarCollapsed = $state<boolean>(DEFAULT_UI_PREFERENCES.studioSidebarCollapsed);
   converterSidebarCollapsed = $state(false);
+  private transcriptionSpeeds = new Map<string, number>();
+
+  transcriptionSpeed(draftId: string, versionId?: string) {
+    return this.transcriptionSpeeds.get(versionId ? `${draftId}/${versionId}` : draftId)
+      ?? this.transcriptionSpeeds.get(draftId) ?? 1;
+  }
+
+  rememberTranscriptionSpeed(draftId: string, versionId: string | undefined, speed: number) {
+    const key = versionId ? `${draftId}/${versionId}` : draftId;
+    this.transcriptionSpeeds.delete(key);
+    this.transcriptionSpeeds.set(key, speed);
+    if (this.transcriptionSpeeds.size > 256) this.transcriptionSpeeds.delete(this.transcriptionSpeeds.keys().next().value!);
+    saveUiPreferences({ transcriptionSpeeds: [...this.transcriptionSpeeds] });
+  }
+
   private converterSidebarAvailable = false;
   discoverySidebarCollapsed = $state(true);
   studio = $state(normalizeStudio());
@@ -411,6 +426,16 @@ class UiStore {
     if (typeof window !== 'undefined') this.windowWidth = window.innerWidth;
     try {
       const preferences = await loadUiPreferences();
+      this.transcriptionSpeeds.clear();
+      if (Array.isArray(preferences.transcriptionSpeeds)) {
+        for (const pair of preferences.transcriptionSpeeds.slice(-256)) {
+          if (!Array.isArray(pair)) continue;
+          const [id, speed] = pair;
+          if (typeof id === 'string' && Number.isFinite(speed) && speed >= 0.1 && speed <= 4) {
+            this.transcriptionSpeeds.set(id, speed);
+          }
+        }
+      }
       this.studio = normalizeStudio(preferences.studio ?? {});
       this.studioSidebarCollapsed = typeof preferences.studioSidebarCollapsed === 'boolean' ? preferences.studioSidebarCollapsed : DEFAULT_UI_PREFERENCES.studioSidebarCollapsed;
       this.songsSortMode = ['custom', 'title', 'artist', 'dateAdded', 'duration'].includes(preferences.songsSortMode ?? '')

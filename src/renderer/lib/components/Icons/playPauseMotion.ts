@@ -1,63 +1,87 @@
-// 16 × 16 viewBox with a 0.7 corner radius.
-// Each half has a move and eight matching cubic curves, including the rounded tips.
-// Keeping the command sequence identical allows the browser to interpolate d directly.
+// 16 × 16 viewBox. Every shape has the same eight cubic curves so both CSS
+// and the SVG fallback can interpolate the points without changing direction.
+export function shapePath([x, y, ...curves]: number[]) {
+  return `M ${x} ${y} C ${curves.join(' ')} Z`;
+}
+
 function morph(play: number[], pause: number[]) {
-  const path = ([x, y, ...curves]: number[]) => `M ${x} ${y} C ${curves.join(' ')} Z`;
-  const triangle = path(play);
-  const bar = path(pause);
+  const triangle = shapePath(play);
+  const bar = shapePath(pause);
   return (progress: number) => {
     if (progress <= 0) return triangle;
     if (progress >= 1) return bar;
-    return path(play.map((v, i) => v + (pause[i] - v) * progress));
+    return shapePath(play.map((v, i) => v + (pause[i] - v) * progress));
   };
 }
 
-export const leftPath = morph(
-  [
+// A straight edge still needs two control points to match the rounded shapes.
+function line(x: number, y: number, endX: number, endY: number) {
+  return [(2 * x + endX) / 3, (2 * y + endY) / 3,
+    (x + 2 * endX) / 3, (y + 2 * endY) / 3, endX, endY];
+}
+
+function leftSlice(x: number, y: number) {
+  return [
     3, 1.713,
     3, 1.3264, 3.715, 0.913, 4.05, 1.106,
-    5.4, 1.886, 6.75, 2.665, 8.1, 3.445,
-    8.1, 3.445, 8.1, 3.445, 8.1, 3.445,
-    8.1, 6.48, 8.1, 9.52, 8.1, 12.555,
-    8.1, 12.555, 8.1, 12.555, 8.1, 12.555,
-    6.75, 13.335, 5.4, 14.114, 4.05, 14.894,
+    ...line(4.05, 1.106, x, y),
+    x, y, x, y, x, y,
+    ...line(x, y, x, 16 - y),
+    x, 16 - y, x, 16 - y, x, 16 - y,
+    ...line(x, 16 - y, 4.05, 14.894),
     3.715, 15.087, 3, 14.6736, 3, 14.288,
-    3, 10.096, 3, 5.904, 3, 1.713
-  ],
-  [
-    2, 1.7,
-    2, 1.3134, 2.3134, 1, 2.7, 1,
-    3.5667, 1, 4.4333, 1, 5.3, 1,
-    5.6866, 1, 6, 1.3134, 6, 1.7,
-    6, 5.9, 6, 10.1, 6, 14.3,
-    6, 14.6866, 5.6866, 15, 5.3, 15,
-    4.4333, 15, 3.5667, 15, 2.7, 15,
-    2.3134, 15, 2, 14.6866, 2, 14.3,
-    2, 10.1, 2, 5.9, 2, 1.7
-  ]
-);
+    ...line(3, 14.288, 3, 1.713)
+  ];
+}
 
-export const rightPath = morph(
-  [
-    7.9, 3.33,
-    7.9, 3.33, 7.9, 3.33, 7.9, 3.33,
-    10.247, 4.685, 12.593, 6.039, 14.94, 7.394,
+function rightSlice(x: number, y: number) {
+  return [
+    x, y,
+    x, y, x, y, x, y,
+    ...line(x, y, 14.94, 7.394),
     15.15, 7.515, 15.25, 7.75, 15.25, 8,
     15.25, 8.25, 15.15, 8.485, 14.94, 8.606,
-    12.593, 9.961, 10.247, 11.315, 7.9, 12.67,
-    7.9, 12.67, 7.9, 12.67, 7.9, 12.67,
-    7.9, 11.113, 7.9, 9.557, 7.9, 8,
-    7.9, 6.443, 7.9, 4.887, 7.9, 3.33
-  ],
-  [
-    10, 1.7,
-    10, 1.3134, 10.3134, 1, 10.7, 1,
-    11.5667, 1, 12.4333, 1, 13.3, 1,
-    13.6866, 1, 14, 1.3134, 14, 1.7,
-    14, 5.9, 14, 10.1, 14, 14.3,
-    14, 14.6866, 13.6866, 15, 13.3, 15,
-    12.4333, 15, 11.5667, 15, 10.7, 15,
-    10.3134, 15, 10, 14.6866, 10, 14.3,
-    10, 10.1, 10, 5.9, 10, 1.7
-  ]
-);
+    ...line(14.94, 8.606, x, 16 - y),
+    x, 16 - y, x, 16 - y, x, 16 - y,
+    ...line(x, 16 - y, x, 8),
+    ...line(x, 8, x, y)
+  ];
+}
+
+// A vertical slice of the triangle or a bar, centered on y = 8.
+function strip(left: number, right: number, topLeft: number, topRight: number, radius: number) {
+  const r = radius;
+  const k = r * 0.447715;
+  const bottomLeft = 16 - topLeft, bottomRight = 16 - topRight;
+  return [
+    left, topLeft + r,
+    left, topLeft + k, left + k, topLeft, left + r, topLeft,
+    ...line(left + r, topLeft, right - r, topRight),
+    right - k, topRight, right, topRight + k, right, topRight + r,
+    ...line(right, topRight + r, right, bottomRight - r),
+    right, bottomRight - k, right - k, bottomRight, right - r, bottomRight,
+    ...line(right - r, bottomRight, left + r, bottomLeft),
+    left + k, bottomLeft, left, bottomLeft - k, left, bottomLeft - r,
+    ...line(left, bottomLeft - r, left, topLeft + r)
+  ];
+}
+
+const pauseLeft = strip(2, 6, 1, 1, 0.7);
+const pauseRight = strip(10, 14, 1, 1, 0.7);
+export const leftPath = morph(leftSlice(8.1, 3.445), pauseLeft);
+export const rightPath = morph(rightSlice(7.9, 3.33), pauseRight);
+
+// Slight overlap along the cuts prevents hairline gaps in the resting triangle.
+// Pause contributes two intact bars and a point that grows from the center.
+export const playSlices = [
+  leftSlice(7.1, 2.867),
+  strip(6.9, 11.1, 2.752, 5.177, 0),
+  rightSlice(10.9, 5.061)
+];
+export const pauseSlices = [pauseLeft, strip(8, 8, 8, 8, 0), pauseRight];
+
+export function waitingBar(index: number, height: number) {
+  const center = 3 + index * 5;
+  const top = 8 - height / 2;
+  return strip(center - 1.5, center + 1.5, top, top, 0.7);
+}

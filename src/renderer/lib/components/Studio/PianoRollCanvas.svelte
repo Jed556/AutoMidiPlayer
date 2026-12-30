@@ -20,6 +20,7 @@
   import MarkerActionPopup from './MarkerActionPopup.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import {
+    addedNotesOutsideView,
     calculateFitKeyHeight,
     calculateScrollYFromCenter,
     visiblePitchRange,
@@ -433,9 +434,17 @@
     return calculateFitKeyHeight(h, range, MIN_PITCH, MAX_PITCH);
   }
 
-  export function fitKeyHeight() {
-    if (!canvasContainer || canvasContainer.clientHeight <= 0) return;
-    const { targetZoom, targetCenterFromTop } = fittedKeys(canvasContainer.clientHeight);
+  export function fitKeyHeight(previous?: StudioRenderTrack[]) {
+    const h = canvasContainer?.clientHeight;
+    if (!h) return;
+    if (previous) {
+      // Check the destination so successive batches don't restart an ongoing fit.
+      const zoom = zoomAnimationY.target(zoomY);
+      const y = zoomAnimationY.active
+        ? calculateScrollYFromCenter(zoomYCenterFromTopTo, zoom, h, TOTAL_PITCHES) : scrollY;
+      if (isMiddlePanning || !addedNotesOutsideView(previous, renderTracks, zoom, y, h, MIN_PITCH, MAX_PITCH)) return;
+    }
+    const { targetZoom, targetCenterFromTop } = fittedKeys(h);
     zoomToY(targetZoom, targetCenterFromTop);
   }
 

@@ -295,7 +295,7 @@ class SettingsStore {
     }
   }
 
-  async setPermissionAlert(key: keyof AppSettings['alerts'], enabled: boolean) {
+  async setAlert(key: keyof AppSettings['alerts'], enabled: boolean) {
     const previous = this.settings.alerts[key];
     const alerts = { ...this.settings.alerts, [key]: enabled };
     this.settings.alerts = alerts;

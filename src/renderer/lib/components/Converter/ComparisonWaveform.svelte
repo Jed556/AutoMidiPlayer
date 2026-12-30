@@ -1,3 +1,12 @@
+<script module lang="ts">
+  import { MidiPeakCache } from './waveform';
+
+  // Replacing the SoundFont stack also replaces its order array, even on a
+  // same-name reload. Keep peaks across page visits only for that stack.
+  const peakCaches = new WeakMap<string[], MidiPeakCache>();
+  let shownSongId: string | undefined;
+</script>
+
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
@@ -7,15 +16,17 @@
   import { t } from '../../i18n';
   import { animationStore } from '../../state/animationStore.svelte';
   import { converterStore as converter } from '../../state/converterStore.svelte';
+  import { playbackStore } from '../../state/playbackStore.svelte';
   import { settingsStore } from '../../state/settingsStore.svelte';
+  import type { StudioRenderTrack } from '../Studio/studioNotes';
   import { revealEnd, type Reveal } from '../../utils/noteGrowth';
   import Button from '../Common/Button.svelte';
   import { timeLabel } from './presentation';
   import { BAR_WIDTH, BIN_US, WAVE_BLEND, WAVE_HEIGHT, TILE_BINS, TILE_SECONDS, peakBars, peakPath, toggleWaveform, WaveformTiles,
-    visibleReveal, waveformPosition, WaveformReveals, type Peak, type WaveView } from './waveform';
+    easePeakChanges, midiTileKey, visibleReveal, waveformPosition, WaveformReveals, type Peak, type WaveView } from './waveform';
 
-  let { scrollX, zoomX, playheadX, noteReveal }: {
-    scrollX: number; zoomX: number; playheadX: number; noteReveal?: Reveal;
+  let { scrollX, zoomX, playheadX, renderTracks, noteReveal }: {
+    scrollX: number; zoomX: number; playheadX: number; renderTracks: StudioRenderTrack[]; noteReveal?: Reveal;
   } = $props();
   const player = converter.transport;
   const draft = $derived(converter.draft);
@@ -67,25 +78,28 @@
     while (end > 0 && player.levels[end - 1] === gain) end--;
     return gain + '/' + player.levels.slice(0, end).join(',');
   });
-  // One clock redraws the existing path for all overlapping sweeps.
+  // One clock redraws the existing path for overlapping sweeps and mix changes.
   let latest = $state.raw<Reveal>();
+  let mixChangedAt = $state<number>();
   let frameTime = $state(0);
   $effect(() => {
-    if (!latest || !growthDuration) return;
-    const active = latest;
     const duration = growthDuration;
+    const active = latest;
+    const mixEnd = mixChangedAt === undefined ? 0 : mixChangedAt + duration;
+    if (!duration || (!active && !mixEnd)) return;
     function update(now: number) {
       frameTime = now;
-      if (now < revealEnd(active, duration)) frame = requestAnimationFrame(update);
+      if (now < mixEnd || (active && now < revealEnd(active, duration))) frame = requestAnimationFrame(update);
     }
     let frame = requestAnimationFrame(update);
     return () => cancelAnimationFrame(frame);
   });
 
   let songGrowth = $state.raw<Reveal>();
-  const loadedSong = $derived(width > 0 && converter.waveform?.peaks.length ? converter.waveform : null);
+  const loadedSong = $derived(width > 0 && converter.waveform?.peaks.length ? draft?.id : undefined);
   $effect.pre(() => {
-    const visible = loadedSong && untrack(() => growthDuration && showSong);
+    const visible = loadedSong && loadedSong !== shownSongId && untrack(() => growthDuration && showSong);
+    if (loadedSong) shownSongId = loadedSong;
     const reveal = visible ? untrack(() =>
       visibleReveal(0, player.durationSeconds * 1000, offset, zoomX, width, performance.now())) : undefined;
     songGrowth = reveal;
@@ -97,11 +111,11 @@
     return visibleReveal(fromMs, through * 1000, offset, zoomX, width, now);
   }
 
-  const cache = new WaveformTiles(next => {
+  const cache = new WaveformTiles((next, cached) => {
     untrack(() => {
       const visible = growthDuration && showMidi && viewport(0, performance.now());
       if (visible) {
-        const reveal = midiGrowth.update(tiles, next, visible, growthDuration);
+        const reveal = midiGrowth.update(tiles, next, visible, growthDuration, cached);
         if (reveal && (!latest || reveal.at > latest.at)) latest = reveal;
       }
     });
@@ -114,12 +128,12 @@
   });
 
   let previousThrough = 0;
+  const restoredScore = untrack(() => scoreId);
   $effect.pre(() => {
-    scoreId;
-    player.extraVersionIds;
+    const restored = scoreId && scoreId === restoredScore;
     retry;
-    previousThrough = 0;
-    midiGrowth.reset(performance.now());
+    previousThrough = restored ? untrack(() => through * 1000) : 0;
+    midiGrowth.reset(performance.now(), previousThrough * 1000);
     midiError = '';
     cache.source();
   });
@@ -135,10 +149,15 @@
     }
   });
   $effect(() => {
-    scoreId;
-    player.extraVersionIds;
+    const id = scoreId;
     retry;
-    if (!converter.backgrounded) cache.advance(Math.round(through * 1e6), converter.change?.affected ?? []);
+    if (converter.backgrounded) return;
+    const change = converter.change;
+    // A restored snapshot can contain late notes from any missed batch.
+    const throughUs = Math.round(through * 1e6);
+    const snapshot = !change?.animate && !!converter.result;
+    if (snapshot && id && id === restoredScore) midiGrowth.reset(performance.now(), throughUs);
+    cache.advance(throughUs, change?.affected ?? [], snapshot);
   });
   $effect(() => {
     const ahead = player.isPlaying && (last + 1) * TILE_SECONDS < through ? 1 : 0;
@@ -147,17 +166,33 @@
     if (released) latest = released;
     cache.visible(first, end);
   });
+  let lastExtras: string[] | undefined;
   $effect(() => {
     const key = draft?.id;
     const result = scoreId;
     const extras = player.extraVersionIds;
+    const fonts = playbackStore.soundFontOrder;
     retry;
     if (!key || !result || midiError) return;
     levelsKey;
-    const load = () => cache.source(tile => untrack(() =>
-      api.converter.midiPeaks(key, result, tile, player.levels, player.unseenGain, extras)));
+    const load = () => untrack(() => {
+      let peaks = peakCaches.get(fonts);
+      if (!peaks) {
+        peaks = new MidiPeakCache();
+        peakCaches.set(fonts, peaks);
+      }
+      const source = { draft: key, version: result, extras };
+      const levels = player.levels, unseen = player.unseenGain;
+      cache.source(tile => api.converter.midiPeaks(key, result, tile, levels, unseen, extras), {
+        cache: peaks,
+        key: tile => untrack(() => midiTileKey(source, tile, Math.round(through * 1e6),
+          renderTracks, converter.result?.tracks ?? [], levels, unseen)),
+      });
+    });
     // Fetch the first peaks alongside the notes. Only debounce fader updates.
-    if (!untrack(() => tiles.size)) return load();
+    const changed = extras !== lastExtras;
+    lastExtras = extras;
+    if (changed || !untrack(() => tiles.size)) return load();
     const timer = setTimeout(load, 150);
     return () => clearTimeout(timer);
   });
@@ -169,11 +204,23 @@
     return converter.backgrounded || !showSong || !wave || !draft ? [] : peakBars(draft.durationUs, wave.peakBinUs,
       offset, zoomX, width, i => wave.peaks[i], () => growth);
   });
-  const midiBars = $derived.by(() => {
+  let midiBars = $state.raw<ReturnType<typeof peakBars>>([]);
+  let previousOffset = 0, previousZoom = 0;
+  let previousScore: string | undefined;
+  $effect.pre(() => {
     const peaks = tiles;
-    return converter.backgrounded || !showMidi || !draft ? [] : peakBars(Math.round(through * 1e6), BIN_US,
+    const next = converter.backgrounded || !showMidi || !draft ? [] : peakBars(Math.round(through * 1e6), BIN_US,
       offset, zoomX, width, i => peaks.get(Math.floor(i / TILE_BINS))?.[i % TILE_BINS], i =>
         growthDuration ? midiGrowth.at(i) : undefined);
+    if (scoreId && scoreId === previousScore && zoomX === previousZoom && growthDuration) {
+      const now = performance.now();
+      const shift = (offset - previousOffset) / BAR_WIDTH;
+      if (easePeakChanges(untrack(() => midiBars), next, shift, now, growthDuration)) mixChangedAt = now;
+    }
+    previousScore = scoreId;
+    previousZoom = zoomX;
+    previousOffset = offset;
+    midiBars = next;
   });
 
   function waveColor(song: number) {

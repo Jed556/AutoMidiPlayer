@@ -3288,6 +3288,11 @@ pub fn run() {
             deep_link::enqueue_urls(app, urls.iter().map(|u| u.as_str()));
         }
         if matches!(event, tauri::RunEvent::Exit) {
+            if let Some(converter) = app.try_state::<converter::Converter>() {
+                if let Err(error) = converter.save_elapsed_on_exit() {
+                    log::warn!("Cannot save transcription time on exit: {error}");
+                }
+            }
             #[cfg(target_os = "linux")]
             hotkeys_wayland::shutdown(app);
             if let Some(state) = app.try_state::<AppState>() {

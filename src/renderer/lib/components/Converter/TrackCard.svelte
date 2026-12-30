@@ -21,12 +21,23 @@
   const state = $derived(converter.mixControls[i]);
   const busy = $derived(review.saving || converter.combining);
   const complete = $derived(!converter.stream && converter.version?.status === 'complete');
-  const percentage = (volume: number) => Math.round(volume * 100) + '%';
+
+  function setLevel(percent: number, dragging = false) {
+    converter.updatePart(i, { volume: percent / 100, muted: percent === 0 }, dragging);
+  }
+
+  function toggleMute() {
+    if (state.volume === 0) setLevel(100);
+    else converter.updatePart(i, { muted: !state.muted });
+  }
 </script>
 
 {#if state}
   {@const volume = converter.mixLevels[i]}
-  {@const muteLabel = t(state.muted ? 'converter.unmute' : 'converter.mute', { name })}
+  {@const silencedBySolo = converter.hasSolo && !state.solo}
+  {@const muted = state.muted || state.volume === 0}
+  {@const percent = Math.round(volume * 100)}
+  {@const muteLabel = t(muted ? 'converter.unmute' : 'converter.mute', { name })}
   <div class="track" class:selected={highlight === i} class:quiet={!volume}
     style:--part-color={track.color}>
     <div class="actions">
@@ -38,8 +49,8 @@
           <span>{#if part.source}V{part.source} · {/if}{t('converter.notes', { count: track.notes.length })}</span>
         </span>
       </button>
-      <Button variant="ghost" size="icon" pressed={state.muted} disabled={busy}
-        ariaLabel={muteLabel} title={muteLabel} onclick={() => converter.updatePart(i, { muted: !state.muted })}>
+      <Button variant="ghost" size="icon" pressed={muted} colorMode={volume === 0 ? 'danger' : 'default'} disabled={busy}
+        ariaLabel={muteLabel} title={muteLabel} onclick={toggleMute}>
         <VolumeIcon {volume} size={13} />
       </Button>
       <Button variant="ghost" size="icon" pressed={state.solo} disabled={busy}
@@ -53,12 +64,12 @@
         onclick={() => converter.updatePart(i, { save: !state.save })} />
     </div>
     <div class="fader">
-      <Slider ariaLabel={t('converter.level', { name })} value={Math.round(state.volume * 100)}
-        min={0} max={100} step={1} snap easeOnDrag={false} enableWheel wheelStep={5} disabled={busy}
+      <Slider ariaLabel={t('converter.level', { name })} value={percent}
+        min={0} max={100} step={1} snap easeOnDrag={false} enableWheel wheelStep={5} disabled={busy || silencedBySolo}
         formatTooltip={value => value + '%'}
-        oninput={value => converter.updatePart(i, { volume: value / 100 }, true)}
-        onchange={value => converter.updatePart(i, { volume: value / 100 })} />
-      <span>{percentage(state.volume)}</span>
+        oninput={value => setLevel(value, true)}
+        onchange={value => setLevel(value)} />
+      <span>{percent}%</span>
     </div>
   </div>
 {/if}

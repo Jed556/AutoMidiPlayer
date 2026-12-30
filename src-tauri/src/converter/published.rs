@@ -10,7 +10,7 @@ use super::{
     network::{self, urls},
     read, regular_file, write, Converter, Result, Store,
 };
-use amp_core::transcription::catalog::{Capabilities, DAY};
+use amp_core::transcription::catalog::{Capabilities, RefreshInterval};
 use catalog::Catalog;
 pub(super) use catalog::{Choice, Entry, Service};
 use serde::{Deserialize, Serialize};
@@ -118,16 +118,15 @@ impl Record {
             .transpose()
     }
 
-    fn check(&mut self, now: u64, manual: bool, fetch: impl FnOnce(&str) -> Result<Vec<u8>>) {
-        if !manual
-            && self
-                .check
-                .last_attempt
-                .is_some_and(|last| now >= last && now - last < DAY.as_secs())
-        {
-            return;
+    fn check(
+        &mut self,
+        now: u64,
+        interval: RefreshInterval,
+        fetch: impl FnOnce(&str) -> Result<Vec<u8>>,
+    ) -> bool {
+        if !self.check.begin(now, interval) {
+            return false;
         }
-        self.check.last_attempt = Some(now);
         let result = fetch(&self.url).and_then(|bytes| {
             let next = Catalog::parse(&bytes)?;
             if let Some(old) = self.catalog()? {
@@ -167,6 +166,7 @@ impl Record {
             }
             Err(error) => self.check.error = Some(error),
         }
+        true
     }
 }
 
@@ -304,7 +304,7 @@ impl Converter {
                 hosted: BTreeMap::new(),
             }
         };
-        let services = Self::check_source(&root, &source, &mut record, true)?;
+        let services = Self::check_source(&root, &source, &mut record, RefreshInterval::EveryOpen)?;
         self.probe_services(&services)?;
         let selected = record
             .catalog()?
@@ -319,13 +319,12 @@ impl Converter {
         root: &Path,
         source: &str,
         record: &mut Record,
-        manual: bool,
+        interval: RefreshInterval,
     ) -> Result<Vec<Service>> {
-        let previous = record.check.last_attempt;
-        record.check(now(), manual, |url| {
+        let checked = record.check(now(), interval, |url| {
             tauri::async_runtime::block_on(network::read_catalog(url, true))
         });
-        if manual || previous != record.check.last_attempt {
+        if checked {
             write(&record_path(root, source)?, record)?;
         }
         Ok(record
@@ -357,7 +356,10 @@ impl Converter {
 
     pub(super) fn refresh_published(&self, manual: bool, only: Option<&str>) -> Result<Change> {
         let _guard = lock(&self.0.published.changing)?;
-        let root = self.store()?.root.clone();
+        let (root, interval) = {
+            let store = self.store()?;
+            (store.root.clone(), store.refresh_interval(manual))
+        };
         let mut change = Change::default();
         let sources = match only {
             Some(source) => vec![source.into()],
@@ -365,7 +367,7 @@ impl Converter {
         };
         let results = checks(&sources, |source| -> Result<_> {
             let mut record = Record::read(&root, source)?;
-            let services = Self::check_source(&root, source, &mut record, manual)?;
+            let services = Self::check_source(&root, source, &mut record, interval)?;
             Ok((
                 services,
                 record.check.error.map(|e| format!("{} — {e}", record.url)),

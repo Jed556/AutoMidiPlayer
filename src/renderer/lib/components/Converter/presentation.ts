@@ -26,7 +26,30 @@ export function instrumentName(id: string) {
 export class ConverterRoll {
   private version?: string;
   private tracks: StudioRenderTrack[] = [];
+  private display?: { source: StudioRenderTrack[]; layers: StudioRenderTrack[] };
   reveal?: Reveal;
+
+  // The store can still hold the last animated batch when the view remounts.
+  private readonly restoredChange?: NoteChange | null;
+  constructor(restoredChange?: NoteChange | null) {
+    this.restoredChange = restoredChange;
+  }
+
+  /** Keep the note indexes and mixer slots intact. Only a change in audibility
+   * needs to invalidate the roll and timeline during a fader drag. */
+  withMix(source: StudioRenderTrack[], levels: readonly number[]) {
+    const previous = this.display;
+    if (previous?.source === source && previous.layers.every(track => track.muted === (levels[track.index] === 0))) {
+      return previous.layers;
+    }
+    const layers = source.map((track, i) => {
+      if (levels[track.index] !== 0) return track;
+      if (previous?.source[i] === track && previous.layers[i].muted) return previous.layers[i];
+      return { ...track, muted: true };
+    });
+    this.display = { source, layers };
+    return layers;
+  }
 
   render(result: Transcription | null, accent: string | undefined, version: string | undefined, change: NoteChange | null, firstIndex = 0) {
     const previous = this.version === version && change ? this.tracks : [];
@@ -45,7 +68,7 @@ export class ConverterRoll {
         noteNumber: note.pitch, pitch: note.pitch, velocity: note.velocity ?? 100,
         startMs: note.startUs / 1000, lengthMs: (note.endUs - note.startUs) / 1000,
       }));
-      if (change?.animate) for (const note of appended) incoming.push(note);
+      if (change?.animate && change !== this.restoredChange) for (const note of appended) incoming.push(note);
       prior?.append(appended);
       return {
         ...(prior ?? createNoteIndex(appended)), revision: { count: track.notes.length, added: appended },

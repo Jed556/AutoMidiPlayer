@@ -66,6 +66,9 @@ pub(super) struct Version {
     pub device: String,
     pub threads: usize,
     pub status: Status,
+    // The total outlives the recovery cursor, including after the result is saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_ms: Option<u64>,
     #[serde(default)]
     pub checkpoint: Option<super::recovery::Checkpoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -441,6 +444,7 @@ impl Store {
             device: String::new(),
             threads: 0,
             status: Status::Complete,
+            elapsed_ms: None,
             checkpoint: None,
             remote: None,
             error: None,

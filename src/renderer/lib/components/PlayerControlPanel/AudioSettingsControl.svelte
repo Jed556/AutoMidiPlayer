@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
   import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
   import { playbackStore } from '../../state/playbackStore.svelte';
+  import { converterStore } from '../../state/converterStore.svelte';
   import { gameStore } from '../../state/gameStore.svelte';
   import { animationStore } from '../../state/animationStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
@@ -37,6 +38,14 @@
   let prevVolume = $state(0.85);
   let isVolumeInline = $state(false);
   const inTranscription = $derived(uiStore.activeTab === 'converter');
+  const speedTarget = $derived(inTranscription ? converterStore.mainPreview : playbackStore);
+  const speed = $derived(speedTarget?.playbackSpeed ?? 1);
+  const previewId = $derived(inTranscription ? converterStore.version?.id ?? converterStore.draft?.id : null);
+  $effect(() => {
+    // Never carry an open picker over to a different transport or version.
+    previewId;
+    untrack(() => { speedDropdown.isOpen = false; });
+  });
   const pedalsActive = $derived(playbackStore.supportsPedals && playbackStore.pedals.enabled);
 
   $effect(() => {
@@ -130,7 +139,7 @@
   });
 
   let isKeyActive = $derived(playbackStore.keyOffset !== 0);
-  let isSpeedActive = $derived(playbackStore.playbackSpeed !== 1.0);
+  let isSpeedActive = $derived(speed !== 1.0);
   let isTransposeActive = $derived(playbackStore.effectiveTransposeMode !== 'Ignore');
 
   let openDownward = $state(false);
@@ -159,7 +168,7 @@
   }
 
   function selectSpeed(s: number) {
-    void playbackStore.setPlaybackSpeed(s);
+    void speedTarget?.setPlaybackSpeed(s);
     closeAll();
   }
 
@@ -489,12 +498,13 @@
       class:compact={isCompact}
       class:active={isSpeedActive}
       class:open={speedMenuOpen}
+      disabled={!speedTarget}
       data-tooltip-disabled={speedMenuOpen || isAnyMenuOpen ? 'true' : undefined}
       onclick={(e) => { e.stopPropagation(); tooltipManager.hide(); checkAvailableSpace(e); speedDropdown.isOpen = !speedMenuOpen; }}
-      title={speedMenuOpen || isAnyMenuOpen ? undefined : `${t('player.speedTooltip')} (${playbackStore.playbackSpeed}x)`}
+      title={speedMenuOpen || isAnyMenuOpen ? undefined : `${t('player.speedTooltip')} (${speed}x)`}
     >
-      <FluentIcon name="TopSpeed" speed={playbackStore.playbackSpeed} size={18} class="btn-icon" />
-      <span class="btn-text" use:smoothWidth={{ text: `${playbackStore.playbackSpeed}x`, compact: isCompact }}>{playbackStore.playbackSpeed}x</span>
+      <FluentIcon name="TopSpeed" {speed} size={18} class="btn-icon" />
+      <span class="btn-text" use:smoothWidth={{ text: `${speed}x`, compact: isCompact }}>{speed}x</span>
     </button>
 
     {#if speedMenuOpen}
@@ -514,7 +524,7 @@
           fadeRampDistance={18}
         >
           {#each speedOptions as s}
-            {@const isSelected = s === playbackStore.playbackSpeed}
+            {@const isSelected = s === speed}
             <button
               class="menu-item speed-item"
               class:selected={isSelected}
@@ -778,7 +788,12 @@
     user-select: none;
   }
 
-  .pill-btn:hover {
+  .pill-btn:disabled {
+    opacity: 0.2;
+    cursor: default;
+  }
+
+  .pill-btn:hover:enabled {
     background: transparent;
     opacity: 1;
   }

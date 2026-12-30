@@ -76,8 +76,12 @@ fn concurrent_first_open_creates_model_and_draft_folders_once() {
     assert_eq!(fs::read(root.join("blocked")).unwrap(), b"keep");
 }
 
+fn use_daily_catalog_checks(c: &Converter) {
+    c.configure(&serde_json::json!({"midiTranscription":{"catalogRefreshInterval":"daily"}}));
+}
+
 #[test]
-fn refresh_is_daily_across_restarts_and_does_not_request_weights() {
+fn catalog_checks_every_visit_by_default_and_respects_daily_across_restarts() {
     let (temp, c) = service();
     let calls = AtomicUsize::new(0);
     let get = || async {
@@ -87,12 +91,16 @@ fn refresh_is_daily_across_restarts_and_does_not_request_weights() {
     let time = 1000;
     assert_eq!(snapshot(&c.store().unwrap())["defaultModel"], "medium");
     assert!(block_on(c.refresh(time, false, get)).unwrap());
+    c.configure(&serde_json::json!({"midiTranscription":{}}));
+    assert!(block_on(c.refresh(time, false, get)).unwrap());
+    use_daily_catalog_checks(&c);
     assert!(!block_on(c.refresh(time, false, get)).unwrap());
     let reopened = Converter::new(temp.path().into());
+    use_daily_catalog_checks(&reopened);
     assert!(!block_on(reopened.refresh(time + DAY.as_secs() - 1, false, get)).unwrap());
     assert!(block_on(reopened.refresh(time + DAY.as_secs(), false, get)).unwrap());
     assert!(block_on(reopened.refresh(time + DAY.as_secs() + 1, true, get)).unwrap());
-    assert_eq!(calls.load(Ordering::Relaxed), 3);
+    assert_eq!(calls.load(Ordering::Relaxed), 4);
     let root = temp.path().join("Models/Default");
     assert!(root.join("manifest.json").is_file());
     assert_eq!(fs::read_dir(root).unwrap().count(), 2);
@@ -102,6 +110,7 @@ fn refresh_is_daily_across_restarts_and_does_not_request_weights() {
 #[test]
 fn simultaneous_refresh_and_interrupted_checks_keep_the_last_catalog() {
     let (temp, c) = service();
+    use_daily_catalog_checks(&c);
     let root = c.store().unwrap().model_dir().unwrap();
     let original = c.store().unwrap().catalog().unwrap();
     let mut next = original.clone();
@@ -129,21 +138,23 @@ fn simultaneous_refresh_and_interrupted_checks_keep_the_last_catalog() {
         assert!(block_on(c.refresh(300, true, || async { attempt })).is_err());
         assert_eq!(fs::read(root.join("manifest.json")).unwrap(), good);
     }
+    // The latest failed attempt must override the earlier successful check.
+    assert!(block_on(c.refresh(301, false, || async { Ok(good.clone()) })).unwrap());
     assert!(c.store().unwrap().begin_check(600, true).unwrap());
     let restarted = Converter::new(temp.path().into());
-    assert!(
-        !block_on(restarted.refresh(601, false, || async { panic!("attempt was persisted") }))
-            .unwrap()
-    );
+    use_daily_catalog_checks(&restarted);
     assert_eq!(
         restarted.store().unwrap().catalog().unwrap().version,
         "0.1.3"
     );
+    assert!(block_on(restarted.refresh(601, false, || async { Ok(good) })).unwrap());
+    assert!(!block_on(restarted.refresh(602, false, || async { panic!("duplicate") })).unwrap());
 }
 
 #[test]
-fn first_check_failure_has_an_offline_seed_and_manual_retry() {
-    let (_temp, c) = service();
+fn failed_catalog_check_retries_on_reopen_then_caches_the_success() {
+    let (temp, c) = service();
+    use_daily_catalog_checks(&c);
     assert!(block_on(c.refresh(100, false, || async { Err("offline".into()) })).is_err());
     assert_eq!(
         snapshot(&c.store().unwrap())["choices"]
@@ -152,8 +163,44 @@ fn first_check_failure_has_an_offline_seed_and_manual_retry() {
             .len(),
         3
     );
-    assert!(!block_on(c.refresh(110, false, || async { panic!("duplicate") })).unwrap());
-    assert!(block_on(c.refresh(110, true, || async { Ok(manifest()) })).unwrap());
+    let reopened = Converter::new(temp.path().into());
+    use_daily_catalog_checks(&reopened);
+    assert!(block_on(reopened.refresh(110, false, || async { Ok(manifest()) })).unwrap());
+    let check = &snapshot(&reopened.store().unwrap())["check"];
+    assert_eq!(check["lastAttempt"], 110);
+    assert_eq!(check["lastSuccess"], 110);
+    assert!(check["error"].is_null());
+    assert!(!block_on(reopened.refresh(111, false, || async { panic!("duplicate") })).unwrap());
+}
+
+#[test]
+fn catalog_interval_changes_apply_to_the_last_success_and_keep_manual_refresh_available() {
+    let (_temp, c) = service();
+    let set = |value| {
+        c.configure(&serde_json::json!({"midiTranscription":{"catalogRefreshInterval":value}}));
+    };
+    let get = || async { Ok(manifest()) };
+    let skip = || async { panic!("unexpected request") };
+    set("manual");
+    assert!(!block_on(c.refresh(100, false, skip)).unwrap());
+    assert!(block_on(c.refresh(100, true, get)).unwrap());
+    set("weekly");
+    assert!(!block_on(c.refresh(3700, false, skip)).unwrap());
+    set("hourly");
+    assert!(block_on(c.refresh(3700, false, get)).unwrap());
+    assert!(!block_on(c.refresh(3701, false, skip)).unwrap());
+    set("everyOpen");
+    assert!(block_on(c.refresh(3701, false, get)).unwrap());
+    // A forced request can fail in the same second as a successful check.
+    set("manual");
+    assert!(block_on(c.refresh(3701, true, || async { Err("offline".into()) })).is_err());
+    assert!(!block_on(c.refresh(3702, false, skip)).unwrap());
+    set("daily");
+    assert!(block_on(c.refresh(3702, false, get)).unwrap());
+    assert!(
+        block_on(c.refresh(1, false, get)).unwrap(),
+        "clock went backwards"
+    );
 }
 
 #[test]
@@ -276,7 +323,7 @@ fn a_replaced_or_user_managed_file_is_never_deleted() {
     assert_eq!(fs::read(path).unwrap(), b"myfile");
     assert_eq!(fs::read(local).unwrap(), b"manual");
 }
-fn version(model: &Model) -> Version {
+pub(super) fn version(model: &Model) -> Version {
     Version {
         id: drafts::id().unwrap(),
         model: Some(Revision::of(model)),
@@ -288,6 +335,7 @@ fn version(model: &Model) -> Version {
         device: "CPU".into(),
         threads: 1,
         status: Status::Pending,
+        elapsed_ms: None,
         checkpoint: None,
         remote: None,
         error: None,
