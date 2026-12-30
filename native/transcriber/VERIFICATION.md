@@ -88,7 +88,12 @@ cargo test --locked --release -p auto-midi-player --lib real_desktop_preload -- 
 cargo test --locked --release -p auto-midi-player --lib real_desktop_recovery_through_idle_pause_park_and_restart -- --ignored --test-threads=1 --nocapture
 cargo test --locked --release -p amp-core --lib preload_hands_off -- --ignored --test-threads=1 --nocapture
 cargo test --locked --release -p amp-core --lib session_reuses_model_only -- --ignored --test-threads=1 --nocapture
+cargo test --locked --release -p amp-core --lib pause_interrupts_decode -- --ignored --test-threads=1 --nocapture
 ```
+
+The `interruptible-pause` worker feature lets an active decode return to its last completed update. The Medium test pauses before the first update, after notes have been published and again before the retry finishes. Check that the update count stays fixed at each pause and compare the entire score with an uninterrupted run in the same worker.
+
+On Windows, an 11-second pulsed 440 Hz test signal at 16 kHz was sent through the session pipe. The first pause was requested 65 ms after the loaded event. With Large on an RTX 3060 Laptop GPU, the previous worker took 24.92 s to acknowledge that pause. The updated worker took 0.60 s. Five pauses, including two after restoring a checkpoint, took 0.57–0.66 s. All 36 notes and the checkpoint bytes matched the uninterrupted run. These times cover the worker pipe only. A GPU operation already in flight can still delay acknowledgment.
 
 The packaged worker advertises `preload` through `--session-features`. In a session, command 253 loads only the weights. The worker writes one `P` when ready. The parent waits for this acknowledgement before an idle memory check (254) or a job header (255). The engine ID remains compatible with existing checkpoints.
 

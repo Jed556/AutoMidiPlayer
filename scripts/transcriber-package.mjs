@@ -26,6 +26,9 @@ export function probeWorker(path, run = execFileSync) {
   if (!features.includes('preload')) {
     throw new Error('Worker lacks model preloading. Rebuild with pnpm build:transcriber.');
   }
+  if (!features.includes('interruptible-pause')) {
+    throw new Error('Worker lacks interruptible pause. Rebuild with pnpm build:transcriber.');
+  }
   if (!/^\d+\s+CPU\s+/m.test(query('--devices'))) throw new Error('Transcription worker has no CPU fallback');
   if (!/\bacoustic_piano\b/.test(query('--instruments'))) throw new Error('Transcription worker is missing its instrument list');
   const [id, instruments, ...devices] = query('--runtime').split(/\r?\n/);

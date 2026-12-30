@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 #ifdef _WIN32
 #define NOMINMAX
@@ -36,7 +37,7 @@
 namespace {
 using Clock = std::chrono::steady_clock;
 
-// Commands follow the last sample. Zero suspends at a chunk boundary,
+// Commands follow the last sample. Zero interrupts the current chunk,
 // 1..100 resumes/changes duty, EOF cancels even if the parent exits.
 class Control {
     std::mutex mutex;
@@ -76,6 +77,12 @@ public:
             pause_pending = false;
         }
         return duty;
+    }
+
+    // Check why inference stopped before reading any queued Continue command.
+    bool interruptedByPause() {
+        std::lock_guard lock(mutex);
+        return duty == 0;
     }
 
     bool ready(bool gpu, Clock::duration work) {
@@ -157,12 +164,26 @@ int loadModel(const std::filesystem::path& weights, const msl::LoadOptions& load
     return 0;
 }
 
+void sendUpdate(const msl::TranscriptionUpdate& update) {
+    // Emit only finalized notes. Instrument labels come from the engine's
+    // fixed ASCII vocabulary.
+    for (const auto& n : update.new_notes) {
+        auto program = n.is_drum ? 128 : n.program;
+        std::cout << R"({"event":"note","program":)" << program
+                  << R"(,"label":")" << msl::instrumentLabel(program)
+                  << R"(","pitch":)" << n.pitch << R"(,"startUs":)" << micros(n.onset)
+                  << R"(,"endUs":)" << micros(n.offset) << "}\n";
+    }
+    std::cout << R"({"event":"progress","fraction":)" << update.progress
+              << R"(,"throughUs":)" << micros(update.finalized_through)
+              << R"(,"resumePoint":")" << hexPoint(update.resume_point) << "\"}" << std::endl;
+}
+
 // Only the model survives a job. Every recording gets fresh options, control
 // state, input, assembler and checkpoint. The standalone CLI stays one-shot.
 int transcribe(const std::filesystem::path& weights, const msl::LoadOptions& load,
                std::optional<msl::Transcriber>& model, Control& control,
                msl::TranscribeOptions& options) {
-    options.should_cancel = [&] { return control.pollDuty() < 0; };
     // Count is sent before any samples. A short read must never turn into
     // zero padding or a successful partial transcription.
     std::uint64_t count = 0;
@@ -183,31 +204,37 @@ int transcribe(const std::filesystem::path& weights, const msl::LoadOptions& loa
     if (const int code = loadModel(weights, load, model)) return code;
     const bool gpu = model->device().backend != "CPU";
     std::cout << R"({"event":"loaded","gpu":)" << (gpu ? "true" : "false") << "}" << std::endl;
-    if (!control.ready(gpu, Clock::duration::zero())) return fail(msl::Error::Cancelled);
-    auto started = Clock::now();
-    auto result = model->transcribe(audio, options, [&](const msl::TranscriptionUpdate& update) {
-        // Emit only finalized notes. All values except the label are numeric.
-        // Instrument labels come from the engine's fixed ASCII vocabulary.
-        for (const auto& n : update.new_notes) {
-            auto program = n.is_drum ? 128 : n.program;
-            std::cout << R"({"event":"note","program":)" << program
-                      << R"(,"label":")" << msl::instrumentLabel(program)
-                      << R"(","pitch":)" << n.pitch << R"(,"startUs":)" << micros(n.onset)
-                      << R"(,"endUs":)" << micros(n.offset) << "}\n";
+    // MuScriptor polls between decode steps and inside CPU graphs. Interrupt
+    // only this call, keeping the model and audio until the host closes stdin.
+    options.should_cancel = [&control] { return control.pollDuty() <= 0; };
+    size_t reported = 0;
+    while (control.ready(gpu, Clock::duration::zero())) {
+        const auto prior = reported;
+        std::string checkpoint;
+        auto started = Clock::now();
+        auto result = model->transcribe(audio, options, [&](const msl::TranscriptionUpdate& update) {
+            sendUpdate(update);
+            reported += update.new_notes.size();
+            // Both 100% updates belong to the final flush. Never replay it.
+            if (!std::cout || update.progress >= 1.0f)
+                return bool(std::cout) && control.pollDuty() >= 0;
+            checkpoint = update.resume_point;
+            if (!control.ready(gpu, Clock::now() - started)) return false;
+            started = Clock::now();
+            return true;
+        });
+        if (result) {
+            // A resumed call returns only the notes after its checkpoint.
+            std::cout << R"({"event":"done","count":)" << prior + result->size() << "}" << std::endl;
+            return 0;
         }
-        std::cout << R"({"event":"progress","fraction":)" << update.progress
-                  << R"(,"throughUs":)" << micros(update.finalized_through)
-                  << R"(,"resumePoint":")" << hexPoint(update.resume_point) << "\"}" << std::endl;
-        // Flush before waiting. Exclude prior idle time and never pace the
-        // final chunk or the assembler's last flush.
-        if (update.progress < 1.0f && !control.ready(gpu, Clock::now() - started))
-            return false;
-        started = Clock::now();
-        return bool(std::cout) && !options.should_cancel();
-    });
-    if (!result) return fail(result.error());
-    std::cout << R"({"event":"done","count":)" << result->size() << "}" << std::endl;
-    return 0;
+        if (result.error() != msl::Error::Cancelled || !control.interruptedByPause())
+            return fail(result.error());
+        // A second pause before the next update must preserve the same seed,
+        // including one restored from disk. ready() acknowledges after unwind.
+        if (!checkpoint.empty()) options.resume_from = std::move(checkpoint);
+    }
+    return fail(msl::Error::Cancelled);
 }
 
 bool lowGpuMemory(const msl::LoadOptions& load) {
@@ -227,7 +254,7 @@ int run(const std::vector<std::filesystem::path>& args) {
     static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
     // Session features can change without invalidating saved engine checkpoints.
     if (args.size() == 2 && args[1] == "--session-features") {
-        std::cout << "preload\n";
+        std::cout << "preload interruptible-pause\n";
         return 0;
     }
     const bool runtime = args.size() == 2 && args[1] == "--runtime";

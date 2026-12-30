@@ -40,6 +40,50 @@ fn notes(index: usize, start_us: u64) -> TrackDelta {
 }
 
 #[test]
+fn manual_pause_interrupts_preparation_but_respects_retention_after_load() {
+    use amp_core::transcription::ModelFile;
+    use std::time::Duration;
+
+    let temp = tempfile::tempdir().unwrap();
+    let c = Converter::new(temp.path().into());
+    let _slot = start(&c, true);
+    let file = temp.path().join("fixture");
+    let model = ModelFile::linked(file.clone(), "medium".into(), "r".into(), 1, "0".repeat(64));
+    let job = Job::new(&model, &file);
+    let now = Instant::now();
+    let should_release = |loaded, acknowledged| {
+        {
+            let mut slot = lock(&c.0.operation).unwrap();
+            let op = slot.as_mut().unwrap();
+            op.policy.can_pause = true;
+            op.policy.can_resume = true;
+            op.policy.manual = true;
+            op.policy.acknowledged = acknowledged;
+            op.loaded = loaded;
+        }
+        let shutdown = AtomicBool::new(false);
+        let mut next_check = now + Duration::from_secs(30);
+        c.observe_worker(&job, &shutdown, &mut next_check).unwrap();
+        shutdown.load(Ordering::Acquire)
+    };
+    let configure = |mode| {
+        c.configure(&serde_json::json!({"midiTranscription": {
+            "modelRetention": mode, "modelRetentionSeconds": 10
+        }}))
+    };
+    configure("adaptive");
+    assert!(should_release(false, None));
+    assert!(!should_release(true, None));
+    assert!(!should_release(true, Some(now)));
+    configure("custom");
+    assert!(!should_release(true, Some(now)));
+    assert!(should_release(true, Some(now - Duration::from_secs(11))));
+    configure("immediate");
+    assert!(!should_release(true, None));
+    assert!(should_release(true, Some(now)));
+}
+
+#[test]
 fn elapsed_time_counts_running_intervals_once_and_carries_the_remainder_across_attempts() {
     use std::time::Duration;
     let temp = tempfile::tempdir().unwrap();

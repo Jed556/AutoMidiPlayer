@@ -1,6 +1,7 @@
 use super::*;
 
 const LOADED: &str = r#"{"event":"loaded","gpu":false}"#;
+const PAUSED: &str = r#"{"event":"paused"}"#;
 const NOTE: &str = r#"{"event":"note","program":0,"label":"acoustic_piano","pitch":60,"startUs":500,"endUs":1000}"#;
 const CHUNK: &str = r#"{"event":"progress","fraction":0.5,"throughUs":500}"#;
 const END: &str = r#"{"event":"progress","fraction":1,"throughUs":1000}"#;
@@ -15,7 +16,10 @@ fn only_complete_ordered_worker_results_can_be_exported() {
     let ok = decode(&[LOADED, CHUNK, NOTE, END, DONE]).unwrap();
     assert_eq!(ok.tracks[0].name, "Acoustic Piano");
     assert_eq!(ok.tracks[0].notes.len(), 1);
+    let resumed = decode(&[LOADED, PAUSED, NOTE, CHUNK, PAUSED, PAUSED, END, DONE]).unwrap();
+    assert_eq!(resumed, ok);
     for malformed in [
+        vec![LOADED, NOTE, PAUSED, END, DONE],
         vec![NOTE, END, DONE],
         vec![LOADED, NOTE, END],
         vec![LOADED, END, DONE],
@@ -290,6 +294,55 @@ fn session_reuses_model_only_and_recovers_from_idle_exit() {
     });
     assert!(matches!(stopped, Err(TranscriptionError::Cancelled)));
     assert!(!session.check_idle());
+}
+
+#[test]
+#[ignore = "requires a staged worker, Medium and a multi-chunk probe with notes"]
+fn pause_interrupts_decode_and_reuses_the_last_complete_update() {
+    let (worker, model, audio) = fixture();
+    let mut job = Job::new(&model, &audio);
+    // Allow time for the control pipe to deliver a pause inside a real chunk.
+    job.device = Device::Cpu;
+    job.threads = NonZeroUsize::new(4);
+    let cancel = AtomicBool::new(false);
+    let mut session = WorkerSession::new(std::sync::Arc::default());
+    let mut chunks = 0;
+    let mut pauses = Vec::new();
+    let mut after_notes = None;
+    let interrupt = || {
+        thread::sleep(Duration::from_millis(80));
+        job.set_paused(true);
+    };
+    let resumed = session
+        .transcribe(&worker, &job, None, &cancel, |event| match event {
+            Progress::Loaded { .. } => interrupt(),
+            Progress::Chunk {
+                tracks, fraction, ..
+            } => {
+                chunks += 1;
+                if after_notes.is_none() && fraction < 1. && !tracks.is_empty() {
+                    after_notes = Some(chunks);
+                    interrupt();
+                }
+            }
+            Progress::Paused => {
+                pauses.push(chunks);
+                job.set_paused(false);
+                if pauses.len() == 2 {
+                    // Interrupt the retry before it can replace the checkpoint.
+                    interrupt();
+                }
+            }
+            _ => {}
+        })
+        .unwrap();
+    let at = after_notes.expect("use a probe with notes before the last chunk");
+    assert_eq!(pauses, [0, at, at]);
+    let reference = session
+        .transcribe(&worker, &job, None, &cancel, |_| {})
+        .unwrap();
+    assert!(session.reused());
+    assert_eq!(resumed, reference);
 }
 
 #[test]

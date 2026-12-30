@@ -43,7 +43,7 @@ test('desktop and portable builds stage a clean checkout once, then reuse the se
 test('helper validation needs a compatible protocol, CPU fallback and instrument list without weights', () => {
   const replies = {
     '--engine-id': engineId, '--devices': '0  Vulkan  GPU\n1  CPU  CPU', '--instruments': 'acoustic_piano\ndrums',
-    '--session-features': 'preload',
+    '--session-features': 'preload interruptible-pause',
     '--runtime': engineId + '\nacoustic_piano drums \n0  Vulkan  GPU\n1  CPU  CPU',
   };
   const probe = output => probeWorker('/package/amp-muscriptor', (path, [arg]) => {
@@ -53,6 +53,7 @@ test('helper validation needs a compatible protocol, CPU fallback and instrument
   probe(replies);
   assert.throws(() => probe({ ...replies, '--engine-id': 'muscriptor/stale/amp-2' }), /Incompatible/);
   assert.throws(() => probe({ ...replies, '--session-features': '' }), /preloading/);
+  assert.throws(() => probe({ ...replies, '--session-features': 'preload' }), /interruptible pause/);
   assert.throws(() => probeWorker('/package/amp-muscriptor', (_path, [arg]) => {
     if (arg === '--session-features') throw new Error('unknown argument');
     return replies[arg];

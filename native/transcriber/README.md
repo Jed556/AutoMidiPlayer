@@ -18,7 +18,7 @@ Reopening unfinished work prepares the saved model revision and processing devic
 
 ### Pause, continue and recover a draft
 
-Use **Pause** beside the model picker to pause transcription. The player’s **Pause** button only pauses listening. **Pausing…** means the worker is finishing a step. Once paused, **Continue** starts from the last saved update. A manual pause stays paused until you continue it, even after starting AMP again.
+Use **Pause** beside the model picker to pause transcription. The player’s **Pause** button only pauses listening. Local models keep the notes already shown and interrupt the unfinished section. **Continue** picks up from the last saved update, or from the beginning if you paused before the first update. A manual pause stays paused until you continue it, even after starting AMP again.
 
 - AMP runs one transcription at a time. You can browse any draft while another runs. To switch jobs, choose whether to pause the current version or return to it. A job without recovery needs to stop before another can start. **Stop** discards the unfinished result after confirmation. Earlier versions keep their notes and Save selections.
 - After an interruption, select the draft and version and choose **Continue**. AMP may redo an incomplete step. You can start a **New version** with different settings and keep the existing one.
@@ -202,7 +202,7 @@ After changing the reader, rebuild the staged worker before packaging. For a Win
 
 AMP checks byte length and SHA-256 before starting the fixed sibling worker. Its arguments are the weights path, thread count, device, duty target, optional `--resume` and optional instrument groups. When resuming, standard input begins with a little-endian unsigned 32-bit length and the matching binary engine state. Every invocation then reads a little-endian unsigned 64-bit sample count and mono little-endian float32 samples.
 
-The host keeps the pipe open until completion. A subsequent byte of zero requests a pause between chunks. The worker acknowledges the pause after emitting the preceding updates. Bytes 1 through 100 resume or adjust duty, with 100 ending a pacing wait. Closing the pipe cancels the worker. `--engine-id` identifies the engine and protocol revision.
+The host keeps the pipe open until completion. A subsequent byte of zero interrupts decoding at the next cancellation check. The worker sends `paused` after all completed updates and keeps the model and audio until the host releases them. Bytes 1 through 100 resume from the last complete update or adjust duty, with 100 ending a pacing wait. Closing the pipe cancels the worker. `--engine-id` identifies the engine and protocol revision. `--session-features` reports `interruptible-pause` independently of the checkpoint format.
 
 The desktop service stores note changes and their engine resume point together in `converter/checkpoints`. It advances the draft cursor only after writing the update. Recovery verifies the chain, original file digest, model identity, engine and conversion settings. The final assembly has no restart token, so the previous checkpoint remains available until the completed result is saved.
 

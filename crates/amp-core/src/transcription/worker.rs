@@ -234,7 +234,7 @@ impl<'a> Job<'a> {
         Ok(())
     }
 
-    /// Suspend between chunks while the worker remains alive.
+    /// Interrupt the current chunk and keep the worker at its last completed update.
     pub fn set_paused(&self, paused: bool) {
         let mut current = self.pause_generation.load(Ordering::Relaxed);
         while (current & 1 != 0) != paused {

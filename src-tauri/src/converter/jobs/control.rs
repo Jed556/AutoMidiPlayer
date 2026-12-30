@@ -1,5 +1,5 @@
 use super::*;
-use crate::converter::protection::{Plan, Reason, Routes};
+use crate::converter::protection::{Plan, Routes};
 use std::time::{Duration, Instant};
 
 #[derive(Deserialize)]
@@ -165,10 +165,13 @@ impl Converter {
         let paused = policy
             .acknowledged
             .filter(|_| policy.manual && policy.can_resume);
+        // Verification and loading have no new notes or ready model to retain.
+        // Abort preparation now and let the supervisor wait on the saved seed.
+        let pause_before_load = plan.reason.is_some() && policy.can_resume && !active.loaded;
         let stop = active.cancel.load(Ordering::Acquire)
             || policy.reload
-            || plan.unload
-                && (confirmed || (plan.reason != Some(Reason::Manual) && !active.loaded));
+            || pause_before_load
+            || (plan.unload && confirmed);
         drop(slot);
         if stop || paused.is_some_and(|since| self.release_paused(since, next_check)) {
             shutdown.store(true, Ordering::Release);
