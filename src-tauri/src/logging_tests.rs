@@ -1,6 +1,68 @@
 use super::*;
 
 #[test]
+fn release_logs_drop_decoder_and_redraw_chatter_but_keep_actionable_diagnostics() {
+    let mp3 = "symphonia_bundle_mp3::layer3";
+    let underflow = "mpa: invalid main_data_begin, underflow by 450 bytes";
+    for (target, level, message, filtered) in [
+        (
+            "tao::platform_impl::platform::event_loop::runner",
+            Level::Debug,
+            "NewEvents emitted",
+            true,
+        ),
+        (
+            "symphonia_core::formats::probe",
+            Level::Debug,
+            "selected format reader",
+            true,
+        ),
+        (
+            "symphonia_metadata::utils::images",
+            Level::Debug,
+            "detecting format of image",
+            true,
+        ),
+        (
+            "symphonia_bundle_flac::demuxer",
+            Level::Info,
+            "seeking to frame_ts=1",
+            true,
+        ),
+        (
+            "symphonia_bundle_mp3::demuxer",
+            Level::Info,
+            "using xing header for duration",
+            true,
+        ),
+        (mp3, Level::Warn, underflow, true),
+        (mp3, Level::Error, underflow, false),
+        (mp3, Level::Warn, "invalid frame", false),
+        ("tao::window", Level::Warn, "window unavailable", false),
+        ("transcription", Level::Info, "Transcription started", false),
+        (
+            "amp_core::player::note_diagnostics",
+            Level::Info,
+            "note",
+            false,
+        ),
+    ] {
+        let check = |debug| {
+            release_noise(
+                &Record::builder()
+                    .target(target)
+                    .level(level)
+                    .args(format_args!("{message}"))
+                    .build(),
+                debug,
+            )
+        };
+        assert!(!check(true), "{target} {message}");
+        assert_eq!(check(false), filtered, "{target} {message}");
+    }
+}
+
+#[test]
 fn test_channel_resolution() {
     assert_eq!(diagnostic_channel("amp_core::player::note_diagnostics"), Some(LogChannel::InputOutput));
     assert_eq!(diagnostic_channel("amp_core::player::scheduler_diagnostics"), Some(LogChannel::Scheduler));

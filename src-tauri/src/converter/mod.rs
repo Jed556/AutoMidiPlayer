@@ -289,6 +289,13 @@ impl Converter {
                 )),
             }
         }
+        // One summary per import, without recording names or source paths.
+        if !output.ids.is_empty() {
+            log::info!(target: "transcription", "Audio loaded (files: {})", output.ids.len());
+        }
+        if !output.errors.is_empty() {
+            log::warn!(target: "transcription", "Audio import failed (files: {})", output.errors.len());
+        }
         output
     }
 }

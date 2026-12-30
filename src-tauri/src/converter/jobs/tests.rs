@@ -40,6 +40,39 @@ fn notes(index: usize, start_us: u64) -> TrackDelta {
 }
 
 #[test]
+fn stage_logs_skip_ticks_and_recognize_warm_and_cold_resumes() {
+    let temp = tempfile::tempdir().unwrap();
+    let c = Converter::new(temp.path().into());
+    let _slot = start(&c, true);
+    let mut p = c.progress().unwrap().unwrap();
+    for (stage, expected) in [
+        ("downloading", Some("Downloading model")),
+        ("verifying", None),
+        ("loading", None),
+        ("running", Some("Transcription started")),
+        ("pausing", Some("Pausing transcription")),
+        ("paused", Some("Transcription paused")),
+        ("running", Some("Transcription resumed")),
+    ] {
+        assert_eq!(p.stage_message(stage), expected);
+        p.set_stage(stage);
+        assert_eq!(p.stage_message(stage), None);
+    }
+    p.set_stage("loading");
+    p.elapsed_ms = Some(250);
+    assert_eq!(p.stage_message("running"), Some("Transcription resumed"));
+    p.elapsed_ms = None;
+    p.fraction = 0.25;
+    assert_eq!(p.stage_message("running"), Some("Transcription resumed"));
+    assert_eq!(
+        p.stage_message("cancelling"),
+        Some("Stopping transcription")
+    );
+    p.version_id = None;
+    assert_eq!(p.stage_message("cancelling"), None);
+}
+
+#[test]
 fn manual_pause_interrupts_preparation_but_respects_retention_after_load() {
     use amp_core::transcription::ModelFile;
     use std::time::Duration;

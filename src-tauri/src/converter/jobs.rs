@@ -79,6 +79,43 @@ pub struct Progress {
     pub live: Option<Summary>,
 }
 
+impl Progress {
+    // Policy checks run every 20 ms. Only announce a change of state, never a
+    // timer tick, new batch of notes, or transfer percentage.
+    fn set_stage(&mut self, stage: &'static str) {
+        if let Some(message) = self.stage_message(stage) {
+            log::info!(target: "transcription", "{message}");
+        }
+        self.stage = stage;
+    }
+
+    fn stage_message(&self, stage: &str) -> Option<&'static str> {
+        if self.stage == stage {
+            return None;
+        }
+        Some(match stage {
+            "downloading" => "Downloading model",
+            "uploading" => "Uploading audio",
+            // After an unload the previous stage is loading. A pause before
+            // the first checkpoint can leave elapsed time but no progress.
+            "running"
+                if matches!(self.stage, "paused" | "pausing")
+                    || self.fraction > 0.
+                    || self.elapsed_ms.is_some_and(|ms| ms > 0) =>
+            {
+                "Transcription resumed"
+            }
+            "running" => "Transcription started",
+            "pausing" => "Pausing transcription",
+            "paused" => "Transcription paused",
+            "cancelling" if self.version_id.is_some() => "Stopping transcription",
+            // The worker reports actual model loads separately, including
+            // preloads, which can happen without an active transcription.
+            _ => return None,
+        })
+    }
+}
+
 pub(super) struct Active {
     progress: Progress,
     running_since: Option<Instant>,
@@ -125,7 +162,7 @@ impl Active {
     fn request_stop(&mut self) {
         self.cancel.store(true, Ordering::Release);
         self.time_running(false, Instant::now());
-        self.progress.stage = "cancelling";
+        self.progress.set_stage("cancelling");
     }
 
     fn begin_version(
@@ -236,8 +273,8 @@ impl Converter {
     fn report(&self, stage: &'static str, fraction: f32, device: Option<String>) {
         if let Ok(mut op) = self.0.operation.lock() {
             if let Some(active) = op.as_mut().filter(|a| !a.cancel.load(Ordering::Relaxed)) {
-                active.progress.stage = stage;
                 active.progress.fraction = fraction;
+                active.progress.set_stage(stage);
                 active.loaded = stage == "running";
                 active.time_running(active.loaded, Instant::now());
                 if device.is_some() {
@@ -470,6 +507,7 @@ impl Converter {
                 store.prune_unused()
             })
             .await?;
+            log::info!(target: "transcription", "Model downloaded");
         }
         if converting {
             let c = self.clone();
@@ -595,7 +633,7 @@ impl Converter {
                     return Err("Conversion cancelled.".into());
                 }
                 if let Some(active) = slot.as_mut() {
-                    active.progress.stage = "verifying";
+                    active.progress.set_stage("verifying");
                     active.progress.fraction = 0.;
                 }
             }

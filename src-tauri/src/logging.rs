@@ -397,6 +397,27 @@ pub fn open_logs_folder() -> Result<(), String> {
 /// Custom log::Log implementation that dispatches to our multi-channel file logger
 pub struct AmpLogger;
 
+// Decoder probes, seeks and window event-loop traces repeat during routine
+// playback. Keep them in development without formatting each one in releases.
+fn release_noise(record: &Record<'_>, debug_build: bool) -> bool {
+    if debug_build || record.level() == Level::Error {
+        return false;
+    }
+    let target = record.target();
+    if record.level() == Level::Warn {
+        // Seeking into an MP3 can start before the bit reservoir is filled.
+        // Keep other decoder warnings, including malformed audio diagnostics.
+        return target == "symphonia_bundle_mp3::layer3"
+            && record
+                .args()
+                .to_string()
+                .starts_with("mpa: invalid main_data_begin, underflow by ");
+    }
+    target.starts_with("symphonia_")
+        || target.starts_with("symphonia::")
+        || target.starts_with("tao::")
+}
+
 fn diagnostic_channel(target: &str) -> Option<LogChannel> {
     match target {
         "amp_core::player::note_diagnostics" => Some(LogChannel::InputOutput),
@@ -428,7 +449,7 @@ impl log::Log for AmpLogger {
     }
 
     fn log(&self, record: &Record) {
-        if !self.enabled(record.metadata()) {
+        if !self.enabled(record.metadata()) || release_noise(record, cfg!(debug_assertions)) {
             return;
         }
 

@@ -117,9 +117,16 @@ impl Converter {
                 Ok(())
             }
         };
-        let confirmed = matches!(current.status, Status::Paused | Status::Stopped);
+        let status = current.status.clone();
         store.save(&draft)?;
-        if confirmed {
+        match status {
+            Status::Complete => log::info!(target: "transcription", "Transcription completed"),
+            Status::Stopped => log::info!(target: "transcription", "Transcription stopped"),
+            Status::Interrupted => log::warn!(target: "transcription", "Transcription interrupted"),
+            Status::Failed => log::error!(target: "transcription", "Transcription failed"),
+            _ => {}
+        }
+        if matches!(status, Status::Paused | Status::Stopped) {
             if let Some(active) = lock(&self.0.operation)?.as_ref() {
                 active.confirmed.store(true, Ordering::Release);
             }

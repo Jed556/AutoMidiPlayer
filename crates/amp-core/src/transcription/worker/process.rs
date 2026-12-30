@@ -166,6 +166,7 @@ impl WorkerSession {
                 }
                 if let Ok(mut process) = Process::spawn(&path, &model, device, None) {
                     if process.preload(&stop).is_ok() {
+                        mark_loaded(&mut process.loaded);
                         let _ = send.send(process);
                     }
                 }
@@ -276,7 +277,17 @@ struct Process {
     stdout: ChildStdout,
     diagnostics: Option<JoinHandle<String>>,
     framed: bool,
+    loaded: bool,
     initial: (u8, usize),
+}
+
+// A preloaded worker acknowledges each new recording, even when it still
+// has the same weights. Log residency once for the lifetime of this process.
+fn mark_loaded(loaded: &mut bool) {
+    if !*loaded {
+        *loaded = true;
+        log::info!(target: "transcription", "Model loaded");
+    }
 }
 
 impl Drop for Process {
@@ -288,6 +299,9 @@ impl Drop for Process {
         let _ = self.child.wait();
         if let Some(diagnostics) = self.diagnostics.take() {
             let _ = diagnostics.join();
+        }
+        if self.loaded {
+            log::info!(target: "transcription", "Model unloaded");
         }
     }
 }
@@ -332,6 +346,9 @@ impl Process {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| TranscriptionError::Start(worker.to_owned(), e))?;
+        if standalone.is_none() {
+            log::info!(target: "transcription", "Loading model");
+        }
         let mut stderr = child.stderr.take().unwrap();
         let diagnostics = thread::spawn(move || {
             let mut bytes = Vec::new();
@@ -345,6 +362,7 @@ impl Process {
             diagnostics: Some(diagnostics),
             child,
             framed: standalone.is_none(),
+            loaded: false,
             initial,
         })
     }
@@ -407,9 +425,17 @@ impl Process {
             .ok_or_else(|| protocol("worker input closed"))?;
         let child = &mut self.child;
         let stdout = &mut self.stdout;
+        let loaded = &mut self.loaded;
         thread::scope(|scope| {
-            let events =
-                scope.spawn(move || read_result(stdout, duration, job.resume, notify, framed));
+            let events = scope.spawn(move || {
+                let mut forward = |event| {
+                    if framed && matches!(event, Progress::Loaded { .. }) {
+                        mark_loaded(loaded);
+                    }
+                    notify(event);
+                };
+                read_result(stdout, duration, job.resume, &mut forward, framed)
+            });
             let input = scope.spawn(move || {
                 pipe.write_all(&header)?;
                 input.send(pipe, cancel)

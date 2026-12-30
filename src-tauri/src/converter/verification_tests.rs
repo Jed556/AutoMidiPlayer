@@ -107,6 +107,82 @@ fn playback(label: &str, font: &Arc<SoundFont>) {
 }
 
 #[test]
+#[ignore = "requires a packaged worker, installed Medium and a generated signal"]
+fn real_desktop_transcription_logs_follow_model_lifetime() {
+    // The logger is process-global. Keep this test's files and settings isolated
+    // from both the user's profile and other tests.
+    const ROOT: &str = "AMP_TEST_TRANSCRIPTION_LOG_ROOT";
+    let Some(root) = std::env::var_os(ROOT) else {
+        let root = tempfile::tempdir().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--ignored",
+                "--nocapture",
+                "real_desktop_transcription_logs_follow_model_lifetime",
+            ])
+            .env(ROOT, root.path());
+        #[cfg(windows)]
+        child.env("LOCALAPPDATA", root.path());
+        #[cfg(target_os = "macos")]
+        child.env("HOME", root.path());
+        #[cfg(not(any(windows, target_os = "macos")))]
+        child.env("XDG_DATA_HOME", root.path());
+        assert!(child.status().unwrap().success());
+        return;
+    };
+
+    assert!(crate::logging::get_appdata_dir().starts_with(root));
+    crate::logging::init_logger(crate::logging::ALL_STEPS_VERBOSITY, false).unwrap();
+    let (_temp, c, medium, key) = desktop_fixture();
+    c.configure(&json!({}));
+    c.0.startup.visibility(true);
+    block_on(c.prepare(
+        Some(
+            serde_json::from_value(json!({"modelId": medium.id, "sha256": medium.sha256})).unwrap(),
+        ),
+        Some(serde_json::from_value(json!({"draftId": key})).unwrap()),
+    ))
+    .unwrap();
+    for _ in 0..2 {
+        block_on(c.execute(probe_request(&key, &medium, None), Processing::default())).unwrap();
+    }
+    c.configure(&json!({"midiTranscription":{"modelRetention":"immediate"}}));
+    // Check the physical file in both build profiles. A normal seek has one
+    // warning that is intentionally quiet in release builds.
+    log::debug!(target: "tao::platform_impl::platform::event_loop::runner", "NewEvents emitted without explicit RedrawEventsCleared");
+    log::warn!(target: "symphonia_bundle_mp3::layer3", "mpa: invalid main_data_begin, underflow by 450 bytes");
+    log::warn!(target: "symphonia_core::formats::probe", "skipped 32 bytes of junk at 0");
+    let log = fs::read_to_string(crate::logging::get_primary_log_path()).unwrap();
+    let events: Vec<_> = log
+        .lines()
+        .filter_map(|line| line.split_once("[transcription] ").map(|(_, event)| event))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            "Audio loaded (files: 1)",
+            "Verifying model",
+            "Loading model",
+            "Model loaded",
+            "Transcription started",
+            "Transcription completed",
+            "Transcription started",
+            "Transcription completed",
+            "Model unloaded",
+        ]
+    );
+    assert!(log.contains("skipped 32 bytes of junk at 0"));
+    for diagnostic in [
+        "NewEvents emitted",
+        "invalid main_data_begin",
+        "selected format reader",
+    ] {
+        assert_eq!(log.contains(diagnostic), cfg!(debug_assertions), "{log}");
+    }
+}
+
+#[test]
 #[ignore = "requires a packaged worker, Medium, a generated signal and free memory"]
 fn real_desktop_preload_is_optional_and_hands_off_without_transcribing() {
     let (_temp, c, medium, key) = desktop_fixture();

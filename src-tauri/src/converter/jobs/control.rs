@@ -111,21 +111,21 @@ impl Converter {
         p.unloaded = cold && plan.reason.is_some();
         if !active.cancel.load(Ordering::Acquire) {
             if plan.reason.is_some() {
-                p.stage = if cold || policy.acknowledged.is_some() {
+                p.set_stage(if cold || policy.acknowledged.is_some() {
                     "paused"
                 } else {
                     "pausing"
-                };
+                });
             } else {
                 policy.acknowledged = None;
                 // With new settings, wait for the replacement worker's own
                 // loading event. The old one is still shutting down here.
                 if !reloading && matches!(p.stage, "paused" | "pausing") {
-                    p.stage = if cold || !active.loaded {
+                    p.set_stage(if cold || !active.loaded {
                         "loading"
                     } else {
                         "running"
-                    };
+                    });
                 }
             }
         }

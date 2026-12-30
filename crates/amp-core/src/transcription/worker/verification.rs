@@ -103,6 +103,7 @@ impl ModelVerifier {
             return Ok(());
         }
         *cached = None;
+        log::info!(target: "transcription", "Verifying model");
         model.verify_file(&mut file, cancel)?;
         if let Some(stamp) = before {
             // A rename can change the path without changing the open handle.
