@@ -15,7 +15,7 @@
   import { noteGrowth } from '../../utils/noteGrowth';
   import { appendedNotes, noteStart, noteDuration } from '../../utils/noteIndex';
   import { getNoteTextColor } from '../../utils/noteAppearance';
-  import { PianoStrikeEffects, type PianoStrike } from './pianoStrikeEffects';
+  import { PianoKeyWindow, PianoStrikeEffects, type PianoStrike } from './pianoStrikeEffects';
   import { StudioZoom } from './studioZoom';
   import type { RollNote, KeyChangeMarker } from '$shared/types/midi';
   import MarkerActionPopup from './MarkerActionPopup.svelte';
@@ -71,6 +71,7 @@
   let overlayCanvas: HTMLCanvasElement;
   let overlayCtx: CanvasRenderingContext2D | null = null;
   let strikeEffects: PianoStrikeEffects | null = null;
+  const keyWindow = new PianoKeyWindow();
   let reducedMotion = $state(false);
   const effectsEnabled = $derived(!settingsStore.settings.reducePianoRollEffects && !animationStore.isOff && !reducedMotion);
   let motionQuery: MediaQueryList | null = null;
@@ -88,6 +89,8 @@
     if (document.hidden) {
       cancelAnimationFrame(animFrameId);
       animFrameId = 0;
+      keyWindow.reset();
+      preview?.activeTrackIds.clear();
       strikeEffects?.clear();
     } else {
       dirty = true;
@@ -108,6 +111,7 @@
   let overlayDirty = true;
   let renderedTime = NaN;
   let renderedTracks: StudioRenderTrack[] | undefined;
+  const heldTrackIds = new Set<number>();
   // While the playhead is still, keep existing pixels and repaint just the
   // source-time range touched by new notes, including overlaps in other layers.
   let damagedLeft = Infinity;
@@ -178,7 +182,14 @@
     }, 250);
   });
   $effect(() => {
-    uiStore.activeTab;
+    uiStore.activeTab; transport.activeSong?.id; preview?.versionId; transport.seekRevision;
+    keyWindow.reset();
+    strikeEffects?.clear();
+    dirty = true;
+    requestPaint();
+  });
+
+  $effect(() => {
     zoomX; zoomY; scrollX; scrollY; isLockedToPlayhead;
     themeStore.themeProgress; themeStore.accentColor;
     highlightedTrackIndex; animationStore.durationMs; reducedMotion; effectsEnabled; hoveredTarget;
@@ -731,7 +742,10 @@
     }
 
     // 4. Draw Notes from all enabled tracks & determine active key colors
+    const playing = transport.isPlaying && !transport.isScrubbing;
+    keyWindow.update(renderTime, playing, preview?.playbackSpeed ?? playbackStore.enginePlaybackSpeed);
     const activePitchColors = new Map<number, string>();
+    heldTrackIds.clear();
     const strikes = effectsEnabled ? new Map<number, PianoStrike>() : null;
     const strikeX = isLockedToPlayhead ? KEY_WIDTH : KEY_WIDTH + renderTime * zoomX - scrollX;
 
@@ -756,9 +770,10 @@
     }
     for (const track of layeredTracks) {
       if (track.muted) continue;
-      for (const note of track.between(renderTime, renderTime)) {
+      for (const note of track.between(keyWindow.from, renderTime)) {
+        if (!keyWindow.active(noteStart(note), noteDuration(note))) continue;
         const pitch = note.pitch ?? note.noteNumber;
-        if (renderTime >= noteStart(note) + noteDuration(note)) continue;
+        if (preview) heldTrackIds.add(track.index);
         activePitchColors.set(pitch, track.color);
         if (!strikes) continue;
         const y = (MAX_PITCH - pitch + 0.5) * zoomY - scrollY;
@@ -784,6 +799,7 @@
         }
       }
     }
+    preview?.updateActiveTracks(heldTrackIds);
     // Draw the hovered note last, including above overlaps within its own track.
     if (hover) drawNote(ctx, hover.note, hover.track, renderTime);
     ctx.restore();
@@ -881,7 +897,7 @@
     ctx.stroke();
 
     if (strikes) {
-      strikeEffects?.update([...strikes.values()], renderTime, transport.isPlaying && !transport.isScrubbing, tp > 0.5);
+      strikeEffects?.update([...strikes.values()], renderTime, playing, tp > 0.5);
       strikeEffects?.draw(performance.now());
     }
 
@@ -1422,6 +1438,7 @@
 
   onDestroy(() => {
     mounted = false;
+    preview?.activeTrackIds.clear();
     document.removeEventListener('visibilitychange', visibilityChanged);
     cancelZoomAnimations();
     motionQuery?.removeEventListener('change', handleMotionChange);

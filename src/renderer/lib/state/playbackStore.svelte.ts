@@ -337,6 +337,7 @@ class PlaybackStore {
   private seekTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingSeekCompletions: (() => void)[] = [];
   isScrubbing = $state(false);
+  seekRevision = $state(0);
 
   cancelSeekAnim() {
     this.pendingSeek = null;
@@ -1782,6 +1783,7 @@ class PlaybackStore {
   }
 
   async seek(seconds: number, _options?: { immediate?: boolean }) {
+    this.seekRevision++;
     const target = Math.max(0, Math.min(this.durationSeconds, seconds));
     this.currentTimeSeconds = target;
     const id = this.positionGate.requestSeek();

@@ -18,6 +18,52 @@ import { trackOffsets, trackRows, trackWindow } from '../src/renderer/lib/utils/
 import { projectNoteTiming } from '../src/renderer/lib/utils/noteTiming.ts';
 import { StudioZoom } from '../src/renderer/lib/components/Studio/studioZoom.ts';
 import { TimelineReveal } from '../src/renderer/lib/components/Studio/timelineReveal.ts';
+import { PianoKeyWindow } from '../src/renderer/lib/components/Studio/pianoStrikeEffects.ts';
+
+test('the piano roll catches taps between frames and keeps short keys visible at any playback speed', () => {
+  for (const speed of [0.25, 1, 4]) {
+    const keys = new PianoKeyWindow();
+    const taps = [note('tap', 105 * speed, 2 * speed), note('zero', 109 * speed, 0),
+      note('held', 70 * speed, 200 * speed), note('later', 320 * speed, 10)];
+    const index = createNoteIndex(taps);
+    function active(ms) {
+      const time = ms * speed / 1000;
+      keys.update(time, true, speed);
+      return [...index.between(keys.from, time)]
+        .filter(n => keys.active(n.startMs / 1000, n.lengthMs / 1000)).map(n => n.id);
+    }
+    assert.deepEqual(active(100), ['held']);
+    assert.deepEqual(active(116), ['held', 'tap', 'zero']);
+    assert.deepEqual(active(150), ['held', 'tap', 'zero']);
+    assert.deepEqual(active(175), ['held']);
+    assert.deepEqual(active(271), []);
+    assert.deepEqual(active(402), ['later'], 'the next frame catches a missed attack even after a long frame');
+    assert.deepEqual(active(418), [], 'no repeated hit after advancing');
+    assert.equal(taps[0].lengthMs, 2 * speed);
+  }
+});
+
+test('the key flash never sweeps through seeks, paused frames, clock jumps or song changes', () => {
+  const keys = new PianoKeyWindow();
+  keys.update(0.1, true, 1);
+  keys.update(0.12, true, 1);
+  assert.equal(keys.active(0.105, 0.002), true);
+  keys.update(0.12, false, 1);
+  assert.equal(keys.active(0.105, 0.002), false);
+  assert.equal(keys.active(0.1, 0.2), true, 'still show sustained notes at a paused cursor');
+  keys.update(0.13, true, 1);
+  assert.equal(keys.active(0.105, 0.002), false);
+  keys.reset();
+  keys.update(0.18, true, 1);
+  assert.equal(keys.active(0.17, 0.001), false);
+  keys.update(0.08, true, 1);
+  assert.equal(keys.active(0.07, 0.001), false);
+  keys.update(1, true, 1);
+  assert.equal(keys.active(0.99, 0.001), false);
+  keys.update(1.01, true, 4);
+  assert.equal(keys.active(0.99, 0.001), false, 'accelerating does not revive a past tap');
+  assert.equal(keys.active(1.02, 0.1), false);
+});
 
 test('a fast timeline batch preserves the current reveal position and speed', () => {
   const reveal = new TimelineReveal();

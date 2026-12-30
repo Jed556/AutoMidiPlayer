@@ -8,6 +8,7 @@ import { compile, compileModule } from 'svelte/compiler';
 import { proxy } from 'svelte/internal/client';
 import * as server from 'svelte/internal/server';
 import { render } from 'svelte/server';
+import { SvelteSet } from 'svelte/reactivity';
 import { enUS } from '../src/renderer/lib/i18n/locales/en-US.ts';
 import { zhCN } from '../src/renderer/lib/i18n/locales/zh-CN.ts';
 import * as midiImport from '../src/renderer/lib/utils/midiImport.ts';
@@ -93,6 +94,7 @@ async function harness(overrides = {}) {
     ...overrides,
   };
   const mocks = {
+    'svelte/reactivity': { SvelteSet },
     '../backend': { api: { converter } },
     '../components/Converter/presentation': presentation,
     '../components/Converter/UploadConsent.svelte': { default: () => {} },
@@ -1065,6 +1067,56 @@ test('dialogs with a dismissal in the footer omit the X and keep other header ac
   assert.match(action({ confirmButton }), /WindowClose/);
   assert.match(action({ body: 'Notice' }), /WindowClose/);
   assert.match(action({ cancelButton: { text: 'Cancel' }, hideFooter: true }), /WindowClose/);
+});
+
+test('Transcribe highlights active notes in Song and MIDI, respecting mute, Solo, rests and pause', async t => {
+  const { store } = await reviewHarness();
+  const player = store.transport;
+  t.after(() => player.pause());
+  const Card = loadControl('Converter/TrackCard.svelte', {
+    converter: store, t: key => key, instrumentName: presentation.instrumentName,
+    Button() {}, Slider() {},
+  });
+  function lit() {
+    return store.mixControls.flatMap((_, index) => {
+      const { body } = render(Card, { props: {
+        track: { index, notes: [] }, part: { name: 'Piano' }, highlight: 0,
+      } });
+      return /class="track [^"]*\bplaying\b/.test(body) ? [index] : [];
+    });
+  }
+  const held = (...ids) => player.updateActiveTracks(new Set(ids));
+  held(0);
+  assert.deepEqual(lit(), [], 'a selected or paused card is not sounding');
+  await player.togglePlay();
+  await settle();
+  held(0, 1);
+  assert.deepEqual(lit(), [0, 1]);
+  held(1);
+  assert.deepEqual(lit(), [1]);
+  held();
+  assert.deepEqual(lit(), [], 'a rest clears the last note');
+  held(0, 1);
+  player.setMix(0);
+  assert.deepEqual(lit(), [0, 1], 'Song only still follows the detected notes');
+  player.setMix(50);
+  store.updatePart(0, { muted: true });
+  assert.deepEqual(lit(), [1]);
+  store.updatePart(0, { muted: false, save: false });
+  assert.deepEqual(lit(), [0, 1], 'Save does not affect playback');
+  await store.openComparison();
+  held(0, 2);
+  assert.deepEqual(lit(), [0, 2]);
+  store.updatePart(2, { solo: true });
+  assert.deepEqual(lit(), [2]);
+  player.beginScrub();
+  held(2);
+  assert.deepEqual(lit(), []);
+  player.endScrub();
+  held(2);
+  assert.deepEqual(lit(), [2]);
+  await player.pause();
+  assert.deepEqual(lit(), []);
 });
 
 test('mute and solo zero the fader and restore previous levels independently, including in Combine', async () => {

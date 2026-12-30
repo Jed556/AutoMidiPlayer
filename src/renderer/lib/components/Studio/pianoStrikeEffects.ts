@@ -1,3 +1,32 @@
+// Key feedback has a minimum visible attack in real time. The note rectangles,
+// audio and MIDI keep their source durations, including zero-length Studio taps.
+const KEY_FLASH_SECONDS = 0.06;
+
+export class PianoKeyWindow {
+  private time = NaN;
+  private playing = false;
+  from = 0;
+
+  reset() {
+    this.time = NaN;
+  }
+
+  update(time: number, playing: boolean, speed: number) {
+    const elapsed = (time - this.time) / speed;
+    // Include attacks crossed since the last paint, even on a dropped frame.
+    // Don't replay old notes across a clock jump or revive taps on a speed change.
+    this.from = playing && elapsed >= 0 && elapsed <= 0.25
+      ? Math.max(this.from, Math.min(this.time, time - KEY_FLASH_SECONDS * speed))
+      : time;
+    this.time = time;
+    this.playing = playing;
+  }
+
+  active(start: number, duration: number) {
+    return start <= this.time && (start + duration > this.time || (this.playing && start >= this.from));
+  }
+}
+
 export interface PianoStrike {
   id: string;
   x: number;
@@ -18,6 +47,7 @@ interface Spark {
 
 /** A separate overlay keeps particle animation out of the piano roll's redraw path. */
 export class PianoStrikeEffects {
+  private readonly canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private strikes = new Map<string, PianoStrike>();
   private sparks: Spark[] = [];
@@ -31,7 +61,8 @@ export class PianoStrikeEffects {
   private isLight = false;
   private readonly maxSparks = 320;
 
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
   }
 

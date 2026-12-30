@@ -18,6 +18,7 @@
   const i = $derived(track.index);
   const name = $derived(instrumentName(part.name));
   const review = converter.review;
+  const preview = converter.transport;
   const state = $derived(converter.mixControls[i]);
   const busy = $derived(review.saving || converter.combining);
   const complete = $derived(!converter.stream && converter.version?.status === 'complete');
@@ -39,6 +40,7 @@
   {@const percent = Math.round(volume * 100)}
   {@const muteLabel = t(muted ? 'converter.unmute' : 'converter.mute', { name })}
   <div class="track" class:selected={highlight === i} class:quiet={!volume}
+    class:playing={volume > 0 && preview.activeTrackIds.has(i)}
     style:--part-color={track.color}>
     <div class="actions">
       <button class="part theme-ghost-button" aria-pressed={highlight === i}
@@ -77,8 +79,14 @@
 <style>
   .actions, .part { display: flex; align-items: center; }
   .track { flex: none; margin-bottom: 6px; padding: 8px 8px 3px 10px; border-radius: var(--radius-md, 8px);
-    background: var(--bg-tertiary, var(--control-fill)); transition: background var(--transition-normal); }
-  .track.selected { background: color-mix(in srgb, var(--part-color) 14%, var(--bg-tertiary, var(--control-fill))); }
+    --track-bg: var(--bg-tertiary, var(--control-fill));
+    background: var(--track-bg);
+    transition: background var(--transition-fast), box-shadow var(--transition-fast); }
+  .track.selected { background: color-mix(in srgb, var(--part-color) 14%, var(--track-bg)); }
+  .track.playing {
+    --track-bg: var(--card-highlight, #2A2A2A);
+    box-shadow: inset 0 0 0 1.5px var(--part-color);
+  }
   .actions :global(.fluent-btn) { width: 27px; height: 28px; padding: 0; flex-shrink: 0; }
   .actions :global(.save-part) {
     --accent-color: var(--status-success);

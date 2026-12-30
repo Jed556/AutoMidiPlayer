@@ -1,3 +1,4 @@
+import { SvelteSet } from 'svelte/reactivity';
 import { api } from '../backend';
 import { t } from '../i18n';
 import { notificationCenter } from '../ui/notificationCenter.svelte';
@@ -32,6 +33,7 @@ export class OriginalTransport {
   durationSeconds = $derived((this.draft?.durationUs ?? 0) / 1e6);
   activeSong = $derived(this.draft ? { id: this.draft.id, keyMarkers: [] } : null);
   isPlaying = $state(false);
+  readonly activeTrackIds = new SvelteSet<number>();
   // The canvases only animate while audio is moving. The buttons stay on
   // Pause between batches until the listener cancels playback.
   private resumeOnData = $state(false);
@@ -41,6 +43,7 @@ export class OriginalTransport {
     ? this.confirmedSeconds : null);
   waiting = $derived(!this.isPlaying && this.needsMidi(this.currentTimeSeconds));
   isScrubbing = $state(false);
+  seekRevision = $state(0);
   private clockAt = 0;
   private clockCorrection = 0;
   private previousLimit: number | null = null;
@@ -49,6 +52,17 @@ export class OriginalTransport {
   private timer?: ReturnType<typeof setTimeout>;
   private revision = 0;
   private requests = Promise.resolve();
+
+  // The roll already finds held notes at the interpolated playhead. Only
+  // invalidate cards whose activity changed, including overlapping voices.
+  updateActiveTracks(held: ReadonlySet<number>) {
+    if (!this.isPlaying || this.isScrubbing || this.switching || !this.versionId) {
+      this.activeTrackIds.clear();
+      return;
+    }
+    for (const id of this.activeTrackIds) if (!held.has(id)) this.activeTrackIds.delete(id);
+    for (const id of held) this.activeTrackIds.add(id);
+  }
 
   getAnimatedTime(_dragging = false) {
     if (!this.isPlaying || !this.clockAt) return this.currentTimeSeconds;
@@ -115,6 +129,7 @@ export class OriginalTransport {
   beginSwitch() {
     if (this.switching) return;
     this.switching = true;
+    this.activeTrackIds.clear();
     this.extraVersionIds = [];
     if (!this.isPlaying) return;
     clearTimeout(this.timer);
@@ -206,6 +221,7 @@ export class OriginalTransport {
       this.clockCorrection = Math.abs(correction) <= 0.03 * Math.max(1, this.playbackSpeed) ? correction : 0;
       this.currentTimeSeconds = time;
       this.isPlaying = status.playing;
+      if (!status.playing) this.activeTrackIds.clear();
       this.clockAt = status.playing ? performance.now() : 0;
       if (status.playing) {
         if (this.previousLimit !== null && time > this.previousLimit) this.previousLimit = null;
@@ -237,6 +253,7 @@ export class OriginalTransport {
 
   private start() {
     if (!this.available || !this.draft) return;
+    this.activeTrackIds.clear();
     this.previousLimit = null;
     this.resumeOnData = false;
     if (this.switching) {
@@ -257,6 +274,7 @@ export class OriginalTransport {
 
   pause() {
     clearTimeout(this.timer);
+    this.activeTrackIds.clear();
     this.currentTimeSeconds = this.getAnimatedTime();
     this.clockAt = 0;
     this.revision++;
@@ -284,6 +302,7 @@ export class OriginalTransport {
   }
 
   seek(seconds: number, options?: { immediate?: boolean }) {
+    this.seekRevision++;
     if (options?.immediate === false) this.beginScrub();
     this.currentTimeSeconds = Math.max(0, Math.min(this.durationSeconds, seconds));
     this.clockAt = 0;
