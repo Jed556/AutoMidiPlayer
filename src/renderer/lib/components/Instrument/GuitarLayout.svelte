@@ -27,7 +27,7 @@
     previewChord = null,
   }: {
     instrument: InstrumentConfig;
-    activePitches: Set<number>;
+    activePitches: ReadonlySet<number>;
     mode: InstrumentInputMode;
     performing: boolean;
     action: ArrangementState | null;

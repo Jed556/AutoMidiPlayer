@@ -1,15 +1,16 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import type { ChordDefinition } from '../../../../shared/types/games';
+  import { pitchClassMask } from '../../utils/guitarLayout';
   import { chordPadVoicing } from '../../utils/instrumentInput';
   import { PressHighlights } from '../../utils/pressHighlights';
   import { t } from '../../i18n';
   let { chords, bindings, activePitches, dispatchedPads, onpreview }: {
-    chords: ChordDefinition[]; bindings: string[]; activePitches: Set<number>; dispatchedPads?: ReadonlySet<number>;
+    chords: ChordDefinition[]; bindings: string[]; activePitches: ReadonlySet<number>; dispatchedPads?: ReadonlySet<number>;
     onpreview: (pitches: number[]) => void;
   } = $props();
-  const mask = $derived([...activePitches].reduce((value, pitch) => value | (1 << (pitch % 12)), 0));
-  const chordMasks = $derived(chords.map(chord => chord.pitchClasses.reduce((value, pitch) => value | (1 << pitch), 0)));
+  const mask = $derived(pitchClassMask(activePitches));
+  const chordMasks = $derived(chords.map(chord => pitchClassMask(chord.pitchClasses)));
   let previewPads = $state<ReadonlySet<number>>(new Set());
   const preview = new PressHighlights<number>(index => index, values => { previewPads = new Set(values); });
   $effect(() => {

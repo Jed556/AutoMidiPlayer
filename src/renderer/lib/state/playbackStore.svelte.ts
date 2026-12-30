@@ -152,14 +152,15 @@ class PlaybackStore {
     return active;
   }
 
-  get activeKeyAdjustment() {
+  get currentKey() {
     const marker = this.activeKeyMarker;
-    if (marker) return { marker, offset: marker.keyOffset };
+    return { marker, offset: marker?.keyOffset ?? this.effectiveKeyOffset };
+  }
+
+  get activeKeyAdjustment() {
+    const key = this.currentKey;
     // Show Smart's indicator only while the threshold allows auto-correction.
-    if (this.isAutoCorrectActive) {
-      return { marker: null, offset: this.effectiveKeyOffset };
-    }
-    return null;
+    return key.marker || this.isAutoCorrectActive ? key : null;
   }
 
   isPlaying = $derived(this.status === 'Playing');

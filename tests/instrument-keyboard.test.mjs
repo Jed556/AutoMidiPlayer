@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createPianoRows, createPianoSlots, hasInGameInstrumentLayout, pianoPalette, pianoPresses, pianoRange } from '../src/renderer/lib/utils/instrumentKeyboard.ts';
+import { createPianoRows, createPianoSlots, hasInGameInstrumentLayout, pianoPalette, instrumentPresses, pianoRange } from '../src/renderer/lib/utils/instrumentKeyboard.ts';
 import { TRACK_COLORS } from '../src/renderer/lib/utils/musicConstants.ts';
 import { instrumentChordMode, instrumentNotes, instrumentKeyRows, instrumentKeyPairs, instrumentLayoutStyle, instrumentPageKeyRows, normalizeKeyboardLayout } from '../src/shared/utils/instrumentLayout.ts';
 
@@ -14,7 +14,7 @@ const displayedPitches = slots => slots.flatMap(slot => [slot.white?.pitch, slot
 
 test('white and black keys use the playing track index, including sparse tracks and explicit colors', () => {
   const style = pianoPalette([{ index: 0, color: '#231045' }, { index: 7 }], '#F97316');
-  const presses = pianoPresses([{ pitch: 60, trackId: 0 }, { pitch: 61, trackId: 0 }, { pitch: 63, trackId: 7 }], [60, 65]);
+  const { pitchOwners: presses } = instrumentPresses([{ pitch: 60, trackId: 0 }, { pitch: 61, trackId: 0 }, { pitch: 63, trackId: 7 }], [60, 65]);
   assert.deepEqual(style(presses.get(60)), { color: '#231045', text: '#ffffff' });
   assert.deepEqual(style(presses.get(61)), style(presses.get(60)));
   assert.equal(style(presses.get(63)).color, TRACK_COLORS[7]);
@@ -35,9 +35,9 @@ test('single tracks and live input follow the accent without replacing assigned 
 test('overlapping notes have a stable color owner regardless of backend snapshot order', () => {
   const first = { pitch: 60, trackId: 0 };
   const second = { pitch: 60, trackId: 2 };
-  assert.equal(pianoPresses([first, second], []).get(60), 2);
-  assert.equal(pianoPresses([second, first], []).get(60), 2);
-  assert.equal(pianoPresses([first], []).get(60), 0);
+  assert.equal(instrumentPresses([first, second], []).pitchOwners.get(60), 2);
+  assert.equal(instrumentPresses([second, first], []).pitchOwners.get(60), 2);
+  assert.equal(instrumentPresses([first], []).pitchOwners.get(60), 0);
 });
 
 test('88- and 61-key pianos retain every key and use their real range', () => {

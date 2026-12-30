@@ -29,7 +29,7 @@
   import { chordPadPitches, chordPadVoicing, InstrumentInput, keyboardPitches, mouseBindingI18nKey, resolveGuitarKeyAction, resolveKeyPageAction } from '../utils/instrumentInput';
   import { PressHighlights } from '../utils/pressHighlights';
   import type { ArrangementState } from '../../../shared/types/ipc';
-  import { createPianoRows, createPianoSlots, hasInGameInstrumentLayout, pianoPalette, pianoPresses, pianoRange, type PianoSlot } from '../utils/instrumentKeyboard';
+  import { createPianoRows, createPianoSlots, hasInGameInstrumentLayout, pianoPalette, instrumentPresses, pianoRange, type PianoSlot } from '../utils/instrumentKeyboard';
   import { guitarNotes, instrumentChordMode, instrumentKeyRows, instrumentLayoutStyle, instrumentNotes as getInstrumentNotes, instrumentPageKeyRows } from '../../../shared/utils/instrumentLayout';
   import InstrumentLayout from '../components/Instrument/InstrumentLayout.svelte';
   import GuitarLayout from '../components/Instrument/GuitarLayout.svelte';
@@ -630,7 +630,7 @@
   })));
 
   let manuallyActivePitches = $state(new Set<number>());
-  const litPitches = $derived(pianoPresses(playbackStore.activeNotes, [
+  const { pitchOwners, activePitches } = $derived(instrumentPresses(playbackStore.activeNotes, [
     ...inputPitches, ...midiInputStore.state.pitches, ...manuallyActivePitches,
   ]));
   const previewTimers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -652,7 +652,7 @@
 
   function updateHighlights() {
     if (uiStore.activeTab !== 'instrument' || playbackStore.isScrubbing) return;
-    pitchesToShow.update(litPitches);
+    pitchesToShow.update(pitchOwners);
     const action = playbackStore.arrangement;
     actionsToShow.update(performing && action?.slot != null ? [action] : []);
   }
@@ -1005,7 +1005,7 @@
     <div class="game-stage">
     {#if hasInGameLayout}
       {#if gameStore.activeInputMode === 'chords' && chordMode === 'pads' && selectedInstrument}
-        <ChordPadsLayout chords={selectedInstrument.chords ?? []} bindings={gameStore.activeLayout?.chordKeys ?? []} activePitches={litPitches} dispatchedPads={displayingDispatch ? activeSlots : undefined} onpreview={pitches => pitches.forEach(triggerKey)} />
+        <ChordPadsLayout chords={selectedInstrument.chords ?? []} bindings={gameStore.activeLayout?.chordKeys ?? []} {activePitches} dispatchedPads={displayingDispatch ? activeSlots : undefined} onpreview={pitches => pitches.forEach(triggerKey)} />
       {:else if isGuitarStage && selectedInstrument && displayWheel}
         <ChordWheelControls
           bind:this={chordWheelRef}
@@ -1021,7 +1021,7 @@
           performing={displayingDispatch}
           action={displayingDispatch ? displayedAction : null}
           attacks={highlightedActions}
-          activePitches={litPitches}
+          {activePitches}
           {activeSlots}
           stringKeys={guitarStringKeys}
           onpreview={pitches => pitches.forEach(triggerKey)}
@@ -1047,7 +1047,7 @@
           performing={displayingDispatch}
           action={playbackStore.arrangement}
           attacks={highlightedActions}
-          activePitches={litPitches}
+          {activePitches}
           accessibleChords={selectedInstrument.pagedChords === false ? wheel?.positions.length : undefined}
           previewPositions={guitarPreviewPositions}
           previewChord={guitarPreviewChord}

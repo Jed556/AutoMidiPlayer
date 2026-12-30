@@ -5,11 +5,13 @@ import {
   dispatchedGuitarPositions,
   guitarVoicing,
   guitarChord,
+  pitchClassMask,
   fretRomanNumeral,
   resolveGuitarSlotFromPitches,
   wheelAngleDelta,
 } from '../src/renderer/lib/utils/guitarLayout.ts';
 import { instrumentLayoutIds, guitarNotes } from '../src/shared/utils/instrumentLayout.ts';
+import { instrumentPresses } from '../src/renderer/lib/utils/instrumentKeyboard.ts';
 
 const guitar = { guitar: { tuning: [64, 59, 55, 50, 45, 40], fretCount: 24 },
   keyboardLayouts: ['keys'], chordLayouts: ['chords'], fretLayouts: ['frets'],
@@ -30,6 +32,27 @@ test('guitar layout groups and pitches stay independent of keyboard notes', () =
   assert.deepEqual(instrumentLayoutIds(guitar, 'frets'), ['frets']);
   assert.deepEqual(instrumentLayoutIds(guitar, 'all'), ['keys', 'chords', 'frets']);
   assert.deepEqual(guitarNotes(guitar), Array.from({ length: 49 }, (_, index) => index + 40));
+});
+
+test('chord pads and previews get unique pitches while piano keys keep their track colors', () => {
+  const notes = [{ pitch: 59, trackId: 2 }, { pitch: 59, trackId: 0 }, { pitch: 55, trackId: 7 }];
+  const { pitchOwners, activePitches } = instrumentPresses(notes, [62, 55]);
+  assert.deepEqual(pitchOwners, new Map([[62, null], [55, 7], [59, 2]]));
+  assert.deepEqual(activePitches, new Set([55, 59, 62]));
+  assert.equal(pitchClassMask(activePitches), pitchClassMask(guitar.chords[0].pitchClasses));
+  assert.equal(guitarChord(guitar, activePitches), 'G');
+  assert.equal(resolveGuitarSlotFromPitches(guitar, activePitches, false), 0);
+});
+
+test('the fretboard can combine a live string with playback and release them independently', () => {
+  const notes = [{ pitch: 66, trackId: 3 }];
+  const { activePitches } = instrumentPresses(notes, [61]);
+  assert.deepEqual(guitarVoicing(guitar, activePitches), [
+    { string: 1, fret: 2, pitch: 61 }, { string: 0, fret: 2, pitch: 66 },
+  ]);
+  assert.equal(resolveGuitarSlotFromPitches(guitar, activePitches, true), 1);
+  assert.deepEqual(instrumentPresses(notes, []).activePitches, new Set([66]));
+  assert.equal(pitchClassMask(instrumentPresses([], []).activePitches), 0);
 });
 
 test('chord display distinguishes slash bass and does not invent a chord for single notes', () => {

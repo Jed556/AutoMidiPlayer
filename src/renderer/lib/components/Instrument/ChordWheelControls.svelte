@@ -50,7 +50,7 @@
     performing: boolean;
     action: ArrangementState | null;
     attacks: ArrangementState[];
-    activePitches: Set<number>;
+    activePitches: ReadonlySet<number>;
     activeSlots: ReadonlySet<number>;
     stringKeys?: string[];
     onpreview: (pitches: number[]) => void;
@@ -95,7 +95,7 @@
       activePitches: activePitches.size > 0 ? activePitches : undefined,
       notes: playbackStore.activeSong?.notes,
       currentTimeMs: playbackStore.currentTimeSeconds * 1000,
-      keyOffset: playbackStore.activeKeyAdjustment?.keyOffset ?? playbackStore.effectiveKeyOffset ?? 0,
+      keyOffset: playbackStore.currentKey.offset,
       chordToleranceMs: playbackStore.chordDetectionMilliseconds,
       mutedTracks,
     });

@@ -6,6 +6,10 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { compileModule } from 'svelte/compiler';
 import { PlaybackPositionGate } from '../src/renderer/lib/utils/playbackPosition.ts';
+import { onDestroy, onMount, untrack } from 'svelte';
+import { render } from 'svelte/server';
+import { loadControl } from './svelte-harness.mjs';
+import * as guitarLayout from '../src/renderer/lib/utils/guitarLayout.ts';
 import { isAccessibilityError, permissionAlertKey, readMacosPermissions } from '../src/renderer/lib/utils/accessibility.ts';
 import * as libraryOrdering from '../src/renderer/lib/utils/libraryOrdering.ts';
 import * as music from '../src/renderer/lib/utils/musicConstants.ts';
@@ -1071,6 +1075,37 @@ test('the key indicator follows the latest enabled marker across seeks and song 
   player.enableKeyChangeMarkers = true;
   player.loadSong(songs[1]);
   assert.equal(player.activeKeyMarker, null);
+});
+
+test('the guitar wheel uses the key at the playhead, including a zero marker over a transposed song', async () => {
+  const { player, songs } = await createPlayer();
+  const notes = [{ noteNumber: 68, startMs: 0, lengthMs: 50, trackIndex: 0 }];
+  player.loadSong({ ...songs[0], notes, transposeMode: 'Ignore', keyOffset: 2, keyMarkers: [
+    { id: 'reset', timeMs: 1000, keyOffset: 0 },
+    { id: 'lower', timeMs: 2000, keyOffset: -3 },
+  ] });
+  const Wheel = loadControl('Instrument/ChordWheelControls.svelte', {
+    ...guitarLayout, playbackStore: player, t: key => key, onDestroy, onMount, untrack,
+    Button() {}, Dropdown() {}, ChordIcon() {},
+  });
+  const pads = ['I', 'II', 'III', 'IV', 'V', 'VI'].map(name => ({ name }));
+  const props = {
+    wheel: { positions: pads, pageCount: 1 }, pads, fretMode: true, paged: false,
+    instrument: { id: 'guitar', guitar: { tuning: [64], fretCount: 24 } },
+    activePitches: new Set(), activeSlots: new Set(), attacks: [], physicalMode: 'frets',
+  };
+  const selectedFret = () => render(Wheel, { props }).body.match(/aria-label="([IV]+)"\s+aria-pressed="true"/)?.[1];
+  player.currentTimeSeconds = 0.5;
+  assert.equal(player.activeKeyAdjustment, null);
+  assert.equal(selectedFret(), 'VI');
+  player.currentTimeSeconds = 1;
+  assert.equal(selectedFret(), 'IV');
+  player.currentTimeSeconds = 2;
+  assert.equal(selectedFret(), 'I');
+  player.currentTimeSeconds = 1.5;
+  assert.equal(selectedFret(), 'IV');
+  player.enableKeyChangeMarkers = false;
+  assert.equal(selectedFret(), 'VI');
 });
 
 test('Smart shows its indicator only when the auto-correct threshold includes the instrument', async () => {

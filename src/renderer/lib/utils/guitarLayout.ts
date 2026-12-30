@@ -39,6 +39,12 @@ export function guitarVoicing(instrument: InstrumentConfig | null, pitches: Iter
   return [];
 }
 
+export function pitchClassMask(pitches: Iterable<number>): number {
+  let mask = 0;
+  for (const pitch of pitches) mask |= 1 << (pitch % 12);
+  return mask;
+}
+
 export function guitarChord(instrument: InstrumentConfig | null, pitches: Iterable<number>): string | null {
   const notes = [...pitches].sort((a, b) => a - b);
   if (!notes.length) return null;

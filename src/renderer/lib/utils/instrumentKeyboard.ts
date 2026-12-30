@@ -14,17 +14,17 @@ export interface PianoSlot {
   sharp?: PianoKey;
 }
 
-export function pianoPresses(
+export function instrumentPresses(
   notes: readonly { pitch: number; trackId: number }[],
   livePitches: Iterable<number>,
 ) {
-  const presses = new Map<number, number | null>();
-  for (const pitch of livePitches) presses.set(pitch, null);
+  const pitchOwners = new Map<number, number | null>();
+  for (const pitch of livePitches) pitchOwners.set(pitch, null);
   // Native snapshots are unordered. Keep overlapping notes in track order like Studio.
   for (const { pitch, trackId } of notes) {
-    if (trackId > (presses.get(pitch) ?? -1)) presses.set(pitch, trackId);
+    if (trackId > (pitchOwners.get(pitch) ?? -1)) pitchOwners.set(pitch, trackId);
   }
-  return presses;
+  return { pitchOwners, activePitches: new Set(pitchOwners.keys()) };
 }
 
 export function pianoPalette(tracks: readonly Pick<MidiTrack, 'index' | 'color'>[], accent: string) {
