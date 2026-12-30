@@ -128,6 +128,12 @@ jobs:
           set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             test "$GITHUB_REF_TYPE" = branch || { echo 'Select a source branch for preparation'; exit 1; }
+            if [ "$BETA_RELEASE" = true ]; then
+              # A build can fail after pushing its tag but before publishing.
+              PUBLISHED_RELEASE_TAGS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                --jq '.[] | select(.draft == false and .published_at != null) | .tag_name')
+              export PUBLISHED_RELEASE_TAGS
+            fi
             node scripts/release.mjs prepare "${VERSION_INPUT:-current}"
           else
             node scripts/release.mjs validate "$GITHUB_REF_NAME"

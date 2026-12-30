@@ -110,7 +110,12 @@ async function validate() {
 
 async function notes() {
   const isPrerelease = version.includes('-');
-  const previousEntry = reachableReleaseTags({ stableOnly: !isPrerelease }).find(entry => entry.tag !== tag);
+  // Only a published beta is a boundary for what users have already received.
+  // Local previews can still run offline against the tags in the checkout.
+  const published = isPrerelease && process.env.PUBLISHED_RELEASE_TAGS !== undefined
+    ? new Set(process.env.PUBLISHED_RELEASE_TAGS.split(/\r?\n/)) : null;
+  const previousEntry = reachableReleaseTags({ stableOnly: !isPrerelease })
+    .find(entry => entry.tag !== tag && (!published || published.has(entry.tag)));
   const previous = previousEntry?.tag;
   if (previousEntry && previousEntry.anchor === git('rev-parse', 'HEAD')) {
     return renderNotes({ version: tag, commits: [] }, version, repo, previous);

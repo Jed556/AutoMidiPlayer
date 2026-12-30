@@ -440,12 +440,13 @@ test('beta notes include only changes since the previous release while stable no
     syncBuiltinESMExports();
   `);
 
-  const preview = (target, rangeFile) => spawnSync(process.execPath, [
+  const preview = (target, rangeFile, env = {}) => spawnSync(process.execPath, [
     '--import', pathToFileURL(join(directory, 'dist/mock-cliff-range.mjs')).href,
     'scripts/release.mjs', 'preview', target,
   ], {
     cwd: directory, encoding: 'utf8', env: {
       ...process.env, GITHUB_TOKEN: '', GITHUB_REPOSITORY: 'example/app', GIT_CLIFF_BIN: 'mock-git-cliff', RANGE_FILE: rangeFile,
+      ...env,
     },
   });
 
@@ -466,6 +467,17 @@ test('beta notes include only changes since the previous release while stable no
   assert.match(beta3Preview.stdout, /final polish before stable/);
   assert.doesNotMatch(beta3Preview.stdout, /first beta feature|second beta repair/);
   assert.match(beta3Preview.stdout, /compare\/v8\.2\.1-beta\.\.\.v8\.2\.2-beta/);
+
+  // A failed build leaves a tag, but its changes still belong in the next beta.
+  const afterFailure = preview('8.2.2-beta', b3Range, {
+    PUBLISHED_RELEASE_TAGS: 'v8.99.0-beta\nv8.2.0-beta\nv8.1.0',
+  });
+  assert.equal(afterFailure.status, 0, afterFailure.stderr);
+  assert.equal(readFileSync(b3Range, 'utf8'), `${beta1Source}..HEAD`);
+  assert.match(afterFailure.stdout, /second beta repair/);
+  assert.match(afterFailure.stdout, /final polish before stable/);
+  assert.doesNotMatch(afterFailure.stdout, /first beta feature/);
+  assert.match(afterFailure.stdout, /compare\/v8\.2\.0-beta\.\.\.v8\.2\.2-beta/);
 
   // Stable release aggregates everything since the previous stable release (v8.1.0).
   const stableRange = join(directory, 'dist/range-stable');
