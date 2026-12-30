@@ -18,6 +18,10 @@ runs:
         args=(--worker-only)
         case "$RUNNER_OS" in
           Windows)
+            # The runner's default clang-cl can lag behind the Visual Studio STL.
+            llvm="$(cygpath -u "$RUNNER_TEMP")/amp-llvm"
+            node scripts/stage-windows-llvm.mjs "$llvm"
+            export PATH="$llvm/bin:$PATH"
             args+=(--gpu --variants)
             ;;
           Linux)

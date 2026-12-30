@@ -12,6 +12,7 @@ on:
       - 'scripts/build-transcriber.mjs'
       - 'scripts/transcriber-package.mjs'
       - 'scripts/stage-vulkan-sdk.mjs'
+      - 'scripts/stage-windows-llvm.mjs'
       - '.github/actions/desktop-transcriber/**'
       - 'src-tauri/tauri.transcriber.conf.json'
       - 'src-tauri/src/converter/default-manifest.json'

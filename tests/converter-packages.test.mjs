@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -14,6 +15,17 @@ const linux = 'x86_64-unknown-linux-gnu';
 const arm = 'aarch64-apple-darwin';
 const intel = 'x86_64-apple-darwin';
 const config = 'src-tauri/tauri.transcriber.conf.json';
+
+test('Windows worker staging rejects a damaged compiler archive before extraction', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'amp-llvm-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await writeFile(join(folder, 'LLVM-22.1.8-win64.exe'), 'incomplete download');
+  const result = spawnSync(process.execPath, [resolve('scripts/stage-windows-llvm.mjs'), folder], {
+    encoding: 'utf8', env: { ...process.env, PATH: '' },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Wrong LLVM archive digest/);
+});
 
 test('desktop and portable builds stage a clean checkout once, then reuse the selected backend', async () => {
   const manifest = JSON.parse(await readFile(config, 'utf8'));
