@@ -10,7 +10,7 @@
   import { settingsStore } from '../../state/settingsStore.svelte';
   import { t } from '../../i18n';
   import Button from '../Common/Button.svelte';
-  import WrappingText from '../Common/WrappingText.svelte';
+  import WrappingText from '../Text/WrappingText.svelte';
   import SettingsGroup from './SettingsGroup.svelte';
   import { pollSystemSnapshot, systemInfoRows, systemInfoSummaries } from './systemInfo';
 

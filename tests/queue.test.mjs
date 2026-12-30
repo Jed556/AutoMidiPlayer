@@ -13,6 +13,7 @@ import * as guitarLayout from '../src/renderer/lib/utils/guitarLayout.ts';
 import { isAccessibilityError, permissionAlertKey, readMacosPermissions } from '../src/renderer/lib/utils/accessibility.ts';
 import * as libraryOrdering from '../src/renderer/lib/utils/libraryOrdering.ts';
 import * as music from '../src/renderer/lib/utils/musicConstants.ts';
+import * as playability from '../src/renderer/lib/utils/playability.ts';
 import * as sessionPreferences from '../src/renderer/lib/utils/sessionPreferences.ts';
 
 // Run the actual rune store with the Svelte runtime and an in-memory native boundary.
@@ -81,6 +82,7 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
     '../utils/sessionPreferences.js': sessionPreferences,
     '../backend/index.js': { api, isTauri: native, loadedMidiToMidiFile: song => ({ ...song }) },
     '../utils/musicConstants.js': music,
+    '../utils/playability.js': playability,
     '../utils/libraryOrdering.js': libraryOrdering,
     '../ui/notificationCenter.svelte': { notificationCenter: new Proxy({}, { get: (_, method) => (...args) => notifications.push([method, ...args]) }) },
     '../utils/playbackPosition.js': { PlaybackPositionGate },
@@ -109,6 +111,55 @@ async function createPlayer({ writeQueue, readQueue, writeSongSettings, readSong
   return { player, songs, writes, shuffleWrites, playbackCalls, libraryStore, songSettingsWrites, gameStore, settingsStore, uiStore, preferenceWrites, notifications, api, conversionProtection };
 }
 const ids = songs => songs.map(s => s.id);
+
+test('track and song playability agree across mutes, transposition and note edits', async () => {
+  const { player, gameStore } = await createPlayer();
+  gameStore.activeInstrument = { keyCount: 21, minMidiNote: 48, maxMidiNote: 83 };
+  player.transposeMode = 'Ignore';
+  player.activeSong = {
+    tracks: [{ index: 0, noteCount: 2 }, { index: 1, noteCount: 2 }],
+    notes: [
+      { trackIndex: 0, noteNumber: 48 }, { trackIndex: 0, pitch: 49 },
+      { trackId: 2, noteNumber: 36 }, { trackId: 2, noteNumber: 86 },
+    ],
+  };
+  const [first, second] = player.activeSong.tracks;
+  assert.equal(player.getTrackPlayablePercentage(first), 50);
+  assert.equal(player.getTrackPlayablePercentage(second), 0);
+  assert.equal(player.playablePercentage, 25);
+  player.trackVolumes[0] = 0;
+  assert.equal(player.totalNotes, 2);
+  assert.equal(player.accessibleNotes, 0);
+  player.transposeMode = 'Up';
+  assert.equal(player.getTrackPlayablePercentage(second), 100);
+  assert.equal(player.accessibleNotes, 2);
+  player.trackVolumes[0] = 1;
+  assert.equal(player.playablePercentage, 75);
+  player.activeSong.notes[1].pitch = 50;
+  assert.equal(player.playablePercentage, 100);
+  player.activeSong.keyOffset = 1;
+  assert.equal(player.playablePercentage, 0);
+  player.transposeMode = 'Smart';
+  assert.equal(player.playablePercentage, 100);
+});
+
+test('metadata and per-track note arrays retain their distinct fallback rules', async () => {
+  const { player } = await createPlayer();
+  player.transposeMode = 'Ignore';
+  player.activeSong = {
+    tracks: [
+      { index: 0, noteCount: 3, playablePercentage: 66, notes: [] },
+      { index: 1, noteCount: 2, notes: [{ pitch: 60 }, { pitch: 20 }] },
+    ],
+    notes: [],
+  };
+  assert.equal(player.accessibleNotes, 4);
+  assert.equal(player.getTrackPlayablePercentage(player.activeSong.tracks[0]), 66);
+  assert.equal(player.getTrackPlayablePercentage(player.activeSong.tracks[1]), 50);
+  player.activeSong.tracks[1].isMuted = true;
+  assert.equal(player.accessibleNotes, 2);
+  assert.equal(player.totalNotes, 3);
+});
 
 test('missed macOS denial toasts, locks Listen Mode and never resumes game input on grant', async () => {
   const h = await createPlayer();

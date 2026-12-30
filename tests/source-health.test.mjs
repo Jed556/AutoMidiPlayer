@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { compile } from 'svelte/compiler';
-import * as server from 'svelte/internal/server';
+import { loadControl } from './svelte-harness.mjs';
 import { render } from 'svelte/server';
 import { MIDI_SOURCE_PRESETS, midiSourceDetails } from '../src/shared/defaults/midiSources.ts';
 import { createHealthReader, summarizeHealth } from '../src/renderer/lib/utils/sourceHealth.ts';
@@ -20,19 +18,14 @@ test('Settings can display official MIDI sources immediately, including disconne
 });
 
 function sourceList(midiSources, { pendingVerification = new Set(), healthErrors = new Map(), wrapped = [] } = {}) {
-  const filename = 'MidiSources.svelte';
-  const source = readFileSync(new URL(`../src/renderer/lib/components/Settings/${filename}`, import.meta.url), 'utf8');
-  const { js } = compile(source, { filename, generate: 'server' });
-  const code = js.code.replace(/^import [^;]+;$/gm, '').replace('export default function', 'return function');
-  const imports = {
+  return loadControl('Settings/MidiSources.svelte', {
     MIDI_SOURCE_PRESETS, midiSourceDetails, pendingVerification, animationStore: { isOff: true },
     settingsStore: { settings: { midiSources } },
     connectionChecks: new Map(), localFallbacks: new Set(), healthErrors,
     t: (key, params) => params?.name ?? key,
     onDestroy() {}, Button() {}, GradientSweep() {}, DiscoverySourceIcon() {},
     OverflowText() {}, WrappingText(_, { text }) { wrapped.push(text); }, FluentIcon() {}, SourceConnection() {},
-  };
-  return new Function('$', ...Object.keys(imports), code)(server, ...Object.values(imports));
+  });
 }
 
 test('MIDI Sources animates wrapping for names, unavailable sources and the empty list', () => {

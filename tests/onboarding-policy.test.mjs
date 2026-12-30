@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canSkipOnboarding } from '../src/renderer/lib/components/Layout/onboardingPolicy.ts';
+import { canSkipOnboarding } from '../src/renderer/lib/components/Setup/onboardingPolicy.ts';
 
 test('required first two steps cannot be skipped, with or without legacy data', () => {
   for (const count of [8, 9]) {

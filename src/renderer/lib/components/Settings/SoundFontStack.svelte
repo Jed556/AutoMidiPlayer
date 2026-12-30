@@ -1,5 +1,5 @@
 <script lang="ts">
-  import WrappingText from '../Common/WrappingText.svelte';
+  import WrappingText from '../Text/WrappingText.svelte';
   import { onMount, onDestroy, tick } from 'svelte';
   import { portal } from '../../actions/portal';
   import { animationStore } from '../../state/animationStore.svelte';

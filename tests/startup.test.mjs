@@ -166,7 +166,7 @@ const source = stripTypeScriptTypes(readFileSync(new URL('../src/renderer/lib/ba
 const { createStartupProgress } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 
 test('scoped splash animations complete startup and update transitions without handling child animations', () => {
-  const component = readFileSync(new URL('../src/renderer/lib/components/Layout/StartupScreen.svelte', import.meta.url), 'utf8');
+  const component = readFileSync(new URL('../src/renderer/lib/components/Setup/StartupScreen.svelte', import.meta.url), 'utf8');
   const { css } = compile(component, { filename: 'StartupScreen.svelte', generate: 'client' });
   const names = [...css.code.matchAll(/@keyframes\s+([^\s{]+)/g)].map(match => match[1]);
   const handler = component.match(/function onFadeEnd\(event: AnimationEvent\) \{([\s\S]*?)\n  \}/)[1];
@@ -194,7 +194,7 @@ test('scoped splash animations complete startup and update transitions without h
 test('one pulsing logo survives the handoff from the HTML splash to app controls', () => {
   const read = path => readFileSync(new URL('../src/renderer/' + path, import.meta.url), 'utf8');
   const html = read('index.html');
-  const component = read('lib/components/Layout/StartupScreen.svelte');
+  const component = read('lib/components/Setup/StartupScreen.svelte');
   assert.equal((html + component).match(/<img\b[^>]*logo-fill\.svg/g)?.length, 1);
   assert.match(html, /#splash-logo\s*\{[^}]*animation: boot-pulse 1800ms [^;]+ infinite;/);
   assert.match(html, /prefers-reduced-motion: reduce[^{]*\{\s*#splash-logo\s*\{\s*animation: none;/);

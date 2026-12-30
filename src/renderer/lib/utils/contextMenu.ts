@@ -49,6 +49,22 @@ export function handleAppContextMenu(event: Pick<MouseEvent, 'defaultPrevented' 
   }
 }
 
+/** Resolve automatic placement once, before opening the menu. */
+export function computeDropdownPlacement(
+  anchor: Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>,
+  placement: 'auto' | 'top' | 'bottom',
+  align: 'auto' | 'left' | 'right',
+  menuWidth: number,
+  viewport: Pick<Window, 'innerWidth' | 'innerHeight'> = window,
+) {
+  const below = viewport.innerHeight - anchor.bottom;
+  const right = viewport.innerWidth - anchor.left;
+  return {
+    openUpward: placement === 'top' || (placement === 'auto' && below < 250 && anchor.top > below),
+    alignRight: align === 'right' || (align === 'auto' && right < menuWidth && anchor.right > menuWidth),
+  };
+}
+
 export interface ContextMenuLayout {
   left: number;
   top: number;

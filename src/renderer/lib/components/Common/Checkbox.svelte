@@ -2,7 +2,7 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { animationStore } from '../../state/animationStore.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
-  import WrappingText from './WrappingText.svelte';
+  import WrappingText from '../Text/WrappingText.svelte';
 
   interface Props {
     checked?: boolean;

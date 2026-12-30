@@ -12,7 +12,7 @@
   import { uiStore } from '../state/uiStore.svelte';
   import { t } from '../i18n';
   import { instrumentKeyPairs } from '../../../shared/utils/instrumentLayout';
-  import { createDisplayPitch } from '../components/Studio/studioDisplay';
+  import { createDisplayPitch } from '../utils/noteDisplay';
   import { DEFAULT_SHEET_DELIMITER, generatePianoSheetParts, createSheetPlaybackIndex } from '../utils/pianoSheet';
   import PianoSheetOutput from '../components/Sheet/PianoSheetOutput.svelte';
   import { SheetStrikeTracker } from '../utils/sheetGlow';

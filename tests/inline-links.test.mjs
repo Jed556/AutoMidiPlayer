@@ -2,26 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { compile } from 'svelte/compiler';
-import * as server from 'svelte/internal/server';
+import { loadControl } from './svelte-harness.mjs';
 import { render } from 'svelte/server';
 import { ABOUT_LINKS } from '../src/renderer/lib/data/aboutData.ts';
 
 const read = file => readFileSync(new URL(`../src/renderer/lib/${file}`, import.meta.url), 'utf8');
 
-function component(name, imports = {}) {
-  const filename = `${name}.svelte`;
-  const { js } = compile(read(`components/Common/${filename}`), { filename, generate: 'server' });
-  const code = js.code.replace(/^import .*;$/gm, '').replace('export default function', 'return function');
-  return new Function('$', ...Object.keys(imports), code)(server, ...Object.values(imports));
-}
-
 test('empty-state links are buttons that navigate within the app', () => {
-  const InlineLink = component('InlineLink');
+  const InlineLink = loadControl('Common/InlineLink.svelte');
   const actions = [];
   const libraryStore = { selectedPlaylistId: 'liked-songs' };
   const uiStore = { activeTab: 'queue', openMidiSourceSettings: test.mock.fn() };
-  const ViewEmptyState = component('ViewEmptyState', {
+  const ViewEmptyState = loadControl('Common/ViewEmptyState.svelte', {
     FluentIcon() {}, t: key => key, libraryStore, uiStore, ALL_SONGS_PLAYLIST_ID: 'songs',
     InlineLink(renderer, props) {
       actions.push(props.onclick);

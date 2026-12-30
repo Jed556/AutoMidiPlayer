@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { on } from 'svelte/events';
-  import { StudioZoom } from '../Studio/studioZoom';
+  import { FrameTween } from '../../utils/frameTween';
   import { themeStore } from '../../state/themeStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { persistScroll } from '../../actions/persistScroll';
@@ -85,7 +85,7 @@
     };
     let rows: SheetRow[] = [];
     let partRows = new Int32Array(0);
-    const followScroll = new StudioZoom();
+    const followScroll = new FrameTween();
     let previousFollowTarget: number | null = null;
     let visible = new Map<number, Array<{ fragment: SheetFragment; row: number }>>();
     let previousParts: SheetPart[] | undefined;

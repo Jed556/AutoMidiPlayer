@@ -11,7 +11,7 @@
   import { optionText } from './settingsSearch';
   import Dropdown from '../Common/Dropdown.svelte';
   import Slider from '../Common/Slider.svelte';
-  import WrappingText from '../Common/WrappingText.svelte';
+  import WrappingText from '../Text/WrappingText.svelte';
 
   const prefs = $derived(settingsStore.settings.midiTranscription);
   const hardware = $derived(converterStore.hardware);

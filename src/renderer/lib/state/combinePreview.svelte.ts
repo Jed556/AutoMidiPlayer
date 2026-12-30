@@ -1,11 +1,11 @@
 import type { ConversionVersion, Draft, TrackControls } from '$shared/types/converter';
-import type { StudioRenderTrack } from '../components/Studio/studioNotes';
+import type { RollTrack } from '../utils/noteIndex';
 import { api } from '../backend';
 import { ConverterRoll } from '../components/Converter/presentation';
 
 interface VersionGroup {
   version: ConversionVersion;
-  tracks?: StudioRenderTrack[];
+  tracks?: RollTrack[];
 }
 
 /** Keep temporary mixer edits and Save picks separate from each version's review. */
@@ -57,7 +57,7 @@ export class CombinePreview {
     // indices and any edits made while the next version is still loading.
     for (const version of this.versions.slice().reverse()) {
       if (version.id === current.id) continue;
-      let tracks: StudioRenderTrack[] | undefined;
+      let tracks: RollTrack[] | undefined;
       try {
         const result = await api.converter.result(draft.id, version.id);
         if (session !== this.session) return false;

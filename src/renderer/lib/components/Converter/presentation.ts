@@ -2,10 +2,9 @@ import type { RollNote } from '$shared/types/midi';
 import type { NoteChange } from '../../state/liveNotes';
 import { markIncoming, type Reveal } from '../../utils/noteGrowth.ts';
 import type { Transcription } from '$shared/types/converter';
-import type { StudioRenderTrack } from '../Studio/studioNotes';
 import { getTrackColor } from '../../utils/musicConstants.ts';
 import { getNoteTextColor } from '../../utils/noteAppearance.ts';
-import { createNoteIndex } from '../../utils/noteIndex.ts';
+import { createNoteIndex, type RollTrack } from '../../utils/noteIndex.ts';
 
 export function modelSize(bytes: number) {
   return bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
@@ -25,8 +24,8 @@ export function instrumentName(id: string) {
  * final result. Keep the time-sorted index independent of that insertion order. */
 export class ConverterRoll {
   private version?: string;
-  private tracks: StudioRenderTrack[] = [];
-  private display?: { source: StudioRenderTrack[]; layers: StudioRenderTrack[] };
+  private tracks: RollTrack[] = [];
+  private display?: { source: RollTrack[]; layers: RollTrack[] };
   reveal?: Reveal;
 
   // The store can still hold the last animated batch when the view remounts.
@@ -37,7 +36,7 @@ export class ConverterRoll {
 
   /** Keep the note indexes and mixer slots intact. Only a change in audibility
    * needs to invalidate the roll and timeline during a fader drag. */
-  withMix(source: StudioRenderTrack[], levels: readonly number[]) {
+  withMix(source: RollTrack[], levels: readonly number[]) {
     const previous = this.display;
     if (previous?.source === source && previous.layers.every(track => track.muted === (levels[track.index] === 0))) {
       return previous.layers;

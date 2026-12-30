@@ -11,7 +11,7 @@
   import { notificationCenter } from '../ui/notificationCenter.svelte';
   import { t } from '../i18n';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
-  import AdaptiveText from '../components/Common/AdaptiveText.svelte';
+  import AdaptiveText from '../components/Text/AdaptiveText.svelte';
   import Button from '../components/Common/Button.svelte';
   import NumberBox from '../components/Common/NumberBox.svelte';
   import TimeFields from '../components/Common/TimeFields.svelte';
@@ -23,7 +23,7 @@
   import SlidingTabs from '../components/Common/SlidingTabs.svelte';
   import { createFrameResizeObserver } from '../utils/frameResizeObserver';
   import { tooltip } from '../actions/tooltip';
-  import GameIcon from '../components/Common/GameIcon.svelte';
+  import GameIcon from '../components/Games/GameIcon.svelte';
   import { toastOffset } from '../actions/toastOffset';
   import { createDropdownState } from '../ui/dropdownState.svelte';
   import { chordPadPitches, chordPadVoicing, InstrumentInput, keyboardPitches, mouseBindingI18nKey, resolveGuitarKeyAction, resolveKeyPageAction } from '../utils/instrumentInput';

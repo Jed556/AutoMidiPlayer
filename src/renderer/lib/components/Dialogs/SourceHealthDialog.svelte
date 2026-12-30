@@ -4,7 +4,7 @@
   import { i18n, t } from '../../i18n';
   import { summarizeHealth } from '../../utils/sourceHealth';
   import Button from '../Common/Button.svelte';
-  import SkeletonText from '../Common/SkeletonText.svelte';
+  import SkeletonText from '../Text/SkeletonText.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import ContentDialog from './ContentDialog.svelte';
 

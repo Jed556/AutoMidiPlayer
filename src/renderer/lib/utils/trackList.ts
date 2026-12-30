@@ -1,5 +1,7 @@
 import type { MidiTrack } from '../../../shared/types/midi';
 
+export const studioTrackLayout = { height: 47, gap: 6, padding: 10 } as const;
+
 export function trackRows(tracks: readonly MidiTrack[]) {
   return tracks.map(track => ({
     track,

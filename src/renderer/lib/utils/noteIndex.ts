@@ -77,6 +77,12 @@ export interface NoteLayer {
   revision?: { count: number; added: readonly RollNote[] };
 }
 
+/** An indexed layer shared by song playback, live previews and the timeline. */
+export type RollTrack = ReturnType<typeof createNoteIndex> & NoteLayer & {
+  index: number;
+  labelColor: string;
+};
+
 /** Return only the notes needed to extend a cached bitmap, or null if its
  * colors, layer ordering or source changed and it must be repainted. */
 export function appendedNotes(previous: NoteLayer[] | undefined, current: NoteLayer[]) {

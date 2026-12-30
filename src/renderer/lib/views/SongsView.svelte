@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, onDestroy, untrack } from 'svelte';
+  import { onMount } from 'svelte';
+  import { createArtworkSweep } from '../ui/artworkSweep.svelte';
   import { playbackStore } from '../state/playbackStore.svelte';
   import { ALL_SONGS_PLAYLIST_ID, ALL_SONGS_THEME, isBuiltInPlaylist, libraryStore } from '../state/libraryStore.svelte';
   import { uiStore } from '../state/uiStore.svelte';
@@ -17,10 +18,10 @@
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
   import SearchBox from '../components/Common/SearchBox.svelte';
   import PlayPauseIcon from '../components/Icons/PlayPauseIcon.svelte';
-  import SongListTable from '../components/Common/SongListTable.svelte';
+  import SongListTable from '../components/Library/SongListTable.svelte';
   import CustomScrollViewer from '../components/Common/CustomScrollViewer.svelte';
   import GradientSweep from '../components/Common/GradientSweep.svelte';
-  import OverflowText from '../components/Common/OverflowText.svelte';
+  import OverflowText from '../components/Text/OverflowText.svelte';
 
   let isInitialMount = $state(true);
 
@@ -130,94 +131,25 @@
     return `${minutes} min`;
   });
 
-  interface PlaylistSnapshot {
-    id: string;
-    title: string;
-    description?: string;
-    icon: string;
-    gradient: string;
-    badge: string;
-    songCountText: string;
-    durationText: string;
-  }
-
-  let previousPlaylist = $state<PlaylistSnapshot | null>(null);
-  let isSweeping = $state(false);
-  let lastPlaylistId = $state<string | null>(null);
-  let lastSnapshot: PlaylistSnapshot | null = null;
-  let transitionRevision = 0;
-  let sweepTimer: ReturnType<typeof setTimeout> | null = null;
-
-  function captureCurrentSnapshot(): PlaylistSnapshot {
-    return {
-      id: currentPlaylist?.id ?? libraryStore.selectedPlaylistId,
-      title: playlistTitle,
-      description: currentPlaylist?.description,
-      icon: currentPlaylist?.icon || 'Cd',
-      gradient: activeGradient,
-      badge: 'Playlist',
-      songCountText: `${filteredSongs.length} ${filteredSongs.length === 1 ? 'song' : 'songs'}`,
-      durationText: totalDurationFormatted,
-    };
-  }
-
-  $effect(() => {
-    const selectedId = libraryStore.selectedPlaylistId;
-
-    if (lastPlaylistId === null) {
-      lastPlaylistId = selectedId;
-      untrack(() => {
-        lastSnapshot = captureCurrentSnapshot();
-      });
-      return;
-    }
-
-    if (selectedId !== lastPlaylistId) {
-      const prevSnapshot = lastSnapshot ?? untrack(() => captureCurrentSnapshot());
-      lastPlaylistId = selectedId;
-      const rev = ++transitionRevision;
-
-      if (animationStore.isOff) {
-        isSweeping = false;
-        previousPlaylist = null;
-        untrack(() => {
-          lastSnapshot = captureCurrentSnapshot();
-        });
-        return;
-      }
-
-      previousPlaylist = prevSnapshot;
-      if (sweepTimer) clearTimeout(sweepTimer);
-      isSweeping = false;
-
-      requestAnimationFrame(() => {
-        if (rev !== transitionRevision) return;
-        isSweeping = true;
-
-        sweepTimer = setTimeout(() => {
-          if (rev === transitionRevision) {
-            isSweeping = false;
-            previousPlaylist = null;
-            sweepTimer = null;
-            lastSnapshot = captureCurrentSnapshot();
-          }
-        }, 550);
-      });
-    }
+  const playlist = $derived({
+    id: libraryStore.selectedPlaylistId,
+    title: playlistTitle,
+    description: currentPlaylist?.description,
+    icon: currentPlaylist?.icon || 'Cd',
+    gradient: activeGradient,
+    songCountText: `${filteredSongs.length} ${filteredSongs.length === 1 ? 'song' : 'songs'}`,
+    durationText: totalDurationFormatted,
   });
 
-  $effect(() => {
-    // Keep snapshot in sync with counts and duration changes when not sweeping
-    if (!isSweeping) {
-      lastSnapshot = captureCurrentSnapshot();
-    }
-  });
+  const sweep = createArtworkSweep<typeof playlist>();
+  const previousPlaylist = $derived(sweep.previous);
+  let lastPlaylist: typeof playlist | null = null;
 
-  onDestroy(() => {
-    if (sweepTimer) {
-      clearTimeout(sweepTimer);
-      sweepTimer = null;
+  $effect(() => {
+    if (lastPlaylist && lastPlaylist.id !== playlist.id) {
+      sweep.start(animationStore.isOff ? null : lastPlaylist);
     }
+    lastPlaylist = playlist;
   });
 
   async function importMidi() {
@@ -345,6 +277,20 @@
   }
 </script>
 
+{#snippet playlistDetails(item: typeof playlist)}
+  <span class="hero-badge">Playlist</span>
+  <h1 class="hero-title">{item.title}</h1>
+  {#if item.description}
+    <p class="hero-description">{item.description}</p>
+  {/if}
+  <div class="hero-meta">
+    <span class="meta-item bold">{item.songCountText}</span>
+    {#if item.durationText}
+      <span class="meta-dot">•</span>
+      <span class="meta-item">{item.durationText}</span>
+    {/if}
+  </div>
+{/snippet}
 
 <CustomScrollViewer
   overlayScrollbar={true}
@@ -372,9 +318,9 @@
   <div class="hero-banner" bind:offsetHeight={heroHeight}>
     <!-- Sweeping Album Artwork -->
     <div class="hero-artwork-host">
-      {#if isSweeping && previousPlaylist}
+      {#if previousPlaylist}
         <div
-          class="hero-artwork-layer hero-artwork-prev sweeping"
+          class="hero-artwork-layer hero-artwork-prev artwork-sweep-out"
           style="background: {previousPlaylist.gradient};"
           aria-hidden="true"
         >
@@ -383,44 +329,22 @@
       {/if}
       <div
         class="hero-artwork-layer hero-artwork-curr"
-        class:sweeping={isSweeping}
-        style="background: {activeGradient};"
+        class:artwork-sweep-in={previousPlaylist !== null}
+        style="background: {playlist.gradient};"
       >
-        <FluentIcon class="playlist-cover-icon" name={currentPlaylist?.icon || 'Cd'} filled={true} />
+        <FluentIcon class="playlist-cover-icon" name={playlist.icon} filled={true} />
       </div>
     </div>
 
     <!-- Sweeping Hero Info (Type Badge, Title, Counts) -->
     <div class="hero-info-host">
-      {#if isSweeping && previousPlaylist}
-        <div class="hero-info-layer hero-info-prev sweeping" aria-hidden="true">
-          <span class="hero-badge">{previousPlaylist.badge}</span>
-          <h1 class="hero-title">{previousPlaylist.title}</h1>
-          {#if previousPlaylist.description}
-            <p class="hero-description">{previousPlaylist.description}</p>
-          {/if}
-          <div class="hero-meta">
-            <span class="meta-item bold">{previousPlaylist.songCountText}</span>
-            {#if previousPlaylist.durationText}
-              <span class="meta-dot">•</span>
-              <span class="meta-item">{previousPlaylist.durationText}</span>
-            {/if}
-          </div>
+      {#if previousPlaylist}
+        <div class="hero-info-layer hero-info-prev artwork-sweep-out" aria-hidden="true">
+          {@render playlistDetails(previousPlaylist)}
         </div>
       {/if}
-      <div class="hero-info-layer hero-info-curr" class:sweeping={isSweeping}>
-        <span class="hero-badge">Playlist</span>
-        <h1 class="hero-title">{playlistTitle}</h1>
-        {#if currentPlaylist?.description}
-          <p class="hero-description">{currentPlaylist.description}</p>
-        {/if}
-        <div class="hero-meta">
-          <span class="meta-item bold">{filteredSongs.length} {filteredSongs.length === 1 ? 'song' : 'songs'}</span>
-          {#if totalDurationFormatted}
-            <span class="meta-dot">•</span>
-            <span class="meta-item">{totalDurationFormatted}</span>
-          {/if}
-        </div>
+      <div class="hero-info-layer hero-info-curr" class:artwork-sweep-in={previousPlaylist !== null}>
+        {@render playlistDetails(playlist)}
       </div>
     </div>
   </div>
@@ -595,67 +519,9 @@
     color: #ffffff;
   }
 
-  .hero-artwork-layer.hero-artwork-curr {
-    position: absolute;
-    inset: 0;
+  .hero-artwork-curr:not(.artwork-sweep-in),
+  .hero-info-curr:not(.artwork-sweep-in) {
     z-index: 1;
-  }
-
-  .hero-artwork-layer.hero-artwork-prev.sweeping {
-    z-index: 1;
-    pointer-events: none;
-    -webkit-mask-image: linear-gradient(
-      135deg,
-      transparent 0%,
-      transparent 42%,
-      rgba(0, 0, 0, 0.5) 50%,
-      #000 55%,
-      #000 100%
-    );
-    mask-image: linear-gradient(
-      135deg,
-      transparent 0%,
-      transparent 42%,
-      rgba(0, 0, 0, 0.5) 50%,
-      #000 55%,
-      #000 100%
-    );
-    -webkit-mask-size: 320% 320%;
-    mask-size: 320% 320%;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
-    -webkit-mask-position: 100% 100%;
-    mask-position: 100% 100%;
-    will-change: mask-position, -webkit-mask-position;
-    animation: sweepMaskOut 0.55s cubic-bezier(0.25, 1, 0.5, 1) forwards;
-  }
-
-  .hero-artwork-layer.hero-artwork-curr.sweeping {
-    z-index: 2;
-    -webkit-mask-image: linear-gradient(
-      135deg,
-      #000 0%,
-      #000 45%,
-      rgba(0, 0, 0, 0.5) 50%,
-      transparent 58%,
-      transparent 100%
-    );
-    mask-image: linear-gradient(
-      135deg,
-      #000 0%,
-      #000 45%,
-      rgba(0, 0, 0, 0.5) 50%,
-      transparent 58%,
-      transparent 100%
-    );
-    -webkit-mask-size: 320% 320%;
-    mask-size: 320% 320%;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
-    -webkit-mask-position: 100% 100%;
-    mask-position: 100% 100%;
-    will-change: mask-position, -webkit-mask-position;
-    animation: sweepMaskIn 0.55s cubic-bezier(0.25, 1, 0.5, 1) forwards;
   }
 
   /* Info Container */
@@ -676,101 +542,6 @@
     min-width: 0;
     width: 100%;
     padding-right: 24px;
-  }
-
-  .hero-info-layer.hero-info-curr {
-    z-index: 1;
-  }
-
-  .hero-info-layer.hero-info-prev.sweeping {
-    z-index: 1;
-    pointer-events: none;
-    -webkit-mask-image: linear-gradient(
-      135deg,
-      transparent 0%,
-      transparent 42%,
-      rgba(0, 0, 0, 0.5) 50%,
-      #000 55%,
-      #000 100%
-    );
-    mask-image: linear-gradient(
-      135deg,
-      transparent 0%,
-      transparent 42%,
-      rgba(0, 0, 0, 0.5) 50%,
-      #000 55%,
-      #000 100%
-    );
-    -webkit-mask-size: 320% 320%;
-    mask-size: 320% 320%;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
-    -webkit-mask-position: 100% 100%;
-    mask-position: 100% 100%;
-    will-change: mask-position, -webkit-mask-position;
-    animation: sweepMaskOut 0.55s cubic-bezier(0.25, 1, 0.5, 1) forwards;
-  }
-
-  .hero-info-layer.hero-info-curr.sweeping {
-    z-index: 2;
-    -webkit-mask-image: linear-gradient(
-      135deg,
-      #000 0%,
-      #000 45%,
-      rgba(0, 0, 0, 0.5) 50%,
-      transparent 58%,
-      transparent 100%
-    );
-    mask-image: linear-gradient(
-      135deg,
-      #000 0%,
-      #000 45%,
-      rgba(0, 0, 0, 0.5) 50%,
-      transparent 58%,
-      transparent 100%
-    );
-    -webkit-mask-size: 320% 320%;
-    mask-size: 320% 320%;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
-    -webkit-mask-position: 100% 100%;
-    mask-position: 100% 100%;
-    will-change: mask-position, -webkit-mask-position;
-    animation: sweepMaskIn 0.55s cubic-bezier(0.25, 1, 0.5, 1) forwards;
-  }
-
-  /* Dual-Mask Keyframes (45-degree angle from upper-left to lower-right) */
-  @keyframes sweepMaskOut {
-    0% {
-      -webkit-mask-position: 100% 100%;
-      mask-position: 100% 100%;
-    }
-    100% {
-      -webkit-mask-position: 0% 0%;
-      mask-position: 0% 0%;
-    }
-  }
-
-  @keyframes sweepMaskIn {
-    0% {
-      -webkit-mask-position: 100% 100%;
-      mask-position: 100% 100%;
-    }
-    100% {
-      -webkit-mask-position: 0% 0%;
-      mask-position: 0% 0%;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .hero-artwork-layer.hero-artwork-prev.sweeping,
-    .hero-artwork-layer.hero-artwork-curr.sweeping,
-    .hero-info-layer.hero-info-prev.sweeping,
-    .hero-info-layer.hero-info-curr.sweeping {
-      animation: none;
-      -webkit-mask-image: none;
-      mask-image: none;
-    }
   }
 
   .hero-badge {

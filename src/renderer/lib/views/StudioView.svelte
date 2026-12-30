@@ -2,10 +2,11 @@
   import { uiStore } from '../state/uiStore.svelte';
   import { playbackStore } from '../state/playbackStore.svelte';
   import { t } from '../i18n';
-  import PianoRollCanvas from '../components/Studio/PianoRollCanvas.svelte';
-  import TimelineScrubber from '../components/Studio/TimelineScrubber.svelte';
-  import StudioSidebar from '../components/Studio/StudioSidebar.svelte';
-  import KeyPicker from '../components/Common/KeyPicker.svelte';
+  import PianoRoll from '../components/PianoRoll/PianoRoll.svelte';
+  import RightSidebar from '../components/Sidebar/RightSidebar.svelte';
+  import StudioPanels from '../components/Studio/StudioPanels.svelte';
+  import { studioSource } from '../components/Studio/studioSource';
+  import KeyPicker from '../components/Playback/KeyPicker.svelte';
   import Button from '../components/Common/Button.svelte';
   import GradientSweep from '../components/Common/GradientSweep.svelte';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
@@ -15,10 +16,9 @@
   import { settingsStore } from '../state/settingsStore.svelte';
   import { viewHotkeyTitle } from '../utils/inAppHotkeys';
   import { indexSongTracks } from '../components/Studio/studioNotes';
-  import { createDisplayPitch, getDisplayTiming } from '../components/Studio/studioDisplay';
-  import OverflowText from '../components/Common/OverflowText.svelte';
+  import { createDisplayPitch, getDisplayTiming } from '../utils/noteDisplay';
+  import OverflowText from '../components/Text/OverflowText.svelte';
   import { getKeyNoteName, formatSignedOffset } from '../utils/musicConstants';
-  import type { KeyChangeMarker } from '$shared/types/midi';
 
   const displayModes = $derived([
     { value: 'Auto', label: t('studio.viewAuto'), description: t('studio.viewAutoDesc') },
@@ -28,17 +28,9 @@
   ]);
   const displayModeLabel = $derived.by(() => {
     const label = displayModes.find(option => option.value === uiStore.studio.displayMode)!.label;
-    const song = playbackStore.activeSong;
-    if (uiStore.studio.displayMode !== 'Auto' || !song) return label;
+    if (uiStore.studio.displayMode !== 'Auto' || !playbackStore.activeSong) return label;
 
-    let marker: KeyChangeMarker | undefined;
-    if (playbackStore.enableKeyChangeMarkers) {
-      const timeMs = playbackStore.currentTimeSeconds * 1000;
-      for (const candidate of song.keyMarkers ?? []) {
-        if (candidate.timeMs <= timeMs && (!marker || candidate.timeMs >= marker.timeMs)) marker = candidate;
-      }
-    }
-    const offset = marker?.keyOffset ?? playbackStore.effectiveKeyOffset;
+    const { marker, offset } = playbackStore.currentKey;
     const followsTranspose = offset !== 0 || playbackStore.effectiveTransposeMode !== 'Ignore';
     const source = marker
       ? t('studio.viewMarkerSource', { time: formatMarkerTime(marker.timeMs) })
@@ -77,42 +69,10 @@
     return Math.max(0, window.innerWidth - navWidth - sidebarWidth);
   }
 
-  let scrollX = $state(0);
-  let scrollY = $state(0);
   let rollAreaWidth = $state(getInitialRollAreaWidth());
   const showToolbarLabels = $derived(rollAreaWidth >= 900);
-  let hoverTime = $state<number | null>(null);
-  let pianoRoll = $state<{
-    fitKeyHeight: () => void;
-    cancelZoomAnimations: () => void;
-    zoomToX: (z: number) => void;
-    zoomInX: () => void;
-    zoomOutX: () => void;
-    resetZoomX: () => void;
-    zoomToY: (z: number, specificCenterFromTop?: number) => void;
-    zoomInY: () => void;
-    zoomOutY: () => void;
-  }>();
   let selectedTrackIndex = $state<number | null>(null);
   let hoveredTrackIndex = $state<number | null>(null);
-
-  function handleScrollChange(newX: number, newY: number) {
-    scrollX = newX;
-    scrollY = newY;
-  }
-
-  function handleScrubberScroll(newX: number) {
-    pianoRoll?.cancelZoomAnimations();
-    scrollX = newX;
-  }
-
-  function handleZoomChange(newZoom: number) {
-    if (pianoRoll) {
-      pianoRoll.zoomToX(newZoom);
-    } else {
-      uiStore.studio.zoomX = newZoom;
-    }
-  }
 
   function handleAddOrSetOffset() {
     if (playbackStore.selectedMarker) {
@@ -133,9 +93,12 @@
 {/snippet}
 
 <div class="studio-view">
-  <div class="studio-body">
-    <!-- Center Piano Roll Viewport -->
-    <div class="roll-area" bind:clientWidth={rollAreaWidth}>
+  <PianoRoll source={studioSource} active={uiStore.activeTab === 'studio'} {renderTracks}
+    persistenceKey={`studio:${playbackStore.activeSong?.id ?? 'none'}`} bind:width={rollAreaWidth}
+    bind:zoomX={uiStore.studio.zoomX} bind:zoomY={uiStore.studio.zoomY}
+    bind:isLockedToPlayhead={uiStore.studio.isLockedToPlayhead}
+    highlightedTrackIndex={hoveredTrackIndex ?? selectedTrackIndex}>
+    {#snippet header()}
       <div class="studio-toolbar">
         <Dropdown
           options={displayModes}
@@ -149,40 +112,9 @@
           </span>
         </Dropdown>
       </div>
-      <PianoRollCanvas
-        persistenceKey={`studio:${playbackStore.activeSong?.id ?? 'none'}`}
-        {renderTracks}
-        bind:this={pianoRoll}
-        bind:zoomX={uiStore.studio.zoomX}
-        bind:zoomY={uiStore.studio.zoomY}
-        bind:scrollX
-        bind:scrollY
-        onScrollChange={handleScrollChange}
-        bind:hoverTime
-        bind:isLockedToPlayhead={uiStore.studio.isLockedToPlayhead}
-        highlightedTrackIndex={hoveredTrackIndex ?? selectedTrackIndex}
-      />
+    {/snippet}
 
-      <!-- Timeline Scrubber Bar (At the bottom, 1:1 with WPF StudioView) -->
-      <TimelineScrubber
-        {renderTracks}
-        {scrollX}
-        zoomX={uiStore.studio.zoomX}
-        bind:zoomY={uiStore.studio.zoomY}
-        viewportWidth={Math.max(200, rollAreaWidth - 58)}
-        onScroll={handleScrubberScroll}
-        onZoomChange={handleZoomChange}
-        onZoomInX={() => pianoRoll?.zoomInX()}
-        onZoomOutX={() => pianoRoll?.zoomOutX()}
-        onResetZoomX={() => pianoRoll?.resetZoomX()}
-        onZoomInY={() => pianoRoll?.zoomInY()}
-        onZoomOutY={() => pianoRoll?.zoomOutY()}
-        onFitNotes={() => pianoRoll?.fitKeyHeight()}
-        bind:hoverTime
-        bind:isLockedToPlayhead={uiStore.studio.isLockedToPlayhead}
-      />
-
-      <!-- Bottom Key Modulation & Markers Card (1:1 with WPF StudioView) -->
+    {#snippet footer()}
       <div class="modulation-card">
         <div class="card-left-group">
           <span class="card-label">{t('studio.keyOffset') || 'Key Offset:'}</span>
@@ -207,7 +139,6 @@
             <FluentIcon name={playbackStore.selectedMarker ? 'Edit' : 'Add'} size={14} />
             {@render toolbarLabel(playbackStore.selectedMarker ? (t('studio.setMarker') || 'Set') : (t('studio.addMarker') || 'Add'))}
           </Button>
-
 
         </div>
 
@@ -268,11 +199,13 @@
           </Button>
         </div>
       </div>
-    </div>
+    {/snippet}
+  </PianoRoll>
 
-    <!-- Right Collapsible Studio Sidebar -->
-    <StudioSidebar bind:selectedTrackIndex bind:hoveredTrackIndex />
-  </div>
+  <RightSidebar label="Studio" collapsed={uiStore.studioSidebarCollapsed}
+    ontoggle={() => uiStore.toggleStudioSidebar()} disabled={playbackStore.isChangingSongContext}>
+    <StudioPanels bind:selectedTrackIndex bind:hoveredTrackIndex />
+  </RightSidebar>
 </div>
 
 <style>
@@ -312,32 +245,10 @@
 
   .studio-view {
     display: flex;
-    flex-direction: column;
     height: 100%;
     width: 100%;
-    overflow: hidden;
-    background: transparent;
-  }
-
-  .studio-body {
-    display: flex;
-    flex: 1;
     min-height: 0;
-    height: 100%;
     overflow: hidden;
-  }
-
-  .roll-area {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
-    height: 100%;
-    position: relative;
-    overflow: hidden;
-    background: var(--surface-color, #121212);
-    border-radius: var(--radius-md, 8px);
   }
 
   .modulation-card {

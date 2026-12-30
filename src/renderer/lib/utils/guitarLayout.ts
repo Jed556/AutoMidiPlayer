@@ -46,12 +46,18 @@ export function pitchClassMask(pitches: Iterable<number>): number {
 }
 
 export function guitarChord(instrument: InstrumentConfig | null, pitches: Iterable<number>): string | null {
-  const notes = [...pitches].sort((a, b) => a - b);
+  const notes = [...pitches];
   if (!notes.length) return null;
-  const mask = notes.reduce((value, pitch) => value | (1 << (pitch % 12)), 0);
-  return [...(instrument?.chords ?? [])].sort((a, b) => Number(b.bassPitchClass !== undefined) - Number(a.bassPitchClass !== undefined))
-    .find(chord => chord.pitchClasses.reduce((value, pitch) => value | (1 << pitch), 0) === mask
-      && (chord.bassPitchClass === undefined || chord.bassPitchClass === notes[0] % 12))?.name ?? null;
+  const mask = pitchClassMask(notes);
+  const bass = notes.reduce((lowest, pitch) => Math.min(lowest, pitch)) % 12;
+  let match: string | null = null;
+  // An exact bass match takes precedence over the first unqualified chord.
+  for (const chord of instrument?.chords ?? []) {
+    if (pitchClassMask(chord.pitchClasses) !== mask) continue;
+    if (chord.bassPitchClass === bass) return chord.name;
+    if (chord.bassPitchClass === undefined) match ??= chord.name;
+  }
+  return match;
 }
 
 const ROMAN_NUMERALS: Array<[number, string]> = [

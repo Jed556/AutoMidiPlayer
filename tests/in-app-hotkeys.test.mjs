@@ -116,13 +116,13 @@ test('navigation and reload defer to a custom shortcut only in its active view',
 test('Studio can pan with Space without firing a second or disabled playback shortcut', () => {
   const h = harness();
   h.uiStore.activeTab = 'studio';
-  const source = readFileSync(new URL('../src/renderer/lib/components/Studio/PianoRollCanvas.svelte', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/renderer/lib/components/PianoRoll/PianoRollCanvas.svelte', import.meta.url), 'utf8');
   const handlers = stripTypeScriptTypes(source.slice(source.indexOf('  function handleGlobalKeyDown('), source.indexOf('  let resizeObserver:')));
-  const studio = new Function('uiStore', 'document', 'controlUsesKey', 'playbackStore', 'preview', 'settingsStore', 'matchViewHotkey', `
+  const studio = new Function('uiStore', 'document', 'controlUsesKey', 'editor', 'active', 'settingsStore', 'matchViewHotkey', `
     let isSpacePressed = false;
     ${handlers}
     return { down: handleGlobalKeyDown, up: handleGlobalKeyUp, panning: () => isSpacePressed };
-  `)(h.uiStore, h.document, controlUsesKey, h.playbackStore, undefined, h.settingsStore, () => undefined);
+  `)(h.uiStore, h.document, controlUsesKey, h.playbackStore, true, h.settingsStore, () => undefined);
   for (const enabled of [true, false]) {
     h.settings.inAppHotkeysEnabled = enabled;
     const event = h.press();

@@ -1,46 +1,13 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { themeStore } from '../../state/themeStore.svelte';
   import { settingsStore } from '../../state/settingsStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import { libraryStore } from '../../state/libraryStore.svelte';
-  import { api } from '../../backend/index';
+  import WindowControls from './WindowControls.svelte';
   import { t } from '../../i18n';
   import { revealThemeFrom } from '../../utils/themeTransition';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import TranscriptionStatus from './TranscriptionStatus.svelte';
-
-  let isMaximized = $state(false);
-  let hoveredControl = $state<'minimize' | 'maximize' | 'close' | null>(null);
-  let focusedControl = $state<'minimize' | 'maximize' | 'close' | null>(null);
-  let minimizeTrigger = $state(0);
-
-  onMount(() => {
-    let disposed = false;
-    let revision = 0;
-    async function syncMaximized() {
-      const current = ++revision;
-      const maximized = await api.window.isMaximized();
-      if (!disposed && current === revision) isMaximized = maximized;
-    }
-    const stopListening = api.window.onResized(() => { void syncMaximized(); });
-    void syncMaximized();
-    return () => { disposed = true; stopListening(); };
-  });
-
-  async function handleMinimize() {
-    minimizeTrigger++;
-    hoveredControl = null;
-    await api.window.minimize();
-  }
-
-  async function handleMaximize() {
-    isMaximized = await api.window.maximize();
-  }
-
-  async function handleClose() {
-    await api.window.close();
-  }
 
   function toggleTheme(event: MouseEvent) {
     void revealThemeFrom(event.currentTarget as HTMLButtonElement, () => {
@@ -112,50 +79,7 @@
       <FluentIcon name="Info" filled size={14} />
     </button>
 
-    <!-- Window System Buttons -->
-    <div class="window-buttons">
-      <button
-        type="button"
-        class="win-btn minimize"
-        onpointerenter={() => (hoveredControl = 'minimize')}
-        onpointerleave={() => (hoveredControl = null)}
-        onfocus={(event) => (focusedControl = event.currentTarget.matches(':focus-visible') ? 'minimize' : null)}
-        onblur={() => (focusedControl = null)}
-        onclick={handleMinimize}
-        aria-label={t('titleBar.minimize')}
-      >
-        <FluentIcon name="WindowMinimize" size={12} trigger={minimizeTrigger}
-          hovered={hoveredControl === 'minimize' || focusedControl === 'minimize'} />
-      </button>
-
-      <button
-        type="button"
-        class="win-btn maximize"
-        onpointerenter={() => (hoveredControl = 'maximize')}
-        onpointerleave={() => (hoveredControl = null)}
-        onfocus={(event) => (focusedControl = event.currentTarget.matches(':focus-visible') ? 'maximize' : null)}
-        onblur={() => (focusedControl = null)}
-        onclick={handleMaximize}
-        aria-label={t('titleBar.maximize')}
-      >
-        <FluentIcon name="WindowMaximize" size={12} maximized={isMaximized}
-          hovered={hoveredControl === 'maximize' || focusedControl === 'maximize'} />
-      </button>
-
-      <button
-        type="button"
-        class="win-btn close"
-        onpointerenter={() => (hoveredControl = 'close')}
-        onpointerleave={() => (hoveredControl = null)}
-        onfocus={(event) => (focusedControl = event.currentTarget.matches(':focus-visible') ? 'close' : null)}
-        onblur={() => (focusedControl = null)}
-        onclick={handleClose}
-        aria-label={t('titleBar.close')}
-      >
-        <FluentIcon name="WindowClose" size={12}
-          hovered={hoveredControl === 'close' || focusedControl === 'close'} />
-      </button>
-    </div>
+    <WindowControls />
   </div>
 </header>
 
@@ -218,44 +142,9 @@
     font-size: 12px;
   }
 
-  .action-btn.icon-btn,
-  .win-btn {
+  .action-btn.icon-btn {
     width: 44px;
     flex-shrink: 0;
     padding: 0;
-  }
-
-  .window-buttons {
-    display: flex;
-    height: 100%;
-  }
-
-  .win-btn {
-    height: 100%;
-    background: transparent;
-    border: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--text-secondary);
-    cursor: pointer;
-    transition: background var(--transition-fast), color var(--transition-fast);
-  }
-
-  .win-btn:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-
-  .win-btn.close {
-    opacity: 0.7;
-    transition: background var(--transition-fast), color var(--transition-fast), opacity var(--transition-fast);
-  }
-
-  .win-btn.close:hover,
-  .win-btn.close:focus-visible {
-    background: #e81123;
-    color: #ffffff;
-    opacity: 1;
   }
 </style>

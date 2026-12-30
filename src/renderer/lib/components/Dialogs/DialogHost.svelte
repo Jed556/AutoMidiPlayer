@@ -47,7 +47,7 @@
   >
     <div
       class="dialog-box dialog-{uiStore.activeDialog}"
-      use:easedDialogResize={['fileIssues', 'sourceAccount', 'sourceHealth'].includes(uiStore.activeDialog)}
+      use:easedDialogResize={['fileIssues', 'sourceAccount', 'sourceHealth'].includes(uiStore.activeDialog ?? '')}
       style={uiStore.dialogData?.dialogMaxWidth ? `max-width: ${uiStore.dialogData.dialogMaxWidth}px;` : undefined}
       in:dialogScaleIn|global
       out:dialogScaleOut|global

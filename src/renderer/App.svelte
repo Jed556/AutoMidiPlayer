@@ -23,13 +23,13 @@
 
   // Layout components
   import TitleBar from './lib/components/Layout/TitleBar.svelte';
-  import StartupScreen from './lib/components/Layout/StartupScreen.svelte';
-  import OnboardingScreen from './lib/components/Layout/OnboardingScreen.svelte';
+  import StartupScreen from './lib/components/Setup/StartupScreen.svelte';
+  import OnboardingScreen from './lib/components/Setup/OnboardingScreen.svelte';
   import NavigationDrawer from './lib/components/Layout/NavigationDrawer.svelte';
-  import GameSelectorPopup from './lib/components/Layout/GameSelectorPopup.svelte';
-  import PlayerControlPanel from './lib/components/PlayerControlPanel/PlayerControlPanel.svelte';
-  import ToastContainer from './lib/components/Common/ToastContainer.svelte';
-  import TooltipHost from './lib/components/Common/TooltipHost.svelte';
+  import GameSelectorPopup from './lib/components/Games/GameSelectorPopup.svelte';
+  import PlayerControlPanel from './lib/components/Playback/PlayerControlPanel.svelte';
+  import ToastContainer from './lib/components/Feedback/ToastContainer.svelte';
+  import TooltipHost from './lib/components/Feedback/TooltipHost.svelte';
   import DialogHost from './lib/components/Dialogs/DialogHost.svelte';
   import { handleAppContextMenu } from './lib/utils/contextMenu';
   import { handleInstantWheel } from './lib/utils/instantWheel';

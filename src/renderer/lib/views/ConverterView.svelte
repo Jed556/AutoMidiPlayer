@@ -7,9 +7,8 @@
   import type { ConversionVersion, Draft } from '$shared/types/converter';
   import Button from '../components/Common/Button.svelte';
   import Dropdown from '../components/Common/Dropdown.svelte';
-  import RightSidebar from '../components/Common/RightSidebar.svelte';
-  import PianoRollCanvas from '../components/Studio/PianoRollCanvas.svelte';
-  import TimelineScrubber from '../components/Studio/TimelineScrubber.svelte';
+  import RightSidebar from '../components/Sidebar/RightSidebar.svelte';
+  import PianoRoll from '../components/PianoRoll/PianoRoll.svelte';
   import ComparisonWaveform from '../components/Converter/ComparisonWaveform.svelte';
   import DeviceNotice from '../components/Converter/DeviceNotice.svelte';
   import Instruments from '../components/Converter/Instruments.svelte';
@@ -19,6 +18,7 @@
   import { ConverterRoll, instrumentName, modelSize, timeLabel } from '../components/Converter/presentation';
 
   const preview = converter.transport;
+  const source = { kind: 'preview', transport: preview } as const;
   const draft = $derived(converter.draft);
   const version = $derived(converter.version);
   const model = $derived(converter.selected);
@@ -33,6 +33,7 @@
         ? remote.capabilities.pause : version?.status === 'interrupted' && remote.capabilities.resume)
     : version?.checkpoint?.canResume !== false));
   const manual = $derived(operation?.reason === 'manual');
+  const stage = $derived(converter.operationStage);
   const busy = $derived(converter.changingJob || converter.checkingJobs || stage === 'cancelling' || stage === 'pausing');
   const canSwitch = $derived(!operation || (!!operation.versionId && !sameRun));
   const cannotRelease = $derived(operation?.canCancel === false && !(operation.canPause && operation.canResume));
@@ -49,7 +50,6 @@
   const allTracks = $derived(comparison.tracks.length ? [...activeTracks, ...comparison.tracks] : activeTracks);
   const renderTracks = $derived(score.withMix(allTracks, converter.mixLevels));
   const fitVersion = $derived(hasNotes ? version?.id : null);
-  const stage = $derived(converter.operationStage);
   const restoreModel = $derived(interrupted ? converter.recoveryDownload : undefined);
   const resumeChoice = $derived(interrupted ? converter.recoveryModel : undefined);
   const needsLocal = $derived(interrupted && !!version?.model?.source.startsWith('local:'));
@@ -102,17 +102,14 @@
   const newVersion = $derived(model && download
     ? t('converter.newVersion') + ' · ' + t('converter.downloadConvert', { size: modelSize(model.entry.bytes) })
     : t('converter.newVersion'));
-  const compactAction = $derived(rollWidth < (restoreModel ? 395 : 250));
   let rollWidth = $state(0);
+  const compactAction = $derived(rollWidth < (restoreModel ? 395 : 250));
   const collapsed = $derived(uiStore.converterSidebarCollapsed);
   const stackedControls = $derived(rollWidth <= 390);
   let instruments: ReturnType<typeof Instruments> | undefined = $state();
-  let roll: ReturnType<typeof PianoRollCanvas> | undefined = $state();
+  let roll: ReturnType<typeof PianoRoll> | undefined = $state();
   let zoomX = $state(66), zoomY = $state(12);
-  let scrollX = $state(0), scrollY = $state(0);
-  let hoverTime = $state<number | null>(null);
   let locked = $state(true);
-  let playheadX = $state(0);
   let highlight = $state<number | null>(null);
 
   onMount(() => converter.enter());
@@ -193,145 +190,140 @@
   }
 </script>
 
+{#snippet emptyState()}
+  <div class="empty">
+    <TranscriptionMark paused={converter.backgrounded || uiStore.activeTab !== 'converter'} />
+    <h1>{t(converter.importing ? 'converter.importing' : 'converter.empty')}</h1>
+    <p>{t('converter.emptyHint')}</p>
+    <Button icon="MusicNote2" variant="ghost" colorMode="accent" disabled={!!converter.importing} onclick={() => converter.openAudio()}>
+      {t('converter.open')}
+    </Button>
+    <small>{t('converter.formats')}</small>
+  </div>
+{/snippet}
+
 {#if converter.deviceNoticeVisible}
   <DeviceNotice />
 {/if}
 
 <div class="converter" inert={converter.deviceNoticeVisible}>
-  <div class="roll-area" bind:clientWidth={rollWidth}>
-    <header>
-      {#if draft}
-        <Button variant="ghost" icon="Folder" class="responsive-action" title={openLabel} ariaLabel={openLabel}
-          disabled={!!converter.importing} onclick={() => converter.openAudio()}>
-          <SweepLabel visible={rollWidth > 610} text={openLabel} />
-        </Button>
-        <div class="drafts">
-          <Dropdown variant="ghost" portalMenu width="100%" title={draft.path} ariaLabel={t('converter.drafts')}
-            options={draftOptions} value={draft.id}
-            onchange={(id) => converter.select(converter.drafts.find(d => d.id === id) ?? null)} />
-        </div>
-      {:else}
-        <h2>{t('nav.converter')}</h2>
-      {/if}
-      {#if operation && !operation.draftId}
-        {@const status = [converter.operationLabel, converter.operationPercent].filter(Boolean).join(' ')}
-        <span class="background-job" role="status" title={status}>{status}</span>
-      {/if}
-      {#if canLocate}
-        <Button variant="ghost" size="icon" icon="FolderLink28" iconSize={16} colorMode="warning" ariaLabel={t('converter.locate')}
-          title={t('converter.locate') + ' · ' + converter.waveform?.linkError} onclick={() => converter.locate()} />
-      {/if}
-      {#if alerts}
-        <Button variant="ghost" size="icon" icon="Warning" colorMode="warning" title={alerts} ariaLabel={alerts}
-          onclick={() => uiStore.showActionDialog({
-            title: t('nav.converter'), icon: 'Warning', body: alerts,
-            subtitle: remoteNotice ? remote?.endpoint : undefined,
-          })} />
-      {/if}
-      {#if collapsed && hasNotes}
-        <Button variant="ghost" icon="Layer" size="sm" class="responsive-action" title={t('converter.reviewTracks')}
-          ariaLabel={t('converter.reviewTracks')} onclick={() => {
-            instruments?.showTracks();
-            uiStore.setConverterSidebarCollapsed(false);
-          }}>
-          <SweepLabel visible={!stackedControls} text={t('studio.tracks')} anchor="left" />
-          <span class="track-count">{renderTracks.length}</span>
-        </Button>
-      {/if}
-      <Button variant="ghost" icon="Settings" size="icon" title={t('converter.settings')}
-        ariaLabel={t('converter.settings')} onclick={() => converter.openSettings()} />
-    </header>
+  <PianoRoll {source} active={uiStore.activeTab === 'converter'} {renderTracks} bind:this={roll}
+    persistenceKey={draft ? `converter:${draft.id}` : undefined} empty={draft ? undefined : emptyState}
+    bind:width={rollWidth} bind:zoomX bind:zoomY bind:isLockedToPlayhead={locked}
+    highlightedTrackIndex={highlight} animateNotes={!!batch.reveal && !comparison.expanded}>
+    {#snippet header()}
+      <header>
+        {#if draft}
+          <Button variant="ghost" icon="Folder" class="responsive-action" title={openLabel} ariaLabel={openLabel}
+            disabled={!!converter.importing} onclick={() => converter.openAudio()}>
+            <SweepLabel visible={rollWidth > 610} text={openLabel} />
+          </Button>
+          <div class="drafts">
+            <Dropdown variant="ghost" portalMenu width="100%" title={draft.path} ariaLabel={t('converter.drafts')}
+              options={draftOptions} value={draft.id}
+              onchange={(id) => converter.select(converter.drafts.find(d => d.id === id) ?? null)} />
+          </div>
+        {:else}
+          <h2>{t('nav.converter')}</h2>
+        {/if}
+        {#if operation && !operation.draftId}
+          {@const status = [converter.operationLabel, converter.operationPercent].filter(Boolean).join(' ')}
+          <span class="background-job" role="status" title={status}>{status}</span>
+        {/if}
+        {#if canLocate}
+          <Button variant="ghost" size="icon" icon="FolderLink28" iconSize={16} colorMode="warning" ariaLabel={t('converter.locate')}
+            title={t('converter.locate') + ' · ' + converter.waveform?.linkError} onclick={() => converter.locate()} />
+        {/if}
+        {#if alerts}
+          <Button variant="ghost" size="icon" icon="Warning" colorMode="warning" title={alerts} ariaLabel={alerts}
+            onclick={() => uiStore.showActionDialog({
+              title: t('nav.converter'), icon: 'Warning', body: alerts,
+              subtitle: remoteNotice ? remote?.endpoint : undefined,
+            })} />
+        {/if}
+        {#if collapsed && hasNotes}
+          <Button variant="ghost" icon="Layer" size="sm" class="responsive-action" title={t('converter.reviewTracks')}
+            ariaLabel={t('converter.reviewTracks')} onclick={() => {
+              instruments?.showTracks();
+              uiStore.setConverterSidebarCollapsed(false);
+            }}>
+            <SweepLabel visible={!stackedControls} text={t('studio.tracks')} anchor="left" />
+            <span class="track-count">{renderTracks.length}</span>
+          </Button>
+        {/if}
+        <Button variant="ghost" icon="Settings" size="icon" title={t('converter.settings')}
+          ariaLabel={t('converter.settings')} onclick={() => converter.openSettings()} />
+      </header>
+    {/snippet}
 
-    {#if draft}
+    {#snippet waveform({ scrollX, zoomX, playheadX })}
       <ComparisonWaveform {scrollX} {zoomX} {playheadX} renderTracks={allTracks} noteReveal={batch.reveal} />
-      {#key draft.id}
-        <PianoRollCanvas {preview} {renderTracks} bind:this={roll} persistenceKey={`converter:${draft.id}`}
-          bind:zoomX bind:zoomY bind:scrollX bind:scrollY bind:hoverTime bind:isLockedToPlayhead={locked}
-          onPlayheadPosition={x => playheadX = x}
-          highlightedTrackIndex={highlight} />
-        <TimelineScrubber {preview} {renderTracks} animateNotes={!!batch.reveal && !comparison.expanded}
-          {scrollX} {zoomX} bind:zoomY
-          viewportWidth={Math.max(100, rollWidth - 58)}
-          onScroll={value => { roll?.cancelZoomAnimations(); scrollX = value; }}
-          onZoomChange={z => roll?.zoomToX(z)}
-          onZoomInX={() => roll?.zoomInX()} onZoomOutX={() => roll?.zoomOutX()} onResetZoomX={() => roll?.resetZoomX()}
-          onZoomInY={() => roll?.zoomInY()} onZoomOutY={() => roll?.zoomOutY()} onFitNotes={() => roll?.fitKeyHeight()}
-          bind:hoverTime bind:isLockedToPlayhead={locked} />
-      {/key}
-    {:else}
-      <div class="empty">
-        <TranscriptionMark paused={converter.backgrounded || uiStore.activeTab !== 'converter'} />
-        <h1>{t(converter.importing ? 'converter.importing' : 'converter.empty')}</h1>
-        <p>{t('converter.emptyHint')}</p>
-        <Button icon="MusicNote2" variant="ghost" colorMode="accent" disabled={!!converter.importing} onclick={() => converter.openAudio()}>
-          {t('converter.open')}
-        </Button>
-        <small>{t('converter.formats')}</small>
-      </div>
-    {/if}
+    {/snippet}
 
-    <footer>
-      <ModelMenu {rollWidth} />
-      {#if draft?.versions.length && version}
-        <div class="versions">
-          <Dropdown variant="ghost" portalMenu placement="top" width="100%"
-            title={t('converter.version', { number: version.number })} ariaLabel={t('converter.versions')}
-            value={version.id} options={versionOptions}
-            onchange={(id) => converter.select(draft, id)}>
-            <span class="version-label">V{version.number}<SweepLabel visible={!stackedControls} gap={3}
-              text={'· ' + (version.model ? version.name : t('converter.combined'))} /></span>
-          </Dropdown>
-        </div>
-      {/if}
-      <div class="job-buttons">
-        {#if remoteWaiting && !operation && remote?.capabilities.cancel && remote.stop !== 'pending'}
-          <Button size="icon" variant="ghost" colorMode="danger" icon="Stop" disabled={busy}
-            title={t('converter.stop')} ariaLabel={t('converter.stop')}
-            onclick={() => draft && version && converter.stopRemote(draft, version)} />
+    {#snippet footer()}
+      <footer>
+        <ModelMenu {rollWidth} />
+        {#if draft?.versions.length && version}
+          <div class="versions">
+            <Dropdown variant="ghost" portalMenu placement="top" width="100%"
+              title={t('converter.version', { number: version.number })} ariaLabel={t('converter.versions')}
+              value={version.id} options={versionOptions}
+              onchange={(id) => converter.select(draft, id)}>
+              <span class="version-label">V{version.number}<SweepLabel visible={!stackedControls} gap={3}
+                text={'· ' + (version.model ? version.name : t('converter.combined'))} /></span>
+            </Dropdown>
+          </div>
         {/if}
-        {#if (canSwitch && (interrupted || remoteWaiting)) || (sameRun && converter.canPark)}
-          <Button size="icon" icon="Add" variant="ghost" title={newVersion} ariaLabel={newVersion}
-            disabled={busy || !preview.originalAvailable || !model || !!modelIssue ||
-              !!converter.importing || converter.needsTarget} onclick={() => run(true)} />
-        {/if}
-        {#if operation && !canSwitch}
-          {#if operation.draftId && operation.versionId && stage !== 'starting' && stage !== 'downloading'}
-            {#if operation.canCancel !== false}
-              <Button size="icon" variant="ghost" colorMode="danger" icon="Stop"
-                title={t('converter.stopConversion')} ariaLabel={t('converter.stopConversion')}
-                disabled={!operation.attempt || converter.changingJob || stage === 'cancelling' || stage === 'checking'}
-                onclick={() => converter.control('stop')} />
-            {/if}
-            {#if operation.canPause}
-              {@const action = manual ? t('converter.continue') : t('converter.pause')}
-              <Button class="responsive-action" variant="ghost" colorMode="accent"
-                icon={manual ? 'Play' : 'Pause'} title={action} ariaLabel={action}
-                disabled={busy || !operation.attempt} onclick={() => converter.control(manual ? 'continue' : 'pause')}>
-                <SweepLabel visible={rollWidth >= 250} text={action} anchor="left" />
-              </Button>
-            {/if}
-          {:else if operation.stage !== 'deleting'}
-            <Button size="sm" variant="ghost" icon="Dismiss" disabled={!operation.attempt ||
-              (stage !== 'starting' && stage !== 'downloading' && !(stage === 'paused' && !operation.versionId))}
-              onclick={() => converter.cancel()}>{t('converter.cancel')}</Button>
+        <div class="job-buttons">
+          {#if remoteWaiting && !operation && remote?.capabilities.cancel && remote.stop !== 'pending'}
+            <Button size="icon" variant="ghost" colorMode="danger" icon="Stop" disabled={busy}
+              title={t('converter.stop')} ariaLabel={t('converter.stop')}
+              onclick={() => draft && version && converter.stopRemote(draft, version)} />
           {/if}
-        {:else if draft && remoteWaiting && !interrupted}
-          <Button variant="ghost" colorMode="accent" icon="ArrowSync" disabled={busy || !!operation}
-            title={t('converter.checkJob')} ariaLabel={t('converter.checkJob')}
-            class="responsive-action" onclick={() => run()}>
-            <SweepLabel visible={!compactAction} text={t('converter.checkJob')} anchor="left" />
-          </Button>
-        {:else if draft}
-          <Button variant="ghost" colorMode="accent" icon={restoreModel ? 'ArrowDownload' : interrupted ? 'Play' : download ? 'ArrowDownload' : 'ArrowSync'}
-            class="responsive-action" title={caption} ariaLabel={caption}
-            disabled={busy || cannotRelease || (!preview.originalAvailable && !(remoteWaiting && interrupted)) || !(current ?? model) || !!issue || !!converter.importing ||
-              verifying || (!interrupted && converter.needsTarget)} onclick={() => run()}>
-            <SweepLabel visible={!compactAction} text={caption} anchor="left" />
-          </Button>
-        {/if}
-      </div>
-    </footer>
-  </div>
+          {#if (canSwitch && (interrupted || remoteWaiting)) || (sameRun && converter.canPark)}
+            <Button size="icon" icon="Add" variant="ghost" title={newVersion} ariaLabel={newVersion}
+              disabled={busy || !preview.originalAvailable || !model || !!modelIssue ||
+                !!converter.importing || converter.needsTarget} onclick={() => run(true)} />
+          {/if}
+          {#if operation && !canSwitch}
+            {#if operation.draftId && operation.versionId && stage !== 'starting' && stage !== 'downloading'}
+              {#if operation.canCancel !== false}
+                <Button size="icon" variant="ghost" colorMode="danger" icon="Stop"
+                  title={t('converter.stopConversion')} ariaLabel={t('converter.stopConversion')}
+                  disabled={!operation.attempt || converter.changingJob || stage === 'cancelling' || stage === 'checking'}
+                  onclick={() => converter.control('stop')} />
+              {/if}
+              {#if operation.canPause}
+                {@const action = manual ? t('converter.continue') : t('converter.pause')}
+                <Button class="responsive-action" variant="ghost" colorMode="accent"
+                  icon={manual ? 'Play' : 'Pause'} title={action} ariaLabel={action}
+                  disabled={busy || !operation.attempt} onclick={() => converter.control(manual ? 'continue' : 'pause')}>
+                  <SweepLabel visible={rollWidth >= 250} text={action} anchor="left" />
+                </Button>
+              {/if}
+            {:else if operation.stage !== 'deleting'}
+              <Button size="sm" variant="ghost" icon="Dismiss" disabled={!operation.attempt ||
+                (stage !== 'starting' && stage !== 'downloading' && !(stage === 'paused' && !operation.versionId))}
+                onclick={() => converter.cancel()}>{t('converter.cancel')}</Button>
+            {/if}
+          {:else if draft && remoteWaiting && !interrupted}
+            <Button variant="ghost" colorMode="accent" icon="ArrowSync" disabled={busy || !!operation}
+              title={t('converter.checkJob')} ariaLabel={t('converter.checkJob')}
+              class="responsive-action" onclick={() => run()}>
+              <SweepLabel visible={!compactAction} text={t('converter.checkJob')} anchor="left" />
+            </Button>
+          {:else if draft}
+            <Button variant="ghost" colorMode="accent" icon={restoreModel ? 'ArrowDownload' : interrupted ? 'Play' : download ? 'ArrowDownload' : 'ArrowSync'}
+              class="responsive-action" title={caption} ariaLabel={caption}
+              disabled={busy || cannotRelease || (!preview.originalAvailable && !(remoteWaiting && interrupted)) || !(current ?? model) || !!issue || !!converter.importing ||
+                verifying || (!interrupted && converter.needsTarget)} onclick={() => run()}>
+              <SweepLabel visible={!compactAction} text={caption} anchor="left" />
+            </Button>
+          {/if}
+        </div>
+      </footer>
+    {/snippet}
+  </PianoRoll>
 
   <RightSidebar available={!!draft} {collapsed} ontoggle={() => uiStore.setConverterSidebarCollapsed(!collapsed)} label={t('converter.targets')}>
     {#if draft}<Instruments bind:this={instruments} tracks={activeTracks} {hasNotes} bind:highlight />{/if}
@@ -340,9 +332,6 @@
 
 <style>
   .converter { display: flex; height: 100%; width: 100%; min-height: 0; overflow: hidden; }
-  .roll-area { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0;
-    overflow: hidden; position: relative; height: 100%; border-radius: var(--radius-md, 8px);
-    background: var(--surface-color); container: converter-roll / inline-size; }
   header, footer { display: flex; flex-shrink: 0; align-items: center; background: var(--bg-secondary);
     padding: 6px 10px; gap: 6px; min-height: 44px; box-sizing: border-box; }
   h2 { font-weight: 600; font-size: 14px; margin: 0 auto 0 5px; }
@@ -351,7 +340,7 @@
   .versions { flex: none; min-width: 0; max-width: min(145px, 25%); }
   .versions :global(.fluent-dropdown.variant-ghost .dropdown-trigger) { min-height: 32px; }
   .version-label { display: inline-flex; align-items: center; min-width: 0; white-space: nowrap; }
-  .roll-area :global(.fluent-btn.responsive-action) { gap: 0; min-width: 32px; padding: 0 9px; }
+  .converter :global(.fluent-btn.responsive-action) { gap: 0; min-width: 32px; padding: 0 9px; }
   .track-count { margin-left: 6px; }
   .empty { display: flex; flex: 1; min-height: 0; flex-direction: column; align-items: center;
     justify-content: center; text-align: center; padding: 12px 20px; gap: 10px; }
@@ -362,16 +351,9 @@
   .job-buttons { display: flex; align-items: center; gap: 4px; margin-left: auto; }
   .background-job { max-width: 40%; overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
-  @container converter-roll (max-width: 430px) { footer { flex-wrap: wrap; } }
-  @container converter-roll (max-width: 390px) {
+  @container piano-roll (max-width: 430px) { footer { flex-wrap: wrap; } }
+  @container piano-roll (max-width: 390px) {
     header { padding-inline: 5px; gap: 4px; }
-    .roll-area :global(.scrubber-bar) { flex-wrap: wrap; height: auto; gap: 2px; padding-top: 5px; }
-    .roll-area :global(.scrubber-bar .canvas-wrap) { flex-basis: 100%; height: 24px; }
-    .roll-area :global(.zoom-controls-wrapper) { flex: 1; justify-content: center; gap: 3px; }
-  }
-  @container converter-roll (max-width: 225px) {
-    .roll-area :global(.zoom-controls-wrapper .tool-btn) { width: 20px; padding: 0; }
-    .roll-area :global(.zoom-group) { gap: 0; }
   }
   @media (max-height: 610px) { .empty { gap: 6px; } }
 </style>

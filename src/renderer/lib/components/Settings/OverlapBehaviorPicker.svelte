@@ -1,5 +1,5 @@
 <script lang="ts">
-  import WrappingText from '../Common/WrappingText.svelte';
+  import WrappingText from '../Text/WrappingText.svelte';
   import { onMount, tick } from 'svelte';
   import type { OverlapBehavior } from '$shared/types/settings';
   import { DEFAULT_APP_SETTINGS } from '$shared/defaults/settings';

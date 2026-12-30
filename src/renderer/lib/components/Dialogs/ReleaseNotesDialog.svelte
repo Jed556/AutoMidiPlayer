@@ -6,7 +6,7 @@
   import Button from '../Common/Button.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import ContentDialog from './ContentDialog.svelte';
-  import MarkdownReader from '../Common/MarkdownReader.svelte';
+  import MarkdownReader from '../Text/MarkdownReader.svelte';
   import { getReleaseNotesMarkdown } from '../../data/releaseNotesData';
   import { api } from '../../backend/index.js';
   import { t } from '../../i18n';
@@ -39,7 +39,7 @@
   {#snippet topRight()}
     <Button
       variant="ghost"
-      size="small"
+      size="sm"
       onclick={openOnGitHub}
       title={t('dialogs.openOnGitHub')}
     >

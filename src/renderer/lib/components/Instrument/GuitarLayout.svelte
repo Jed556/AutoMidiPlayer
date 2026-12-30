@@ -148,6 +148,7 @@
         >{/each}
     </div>
   {/if}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users can scroll the fretboard.) -->
   <div
     class="fret-scroll"
     tabindex="0"

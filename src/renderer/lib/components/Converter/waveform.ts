@@ -1,5 +1,5 @@
 import { revealEnd, revealGrowth, type Reveal } from '../../utils/noteGrowth.ts';
-import type { StudioRenderTrack } from '../Studio/studioNotes';
+import type { RollTrack } from '../../utils/noteIndex';
 import type { Transcription } from '$shared/types/converter';
 
 export type Peak = [number, number];
@@ -246,7 +246,7 @@ export function peakPath(
  * The synth includes sustained voices and up to a second of dry release. */
 export function midiTileKey(
   source: { draft: string; version: string; extras: readonly string[] },
-  tile: number, throughUs: number, tracks: readonly StudioRenderTrack[],
+  tile: number, throughUs: number, tracks: readonly RollTrack[],
   parts: Transcription['tracks'], levels: readonly number[], unseenGain = 1,
 ) {
   const start = tile * TILE_US;

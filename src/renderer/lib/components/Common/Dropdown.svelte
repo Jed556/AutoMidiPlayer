@@ -4,8 +4,9 @@
   import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
   import { popupScaleIn } from '../../utils/transitions';
   import { createDropdownState } from '../../ui/dropdownState.svelte';
+  import { computeDropdownPlacement } from '../../utils/contextMenu';
   import { animationStore } from '../../state/animationStore.svelte';
-  import OverflowText from './OverflowText.svelte';
+  import OverflowText from '../Text/OverflowText.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import CustomScrollViewer from './CustomScrollViewer.svelte';
   import { tooltip } from '../../actions/tooltip';
@@ -447,24 +448,9 @@
     e.stopPropagation();
 
     if (!isOpen && dropdownRef) {
-      const rect = dropdownRef.getBoundingClientRect();
-      if (placement === 'top') {
-        openUpward = true;
-      } else if (placement === 'bottom') {
-        openUpward = false;
-      } else {
-        const spaceBelow = window.innerHeight - rect.bottom;
-        openUpward = spaceBelow < 250 && rect.top > spaceBelow;
-      }
-
-      if (align === 'right') {
-        alignRight = true;
-      } else if (align === 'left') {
-        alignRight = false;
-      } else {
-        const spaceRight = window.innerWidth - rect.left;
-        alignRight = spaceRight < 220 && rect.right > 220;
-      }
+      ({ openUpward, alignRight } = computeDropdownPlacement(
+        dropdownRef.getBoundingClientRect(), placement, align, 220,
+      ));
 
       const selectedIdx = normalizedOptions.findIndex(o => String(o.value) === String(effectiveValue));
       highlightedIndex = selectedIdx >= 0 ? selectedIdx : 0;

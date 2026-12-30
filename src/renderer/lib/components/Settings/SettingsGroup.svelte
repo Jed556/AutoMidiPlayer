@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
-  import WrappingText from '../Common/WrappingText.svelte';
+  import WrappingText from '../Text/WrappingText.svelte';
 
   interface Props {
     title: string;

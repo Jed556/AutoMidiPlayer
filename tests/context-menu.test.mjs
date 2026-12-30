@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { compile } from 'svelte/compiler';
 import {
   computeContextMenuPosition,
+  computeDropdownPlacement,
   computeSubmenuPosition,
   handleAppContextMenu,
   shouldAllowNativeContextMenu,
@@ -100,6 +101,21 @@ test('NavigationDrawer and App register context menu suppression', () => {
   assert.match(navSource, /oncontextmenu=\{\(e\) => e\.preventDefault\(\)\}/);
   assert.match(appSource, /window\.addEventListener\('contextmenu', handleAppContextMenu\)/);
   assert.match(appSource, /window\.removeEventListener\('contextmenu', handleAppContextMenu\)/);
+});
+
+test('dropdowns honor explicit edges and use the appropriate picker width near the viewport limits', () => {
+  const viewport = { innerWidth: 800, innerHeight: 600 };
+  const anchor = { left: 640, right: 740, top: 420, bottom: 452 };
+  const auto = width => computeDropdownPlacement(anchor, 'auto', 'auto', width, viewport);
+  assert.deepEqual(auto(220), { openUpward: true, alignRight: true });
+  assert.deepEqual(auto(120), { openUpward: true, alignRight: false });
+  assert.deepEqual(computeDropdownPlacement(anchor, 'bottom', 'left', 220, viewport),
+    { openUpward: false, alignRight: false });
+  anchor.left = anchor.top = 10;
+  anchor.bottom = 42;
+  assert.deepEqual(auto(220), { openUpward: false, alignRight: false });
+  assert.deepEqual(computeDropdownPlacement(anchor, 'top', 'right', 120, viewport),
+    { openUpward: true, alignRight: true });
 });
 
 test('computeContextMenuPosition anchors at cursor and flips or clamps near viewport edges', () => {

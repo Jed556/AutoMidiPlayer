@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SHEET_DELIMITER, generatePianoSheet, generatePianoSheetParts, createSheetPlaybackIndex } from '../src/renderer/lib/utils/pianoSheet.ts';
-import { createDisplayPitch } from '../src/renderer/lib/components/Studio/studioDisplay.ts';
+import { createDisplayPitch } from '../src/renderer/lib/utils/noteDisplay.ts';
 
 const note = (pitch, startMs, trackIndex = 0, extra = {}) =>
   ({ noteNumber: pitch, startMs, lengthMs: 100, trackIndex, ...extra });

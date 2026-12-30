@@ -1,6 +1,6 @@
 import type { InstrumentConfig } from '../../../shared/types/games.js';
 import type { MidiTrack } from '../../../shared/types/midi.js';
-import { getTrackColor } from './musicConstants.ts';
+import { getKeyNoteName, getTrackColor } from './musicConstants.ts';
 import { getNoteTextColor } from './noteAppearance.ts';
 
 export interface PianoKey {
@@ -39,11 +39,10 @@ export function pianoPalette(tracks: readonly Pick<MidiTrack, 'index' | 'color'>
   };
 }
 
-const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const blackNotes = new Set([1, 3, 6, 8, 10]);
 
 export function noteName(pitch: number): string {
-  return `${noteNames[pitch % 12]}${Math.floor(pitch / 12) - 1}`;
+  return `${getKeyNoteName(pitch)}${Math.floor(pitch / 12) - 1}`;
 }
 
 /** Keep the exact playable notes, including accidentals whose natural key is absent. */

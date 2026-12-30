@@ -27,15 +27,15 @@
   } from '$shared/types/onlineMidi';
   import SortMenu from '../components/Common/SortMenu.svelte';
   import CustomScrollViewer from '../components/Common/CustomScrollViewer.svelte';
-  import DiscoveryDetails from '../components/Common/DiscoveryDetails.svelte';
-  import RightSidebar from '../components/Common/RightSidebar.svelte';
-  import DiscoveryCard from '../components/Common/DiscoveryCard.svelte';
-  import DiscoveryCardSkeleton from '../components/Common/DiscoveryCardSkeleton.svelte';
-  import DiscoveryGridPlaceholder from '../components/Common/DiscoveryGridPlaceholder.svelte';
+  import DiscoveryDetails from '../components/Discovery/DiscoveryDetails.svelte';
+  import RightSidebar from '../components/Sidebar/RightSidebar.svelte';
+  import DiscoveryCard from '../components/Discovery/DiscoveryCard.svelte';
+  import DiscoveryCardSkeleton from '../components/Discovery/DiscoveryCardSkeleton.svelte';
+  import DiscoveryGridPlaceholder from '../components/Discovery/DiscoveryGridPlaceholder.svelte';
   import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
   import InlineLink from '../components/Common/InlineLink.svelte';
   import SearchBox from '../components/Common/SearchBox.svelte';
-  import DiscoveryReveal from '../components/Common/DiscoveryReveal.svelte';
+  import DiscoveryReveal from '../components/Discovery/DiscoveryReveal.svelte';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
 
   type RecentItem = OnlineMidiItem & { previewedAt: number };
@@ -54,8 +54,8 @@
   const nextFeeds = $derived(feeds.filter(feed => feed.cursor && !feed.error));
   const retryFeeds = $derived(feeds.filter(feed => feed.error || feed.stale));
   const attentionCount = $derived(countSourcesNeedingAttention(settingsStore.settings.midiSources, sources, feeds, pendingVerification));
-  const unavailable = $derived(!recent && (!!directoryError || retryFeeds.length > 0));
   let recent = $state(false);
+  const unavailable = $derived(!recent && (!!directoryError || retryFeeds.length > 0));
   let history = $state<Record<string, RecentItem[]>>({});
   let busy = $state<string[]>([]);
   let imported = $state<Record<string, string>>({});
@@ -108,13 +108,6 @@
     return () => clearTimeout(settle);
   });
 
-  const availableWidth = '(100% - 2 * var(--gutter) + var(--gap))';
-  // Percentage translations track window drags between ResizeObserver
-  // notifications, while the card's text and controls use real CSS pixels.
-  const stripWidth = $derived(slide && motion
-    ? sliding ? slide.pitch + 'px' : `calc(${availableWidth} * ${slide.pitch / (motion.endWidth + gap)})`
-    : `calc(${availableWidth} / ${columns})`);
-
   function cardTransform(row: number, column: number) {
     return `translate(${column * 100}%, ${row * rowHeight}px)`;
   }
@@ -164,6 +157,12 @@
   });
   const slide = $derived(motion
     ? discoverySlide(motion, firstVisibleRow, endVisibleRow, total, gap, rowHeight) : null);
+  const availableWidth = '(100% - 2 * var(--gutter) + var(--gap))';
+  // Percentage translations track window drags between ResizeObserver
+  // notifications, while the card's text and controls use real CSS pixels.
+  const stripWidth = $derived(slide && motion
+    ? sliding ? slide.pitch + 'px' : `calc(${availableWidth} * ${slide.pitch / (motion.endWidth + gap)})`
+    : `calc(${availableWidth} / ${columns})`);
   const mounted = $derived(slide
     ? retainDiscoveryRows(cached, slide.first, slide.end, total, cached.end - cached.first)
     : { first: cachedRows.first * columns, end: Math.min(total, cachedRows.end * columns) });

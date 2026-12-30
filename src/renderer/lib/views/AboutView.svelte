@@ -1,5 +1,5 @@
 <script lang="ts">
-  import WrappingText from '../components/Common/WrappingText.svelte';
+  import WrappingText from '../components/Text/WrappingText.svelte';
   import LicenseGrid from '../components/About/LicenseGrid.svelte';
   import { api } from '../backend';
   import { groupLicenses, linkedModelLicenses } from '$shared/licenses';

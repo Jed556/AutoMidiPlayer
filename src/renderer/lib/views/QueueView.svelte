@@ -6,7 +6,7 @@
   import { t } from '../i18n';
   import type { MidiFile } from '$shared/types/midi';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
-  import SongListTable from '../components/Common/SongListTable.svelte';
+  import SongListTable from '../components/Library/SongListTable.svelte';
   import SearchBox from '../components/Common/SearchBox.svelte';
   import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
 

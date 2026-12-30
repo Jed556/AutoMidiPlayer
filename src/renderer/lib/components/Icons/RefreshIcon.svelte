@@ -425,7 +425,4 @@
     stroke-dasharray: 4px 50px;
     stroke-dashoffset: 0px;
   }
-
-  .wings-group {
-  }
 </style>

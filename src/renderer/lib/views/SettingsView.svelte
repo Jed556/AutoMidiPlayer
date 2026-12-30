@@ -1,5 +1,5 @@
 <script lang="ts">
-  import WrappingText from '../components/Common/WrappingText.svelte';
+  import WrappingText from '../components/Text/WrappingText.svelte';
   import { onMount, tick } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
   import { devicePixelRatio } from 'svelte/reactivity/window';
@@ -15,12 +15,12 @@
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
   import Button from '../components/Common/Button.svelte';
   import SearchBox from '../components/Common/SearchBox.svelte';
-  import OverflowText from '../components/Common/OverflowText.svelte';
+  import OverflowText from '../components/Text/OverflowText.svelte';
   import ToggleSwitch from '../components/Common/ToggleSwitch.svelte';
-  import HoldNotesControl from '../components/Common/HoldNotesControl.svelte';
+  import HoldNotesControl from '../components/Playback/HoldNotesControl.svelte';
   import CustomScrollViewer from '../components/Common/CustomScrollViewer.svelte';
   import Dropdown from '../components/Common/Dropdown.svelte';
-  import KeyPicker from '../components/Common/KeyPicker.svelte';
+  import KeyPicker from '../components/Playback/KeyPicker.svelte';
   import Slider from '../components/Common/Slider.svelte';
   import KeyEditControl from '../components/Settings/KeyEditControl.svelte';
   import SoundFontStack from '../components/Settings/SoundFontStack.svelte';

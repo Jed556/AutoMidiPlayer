@@ -292,12 +292,12 @@ test('global attribute tooltips respond to follow and position changes while hov
 });
 
 test('player and song list anchor tooltips only to the title or artist that overflows', () => {
-  const overflow = readFileSync(new URL('../src/renderer/lib/components/Common/OverflowText.svelte', import.meta.url), 'utf8');
+  const overflow = readFileSync(new URL('../src/renderer/lib/components/Text/OverflowText.svelte', import.meta.url), 'utf8');
   assert.match(overflow, /tooltipDisabled = \$derived\(showTooltip === 'overflow' && !overflowing\)/);
   assert.match(overflow, /data-tooltip-disabled=\{tooltipDisabled \? 'true' : undefined\}/);
   assert.match(overflow, /data-tooltip-follow=\{followCursor\}/);
-  const row = readFileSync(new URL('../src/renderer/lib/components/Common/SongListRow.svelte', import.meta.url), 'utf8');
-  const source = readFileSync(new URL('../src/renderer/lib/components/PlayerControlPanel/SongInfoControl.svelte', import.meta.url), 'utf8');
+  const row = readFileSync(new URL('../src/renderer/lib/components/Library/SongListRow.svelte', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/renderer/lib/components/Playback/SongInfoControl.svelte', import.meta.url), 'utf8');
   for (const [component, name] of [[row, 'song-title'], [row, 'song-artist'], [source, 'title-text'], [source, 'artist-text']]) {
     const field = component.split(`class="${name}"`)[1].split('/>')[0];
     assert.doesNotMatch(field, /\btitle=/);
@@ -463,7 +463,7 @@ test('clicking bottom panel controls preserves tooltip and updates text when sti
 });
 
 test('OverflowText configures CSS transition to fade in and out gradient clipper on hover', () => {
-  const source = readFileSync(new URL('../src/renderer/lib/components/Common/OverflowText.svelte', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/renderer/lib/components/Text/OverflowText.svelte', import.meta.url), 'utf8');
   assert.match(source, /transition:\s*--overflow-fade-left/);
   assert.match(source, /--overflow-fade-right/);
   assert.match(source, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.overflow-text \{ transition: none; \}/);

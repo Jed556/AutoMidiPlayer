@@ -7,18 +7,16 @@ import { getNoteTextColor } from '../src/renderer/lib/utils/noteAppearance.ts';
 import { TRACK_COLORS } from '../src/renderer/lib/utils/musicConstants.ts';
 import {
   addedNotesOutsideView,
-  createDisplayPitch,
-  getDisplayTiming,
   calculateFitKeyHeight,
   calculateScrollYFromCenter,
-  studioTrackLayout,
   visiblePitchRange,
-} from '../src/renderer/lib/components/Studio/studioDisplay.ts';
-import { trackOffsets, trackRows, trackWindow } from '../src/renderer/lib/utils/trackList.ts';
+} from '../src/renderer/lib/components/PianoRoll/rollLayout.ts';
+import { createDisplayPitch, getDisplayTiming } from '../src/renderer/lib/utils/noteDisplay.ts';
+import { studioTrackLayout, trackOffsets, trackRows, trackWindow } from '../src/renderer/lib/utils/trackList.ts';
 import { projectNoteTiming } from '../src/renderer/lib/utils/noteTiming.ts';
-import { StudioZoom } from '../src/renderer/lib/components/Studio/studioZoom.ts';
-import { TimelineReveal } from '../src/renderer/lib/components/Studio/timelineReveal.ts';
-import { PianoKeyWindow } from '../src/renderer/lib/components/Studio/pianoStrikeEffects.ts';
+import { FrameTween } from '../src/renderer/lib/utils/frameTween.ts';
+import { TimelineReveal } from '../src/renderer/lib/components/PianoRoll/timelineReveal.ts';
+import { PianoKeyWindow } from '../src/renderer/lib/components/PianoRoll/pianoStrikeEffects.ts';
 
 test('the piano roll catches taps between frames and keeps short keys visible at any playback speed', () => {
   for (const speed of [0.25, 1, 4]) {
@@ -130,7 +128,7 @@ test('a deep sidebar position still renders a shorter song before scroll restora
 });
 
 test('zoom never reverses or extrapolates when a frame predates the latest input', () => {
-  const zoom = new StudioZoom();
+  const zoom = new FrameTween();
   zoom.start(20, 400, 110, 200);
   assert.deepEqual(zoom.advance(100), { value: 20, easedProgress: 0 });
   assert.equal(zoom.advance(210).value, 352.5);
@@ -140,7 +138,7 @@ test('zoom never reverses or extrapolates when a frame predates the latest input
 });
 
 test('repeated zoom requests at a limit finish instead of perpetually restarting', () => {
-  const zoom = new StudioZoom();
+  const zoom = new FrameTween();
   zoom.start(100, 400, 0, 200);
   for (let now = 10; now < 200; now += 10) {
     const current = zoom.advance(now).value;
@@ -151,7 +149,7 @@ test('repeated zoom requests at a limit finish instead of perpetually restarting
 });
 
 test('rapid zoom reversals settle at the latest target and cancellation discards it', () => {
-  const zoom = new StudioZoom();
+  const zoom = new FrameTween();
   let current = 100;
   for (let now = 0; now < 1000; now += 5) {
     const target = now % 100 < 50 ? 400 : 20;
@@ -171,7 +169,7 @@ test('rapid zoom reversals settle at the latest target and cancellation discards
 });
 
 test('fit can animate the vertical center without changing the zoom value', () => {
-  const zoom = new StudioZoom();
+  const zoom = new FrameTween();
   zoom.start(12, 12, 100, 200);
   const mid = zoom.advance(200);
   assert.equal(mid.value, 12);

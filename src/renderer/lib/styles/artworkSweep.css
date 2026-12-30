@@ -1,0 +1,45 @@
+/* Complementary masks for a game icon or a playlist's cover and details. */
+.artwork-sweep-out {
+  --artwork-mask: linear-gradient(
+    135deg, transparent 0%, transparent 42%, rgba(0, 0, 0, 0.5) 50%, #000 55%, #000 100%
+  );
+  z-index: 1;
+  pointer-events: none;
+}
+
+.artwork-sweep-in {
+  --artwork-mask: linear-gradient(
+    135deg, #000 0%, #000 45%, rgba(0, 0, 0, 0.5) 50%, transparent 58%, transparent 100%
+  );
+  z-index: 2;
+}
+
+.artwork-sweep-out,
+.artwork-sweep-in {
+  -webkit-mask-image: var(--artwork-mask);
+  mask-image: var(--artwork-mask);
+  -webkit-mask-size: 320% 320%;
+  mask-size: 320% 320%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: 100% 100%;
+  mask-position: 100% 100%;
+  will-change: mask-position, -webkit-mask-position;
+  animation: artwork-sweep 0.55s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+@keyframes artwork-sweep {
+  to {
+    -webkit-mask-position: 0% 0%;
+    mask-position: 0% 0%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .artwork-sweep-out,
+  .artwork-sweep-in {
+    animation: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}

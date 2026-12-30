@@ -1,19 +1,19 @@
 <script lang="ts">
   import { t } from '../../i18n';
   import { converterStore as converter } from '../../state/converterStore.svelte';
-  import type { StudioRenderTrack } from '../Studio/studioNotes';
+  import type { RollTrack } from '../../utils/noteIndex';
   import Button from '../Common/Button.svelte';
   import Checkbox from '../Common/Checkbox.svelte';
   import CustomScrollViewer from '../Common/CustomScrollViewer.svelte';
   import SearchBox from '../Common/SearchBox.svelte';
-  import SidebarPanels from '../Common/SidebarPanels.svelte';
+  import SidebarPanels from '../Sidebar/SidebarPanels.svelte';
   import SlidingTabs from '../Common/SlidingTabs.svelte';
   import ToggleSwitch from '../Common/ToggleSwitch.svelte';
   import { instrumentName } from './presentation';
   import TrackReview from './TrackReview.svelte';
 
   let { tracks, hasNotes, highlight = $bindable(null) }: {
-    tracks: StudioRenderTrack[];
+    tracks: RollTrack[];
     hasNotes: boolean;
     highlight?: number | null;
   } = $props();

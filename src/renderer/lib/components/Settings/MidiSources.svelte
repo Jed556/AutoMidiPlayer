@@ -10,12 +10,12 @@
   import { settingsStore } from '../../state/settingsStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import Button from '../Common/Button.svelte';
-  import OverflowText from '../Common/OverflowText.svelte';
-  import WrappingText from '../Common/WrappingText.svelte';
+  import OverflowText from '../Text/OverflowText.svelte';
+  import WrappingText from '../Text/WrappingText.svelte';
   import Dropdown from '../Common/Dropdown.svelte';
   import GradientSweep from '../Common/GradientSweep.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
-  import DiscoverySourceIcon from '../Common/DiscoverySourceIcon.svelte';
+  import DiscoverySourceIcon from '../Discovery/DiscoverySourceIcon.svelte';
   import SourceConnection from './SourceConnection.svelte';
   import { tooltip } from '../../actions/tooltip';
   import { portal } from '../../actions/portal';

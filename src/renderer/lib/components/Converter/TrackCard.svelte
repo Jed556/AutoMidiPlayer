@@ -2,7 +2,7 @@
   import type { ConversionPart } from '$shared/types/converter';
   import { t } from '../../i18n';
   import { converterStore as converter } from '../../state/converterStore.svelte';
-  import type { StudioRenderTrack } from '../Studio/studioNotes';
+  import type { RollTrack } from '../../utils/noteIndex';
   import Button from '../Common/Button.svelte';
   import Slider from '../Common/Slider.svelte';
   import SoloIcon from '../Icons/SoloIcon.svelte';
@@ -10,7 +10,7 @@
   import { instrumentName } from './presentation';
 
   let { track, part, highlight = $bindable(null) }: {
-    track: StudioRenderTrack;
+    track: RollTrack;
     part: Pick<ConversionPart, 'id' | 'name' | 'source'>;
     highlight?: number | null;
   } = $props();

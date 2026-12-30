@@ -6,7 +6,8 @@ import { stripTypeScriptTypes } from 'node:module';
 import { setImmediate as settle } from 'node:timers/promises';
 import { compile, compileModule } from 'svelte/compiler';
 import { proxy } from 'svelte/internal/client';
-import * as server from 'svelte/internal/server';
+import { loadControl } from './svelte-harness.mjs';
+import { formatTime } from '../src/renderer/lib/utils/formatTime.ts';
 import { render } from 'svelte/server';
 import { SvelteSet } from 'svelte/reactivity';
 import { enUS } from '../src/renderer/lib/i18n/locales/en-US.ts';
@@ -923,20 +924,13 @@ test('warning and name collision choices preserve the review and retry only the 
 });
 
 test('the shared play button exposes a changing action to accessibility clients during Converter review', () => {
-  const path = new URL('../src/renderer/lib/components/PlayerControlPanel/MainPlaybackControl.svelte', import.meta.url);
+  const path = new URL('../src/renderer/lib/components/Playback/MainPlaybackControl.svelte', import.meta.url);
   const source = readFileSync(path, 'utf8');
   const button = source.match(/<button\s+class="play-main-btn"[\s\S]*?>/)?.[0];
   // The global tooltip manager strips title and only copies its initial value
   // into an absent label. The button needs its own reactive accessible name.
   assert.match(button, /aria-label=\{playing \? t\('player.pause'\) : t\('player.play'\)\}/);
 });
-
-function loadControl(filename, imports) {
-  const source = readFileSync(new URL(`../src/renderer/lib/components/${filename}`, import.meta.url), 'utf8');
-  const { js } = compile(source, { filename, generate: 'server' });
-  const code = js.code.replace(/^import [^;]+;$/gm, '').replace('export default function', 'return function');
-  return new Function('$', ...Object.keys(imports), code)(server, ...Object.values(imports));
-}
 
 function loadCheckbox(icons = [], reduced = false) {
   return loadControl('Common/Checkbox.svelte', {
@@ -1192,7 +1186,7 @@ test('Transcription anchors MIDI blocks at the output funnel and separates glide
 });
 
 test('the Transcription sidebar opens the correct panel without mounting hidden controls', () => {
-  const SidebarPanels = loadControl('Common/SidebarPanels.svelte', { untrack: fn => fn() });
+  const SidebarPanels = loadControl('Sidebar/SidebarPanels.svelte', { untrack: fn => fn() });
   const rendered = [];
   const converter = { targets: [], version: null };
   const Instruments = loadControl('Converter/Instruments.svelte', {
@@ -1235,7 +1229,7 @@ test('the Transcription sidebar opens the correct panel without mounting hidden 
 });
 
 test('restoring a non-default Studio tab starts at its panel without replaying a slide', () => {
-  const SidebarPanels = loadControl('Common/SidebarPanels.svelte', { untrack: fn => fn() });
+  const SidebarPanels = loadControl('Sidebar/SidebarPanels.svelte', { untrack: fn => fn() });
   const tabs = ['tracks', 'settings', 'markers'].map(id => ({ id }));
   for (const { id: value } of tabs) {
     const mounted = [];
@@ -1245,17 +1239,21 @@ test('restoring a non-default Studio tab starts at its panel without replaying a
   }
 });
 
-test('only the transcription player waiting on ungenerated MIDI shows the three bars', async () => {
-  const { store, uiStore, playbackStore, discoveryPreviewStore } = await reviewHarness();
+function loadPlaybackPanel({ store, uiStore, playbackStore, discoveryPreviewStore }, PlayPauseIcon = () => {}) {
   Object.assign(playbackStore, { queue: [], autoplayQueue: [], hasPlayableSong: true, loopMode: 'off' });
-  const shapes = [];
-  const Panel = loadControl('PlayerControlPanel/MainPlaybackControl.svelte', {
+  return loadControl('Playback/MainPlaybackControl.svelte', {
     converterStore: store, uiStore, playbackStore, discoveryPreviewStore, animationStore: { isOff: true },
-    t: key => key, FluentIcon() {}, LoopIcon() {}, Seekbar() {},
-    PlayPauseIcon(_renderer, { playing, waiting }) {
-      const action = playing ? 'pause' : 'play';
-      shapes.push(waiting ? 'waiting/' + action : action);
-    },
+    formatTime, t: key => key, FluentIcon() {}, LoopIcon() {}, Seekbar() {}, PlayPauseIcon,
+  });
+}
+
+test('only the transcription player waiting on ungenerated MIDI shows the three bars', async () => {
+  const harness = await reviewHarness();
+  const { store, uiStore, discoveryPreviewStore } = harness;
+  const shapes = [];
+  const Panel = loadPlaybackPanel(harness, (_renderer, { playing, waiting }) => {
+    const action = playing ? 'pause' : 'play';
+    shapes.push(waiting ? 'waiting/' + action : action);
   });
   function icons() {
     shapes.length = 0;
@@ -1288,12 +1286,9 @@ test('only the transcription player waiting on ungenerated MIDI shows the three 
 });
 
 test('leaving Transcription shows a mini button only until the preview is paused', async () => {
-  const { store, uiStore, playbackStore, discoveryPreviewStore } = await reviewHarness();
-  Object.assign(playbackStore, { queue: [], autoplayQueue: [], hasPlayableSong: true, loopMode: 'off' });
-  const Panel = loadControl('PlayerControlPanel/MainPlaybackControl.svelte', {
-    converterStore: store, uiStore, playbackStore, discoveryPreviewStore, animationStore: { isOff: true },
-    t: key => key, FluentIcon() {}, LoopIcon() {}, PlayPauseIcon() {}, Seekbar() {},
-  });
+  const harness = await reviewHarness();
+  const { store, uiStore, playbackStore, discoveryPreviewStore } = harness;
+  const Panel = loadPlaybackPanel(harness);
   const actions = () => [...render(Panel).body.matchAll(/<button [^>]*class="(?:play-main-btn|preview-bubble-btn)[^>]*aria-label="([^"]+)"/g)]
     .map(match => match[1]);
   store.transport.confirm(0);
@@ -1350,7 +1345,7 @@ test('the player groups status, progress and elapsed time under the selected sou
   store.stream = { versionId: store.version.id };
   const run = { draftId: store.draft.id, versionId: store.version.id, stage: 'running', fraction: 0.673, device: 'GPU', elapsedMs: 22950 };
   store.operation = run;
-  const Info = loadControl('PlayerControlPanel/SongInfoControl.svelte', {
+  const Info = loadControl('Playback/SongInfoControl.svelte', {
     converterStore: store, playbackStore, discoveryPreviewStore,
     t: (key, values) => values ? [key, values.hours, values.minutes, values.seconds].filter(v => v !== undefined).join(' ') : key,
     animationStore: { isOff: true },
@@ -1595,7 +1590,7 @@ test('the bottom player swaps pedal, key and transpose for the responsive Transc
     FluentIcon(renderer, props) { songIcon = props; renderer.push(props.name); },
     Button(renderer, props) { buttons.set(props.ariaLabel, props); props.children(renderer); },
   });
-  const Panel = loadControl('PlayerControlPanel/AudioSettingsControl.svelte', {
+  const Panel = loadControl('Playback/AudioSettingsControl.svelte', {
     ...shared, ComparisonMix, uiStore, playbackStore, converterStore: store, gameStore: {}, PLAYBACK_SPEEDS: [],
     createDropdownState: () => ({ isOpen: false }), generateKeyOptions: () => [],
     getKeyNoteNameWithOctave: () => 'C3', onMount() {}, PedalIcon() {},

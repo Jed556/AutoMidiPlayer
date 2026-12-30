@@ -17,7 +17,7 @@
   import SplitButton from '../Common/SplitButton.svelte';
   import Picker from '../Common/Picker.svelte';
   import ToggleSwitch from '../Common/ToggleSwitch.svelte';
-  import HoldNotesControl from '../Common/HoldNotesControl.svelte';
+  import HoldNotesControl from '../Playback/HoldNotesControl.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import ContentDialog from './ContentDialog.svelte';
   import { t } from '../../i18n';

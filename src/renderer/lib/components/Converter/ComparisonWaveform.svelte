@@ -18,7 +18,7 @@
   import { converterStore as converter } from '../../state/converterStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { settingsStore } from '../../state/settingsStore.svelte';
-  import type { StudioRenderTrack } from '../Studio/studioNotes';
+  import type { RollTrack } from '../../utils/noteIndex';
   import { revealEnd, type Reveal } from '../../utils/noteGrowth';
   import Button from '../Common/Button.svelte';
   import { timeLabel } from './presentation';
@@ -26,7 +26,7 @@
     easePeakChanges, midiTileKey, visibleReveal, waveformPosition, WaveformReveals, type Peak, type WaveView } from './waveform';
 
   let { scrollX, zoomX, playheadX, renderTracks, noteReveal }: {
-    scrollX: number; zoomX: number; playheadX: number; renderTracks: StudioRenderTrack[]; noteReveal?: Reveal;
+    scrollX: number; zoomX: number; playheadX: number; renderTracks: RollTrack[]; noteReveal?: Reveal;
   } = $props();
   const player = converter.transport;
   const draft = $derived(converter.draft);
@@ -256,7 +256,7 @@
           title={t('converter.midiWaveform')} ariaLabel={t('converter.midiWaveform')}
           onclick={() => display = toggleWaveform(view, 'midi')}>{t('converter.midi')}</Button>
       </div>
-      <div class="signal" bind:contentRect={null, rect => width = rect.width}>
+      <div class="signal" bind:contentRect={null, (rect: DOMRectReadOnly) => width = rect.width}>
         <svg aria-hidden="true" viewBox={`0 0 ${Math.max(width, 1)} ${WAVE_HEIGHT}`} preserveAspectRatio="none">
           <defs>
             <linearGradient id={gradientId} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={WAVE_HEIGHT}>
@@ -292,10 +292,10 @@
     --midi-color: var(--accent-color); background: var(--bg-secondary); flex: 0 0 auto;
     border-bottom: 1px solid var(--border-subtle, #8882); }
   .preview-error { display: flex; justify-content: flex-end; padding: 1px 12px 5px; }
-  @container converter-roll (max-width: 390px) { .preview-error { padding-inline: 8px; } }
+  @container piano-roll (max-width: 390px) { .preview-error { padding-inline: 8px; } }
   .waveform { display: flex; align-items: center; height: clamp(46px, 8.2vh, 94px); background: var(--surface-color); }
-  /* Center each button in its waveform half within the piano roll's 58px gutter. */
-  .wave-controls { flex: 0 0 48px; height: 100%; margin: 0 5px; display: grid;
+  /* Align the waveform origin with the first note column. */
+  .wave-controls { flex: 0 0 calc(var(--piano-key-width) - 10px); height: 100%; margin: 0 5px; display: grid;
     grid-template-rows: repeat(2, minmax(0, 1fr)); align-items: center; }
   .wave-controls :global(.fluent-btn) { height: calc(100% - 4px); max-height: 28px; padding: 0;
     font-size: 11px; font-weight: 600; color: var(--text-secondary); }

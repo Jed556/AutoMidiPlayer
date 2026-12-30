@@ -3,7 +3,7 @@
   import { settingsStore } from '../../state/settingsStore.svelte';
   import { t } from '../../i18n';
   import Dropdown from '../Common/Dropdown.svelte';
-  import WrappingText from '../Common/WrappingText.svelte';
+  import WrappingText from '../Text/WrappingText.svelte';
   import { optionText } from './settingsSearch';
 
   const prefs = $derived(settingsStore.settings.midiTranscription);

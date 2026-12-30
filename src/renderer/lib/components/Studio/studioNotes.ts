@@ -1,10 +1,10 @@
 import type { MidiFile, RollNote } from '$shared/types/midi';
-import { createNoteIndex, type NoteLayer } from '../../utils/noteIndex';
+import { createNoteIndex, type RollTrack } from '../../utils/noteIndex';
 import { getTrackColor } from '../../utils/musicConstants';
 import { getNoteTextColor } from '../../utils/noteAppearance';
 import { projectNoteTiming, type NoteTimingSettings } from '../../utils/noteTiming';
 
-export function indexSongTracks(song: MidiFile | null, accent?: string, displayPitch?: (note: RollNote) => number, timing?: NoteTimingSettings) {
+export function indexSongTracks(song: MidiFile | null, accent?: string, displayPitch?: (note: RollNote) => number, timing?: NoteTimingSettings): RollTrack[] {
   if (!song) return [];
   const grouped = new Map<number, RollNote[]>();
   for (const note of song.notes ?? []) {
@@ -28,5 +28,3 @@ export function indexSongTracks(song: MidiFile | null, accent?: string, displayP
     };
   });
 }
-
-export type StudioRenderTrack = ReturnType<typeof indexSongTracks>[number] & NoteLayer;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import WrappingText from './WrappingText.svelte';
+  import WrappingText from '../Text/WrappingText.svelte';
   import type { Snippet } from 'svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
 

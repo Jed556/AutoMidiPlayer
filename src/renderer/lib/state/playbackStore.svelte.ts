@@ -9,6 +9,7 @@ import type { GameInfo } from '../../../shared/types/games.js';
 import type { ArrangementState, SongSettingsContext } from '../../../shared/types/ipc.js';
 import { api, isTauri, loadedMidiToMidiFile, type RawLoadedMidiFile } from '../backend/index.js';
 import { getKeyNoteName, getMarkerNoteDisplay, formatSignedOffset } from '../utils/musicConstants.js';
+import { countSongNotes, createPlayableNoteTest, trackPercentage } from '../utils/playability.js';
 import { sortLibrarySongs } from '../utils/libraryOrdering.js';
 import { notificationCenter } from '../ui/notificationCenter.svelte';
 import { PlaybackPositionGate } from '../utils/playbackPosition.js';
@@ -72,6 +73,11 @@ class PlaybackStore {
   // Active playing notes for visualizers (piano keys / card glow / piano roll)
   arrangement = $state<ArrangementState | null>(null);
   activeNotes = $state<{ pitch: number; trackId: number }[]>([]);
+  activeTrackIds = $derived.by(() => {
+    const ids = new Set<number>();
+    for (const note of this.activeNotes) ids.add(note.trackId);
+    return ids;
+  });
   private instrumentVisualListeners = new Set<() => void>();
 
   onInstrumentVisualUpdate(listener: () => void) {
@@ -187,69 +193,37 @@ class PlaybackStore {
       : 0
   );
 
-  // Dynamic Playability Metrics (matching WPF TrackViewModel)
+  private canPlayNote = $derived(createPlayableNoteTest(
+    gameStore.activeInstrument, this.effectiveTransposeMode, this.effectiveKeyOffset,
+  ));
+  private songNoteCounts = $derived(countSongNotes(this.activeSong?.notes ?? [], this.canPlayNote));
+
   totalNotes = $derived.by(() => {
-    if (!this.activeSong?.tracks) return 0;
-    return this.activeSong.tracks
-      .filter(t => !this.isTrackMuted(t.index ?? (t.id ? t.id - 1 : 0)))
-      .reduce((sum, t) => sum + (t.noteCount || t.notes?.length || 0), 0);
+    let total = 0;
+    for (const track of this.activeSong?.tracks ?? []) {
+      if (!this.isTrackMuted(track.index ?? (track.id ? track.id - 1 : 0))) {
+        total += track.noteCount || track.notes?.length || 0;
+      }
+    }
+    return total;
   });
 
   accessibleNotes = $derived.by(() => {
     if (!this.activeSong || this.totalNotes === 0) return 0;
-
-    const activeInst = gameStore.activeInstrument;
-    const keyOffset = this.effectiveKeyOffset;
-    const transpose = this.effectiveTransposeMode;
-
-    const minMidi = activeInst?.minMidiNote ?? 48;
-    const maxMidi = activeInst?.maxMidiNote ?? 83;
-    const availableSet = new Set<number>();
-
-    if (activeInst?.keyCount === 21) {
-      const intervals = [0, 2, 4, 5, 7, 9, 11];
-      for (let oct = 0; oct < 3; oct++) {
-        for (const int of intervals) {
-          const note = minMidi + oct * 12 + int;
-          if (note <= maxMidi) availableSet.add(note);
-        }
+    let accessible = 0;
+    if (this.activeSong.notes?.length) {
+      for (const [index, counts] of this.songNoteCounts) {
+        if (!this.isTrackMuted(index)) accessible += counts.playable;
       }
     } else {
-      for (let n = minMidi; n <= maxMidi; n++) {
-        availableSet.add(n);
+      // The song summary can arrive before the full note data.
+      for (const track of this.activeSong.tracks) {
+        if (this.isTrackMuted(track.index ?? (track.id ? track.id - 1 : 0))) continue;
+        const count = track.noteCount || track.notes?.length || 0;
+        accessible += Math.round(count * ((track.playablePercentage ?? 100) / 100));
       }
     }
-
-    if (this.activeSong.notes && this.activeSong.notes.length > 0) {
-      let accessible = 0;
-      for (const note of this.activeSong.notes) {
-        const trkIdx = note.trackIndex ?? (note.trackId ? note.trackId - 1 : 0);
-        if (this.isTrackMuted(trkIdx)) continue;
-
-        const noteNumber = (note.pitch ?? note.noteNumber ?? 60) + keyOffset;
-        if (transpose === 'Ignore') {
-          if (availableSet.has(noteNumber)) accessible++;
-        } else if (transpose === 'Up' || transpose === 'Down') {
-          let folded = noteNumber;
-          while (folded < minMidi) folded += 12;
-          while (folded > maxMidi) folded -= 12;
-          if (availableSet.has(folded)) accessible++;
-        } else {
-          accessible++;
-        }
-      }
-      return accessible;
-    }
-
-    let totalAccessible = 0;
-    for (const track of this.activeSong.tracks) {
-      const trkIdx = track.index ?? (track.id ? track.id - 1 : 0);
-      if (this.isTrackMuted(trkIdx)) continue;
-      const count = track.noteCount || track.notes?.length || 0;
-      const pct = (track.playablePercentage ?? 100) / 100;
-      totalAccessible += Math.round(count * pct);
-    }
-    return totalAccessible;
+    return accessible;
   });
 
   playablePercentage = $derived.by(() => {
@@ -258,50 +232,12 @@ class PlaybackStore {
   });
 
   getTrackPlayablePercentage(track: MidiTrack): number {
-    const total = track.noteCount || track.notes?.length || 0;
-    if (total === 0) return 100;
-
-    const activeInst = gameStore.activeInstrument;
-    const keyOffset = this.effectiveKeyOffset;
-    const transpose = this.effectiveTransposeMode;
-
-    const minMidi = activeInst?.minMidiNote ?? 48;
-    const maxMidi = activeInst?.maxMidiNote ?? 83;
-    const availableSet = new Set<number>();
-
-    if (activeInst?.keyCount === 21) {
-      const intervals = [0, 2, 4, 5, 7, 9, 11];
-      for (let oct = 0; oct < 3; oct++) {
-        for (const int of intervals) {
-          const note = minMidi + oct * 12 + int;
-          if (note <= maxMidi) availableSet.add(note);
-        }
-      }
-    } else {
-      for (let n = minMidi; n <= maxMidi; n++) {
-        availableSet.add(n);
-      }
+    if (!track.noteCount && !track.notes?.length) return 100;
+    if (track.notes?.length) return trackPercentage(track.notes, this.canPlayNote);
+    if (!track.notes) {
+      const counts = this.songNoteCounts.get(track.index);
+      if (counts) return Math.round(counts.playable / counts.total * 100);
     }
-
-    const trackNotes = track.notes || this.activeSong?.notes?.filter(n => (n.trackIndex ?? (n.trackId ? n.trackId - 1 : 0)) === track.index) || [];
-    if (trackNotes.length > 0) {
-      let accessible = 0;
-      for (const note of trackNotes) {
-        const noteNumber = (note.pitch ?? note.noteNumber ?? 60) + keyOffset;
-        if (transpose === 'Ignore') {
-          if (availableSet.has(noteNumber)) accessible++;
-        } else if (transpose === 'Up' || transpose === 'Down') {
-          let folded = noteNumber;
-          while (folded < minMidi) folded += 12;
-          while (folded > maxMidi) folded -= 12;
-          if (availableSet.has(folded)) accessible++;
-        } else {
-          accessible++;
-        }
-      }
-      return Math.round((accessible / trackNotes.length) * 100);
-    }
-
     return track.playablePercentage ?? 100;
   }
 

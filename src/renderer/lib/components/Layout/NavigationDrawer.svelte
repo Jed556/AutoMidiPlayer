@@ -15,7 +15,7 @@
   import { t } from '../../i18n';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import CustomScrollViewer from '../Common/CustomScrollViewer.svelte';
-  import GameSelectorButton from './GameSelectorButton.svelte';
+  import GameSelectorButton from '../Games/GameSelectorButton.svelte';
 
   interface Props {
     isResizing?: boolean;

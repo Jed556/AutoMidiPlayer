@@ -5,13 +5,13 @@
   import { t } from '../../i18n';
   import { animationStore } from '../../state/animationStore.svelte';
   import { converterStore as converter } from '../../state/converterStore.svelte';
-  import type { StudioRenderTrack } from '../Studio/studioNotes';
+  import type { RollTrack } from '../../utils/noteIndex';
   import Button from '../Common/Button.svelte';
   import CustomScrollViewer from '../Common/CustomScrollViewer.svelte';
   import TrackCard from './TrackCard.svelte';
 
   let { tracks, restoringNotes = 0, highlight = $bindable(null) }: {
-    tracks: StudioRenderTrack[];
+    tracks: RollTrack[];
     restoringNotes?: number;
     highlight?: number | null;
   } = $props();

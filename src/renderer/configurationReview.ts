@@ -1,6 +1,6 @@
 import { mount, tick, unmount } from 'svelte';
 import './app.css';
-import ConfigUpdatesScreen from './lib/components/Layout/ConfigUpdatesScreen.svelte';
+import ConfigUpdatesScreen from './lib/components/ConfigUpdates/ConfigUpdatesScreen.svelte';
 import { defaultConfigStore } from './lib/state/defaultConfigStore.svelte';
 import { themeStore } from './lib/state/themeStore.svelte';
 import { animationStore } from './lib/state/animationStore.svelte';

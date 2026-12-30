@@ -3,7 +3,7 @@
   import type { StorageUsage } from "$shared/types/ipc";
   import { t } from "../../i18n";
   import { animationStore } from "../../state/animationStore.svelte";
-  import WrappingText from "../Common/WrappingText.svelte";
+  import WrappingText from "../Text/WrappingText.svelte";
 
   let {
     usage,
