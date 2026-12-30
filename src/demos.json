@@ -1363,6 +1363,229 @@
     ]
   },
   {
+    "slug": "transcription",
+    "title": "Transcribe a recording to MIDI",
+    "description": "Open a recording, choose a model and watch the first notes appear on the piano roll.",
+    "category": "Transcription",
+    "page": "How-to-Use",
+    "anchor": "transcription",
+    "width": 864,
+    "height": 574,
+    "frames": 870,
+    "steps": [
+      {
+        "title": "First visit",
+        "text": "Click Proceed to open Transcription.",
+        "start": 0,
+        "before": 83,
+        "after": 113
+      },
+      {
+        "title": "Open Audio",
+        "text": "Choose a recording or drop it into AMP.",
+        "start": 124,
+        "before": 176,
+        "after": 217
+      },
+      {
+        "title": "Models",
+        "text": "Compare download sizes for Small, Medium and Large.",
+        "start": 232,
+        "before": 275,
+        "after": 300
+      },
+      {
+        "title": "Medium",
+        "text": "Click the model name to select it for this draft.",
+        "start": 323,
+        "before": 358,
+        "after": 392
+      },
+      {
+        "title": "Transcribe",
+        "text": "Click Download & Transcribe to get started.",
+        "start": 414,
+        "before": 458,
+        "after": 522
+      },
+      {
+        "title": "First notes",
+        "text": "You can listen as the notes appear.",
+        "start": 563,
+        "before": 591,
+        "after": 610,
+        "compare": false
+      },
+      {
+        "title": "Progress",
+        "text": "Follow progress and elapsed time under the recording name.",
+        "start": 627,
+        "before": 659,
+        "after": 703,
+        "compare": false
+      },
+      {
+        "title": "Tracks",
+        "text": "Review the tracks before saving.",
+        "start": 773,
+        "before": 810,
+        "after": 834,
+        "compare": false
+      }
+    ]
+  },
+  {
+    "slug": "transcription-review",
+    "title": "Compare audio and save selected tracks",
+    "description": "Switch between the recording and MIDI, choose which tracks to keep and add the result to Songs.",
+    "category": "Transcription",
+    "page": "How-to-Use",
+    "anchor": "transcription-review",
+    "width": 864,
+    "height": 574,
+    "frames": 820,
+    "steps": [
+      {
+        "title": "Waveforms",
+        "text": "Hide the Song waveform without changing the mix.",
+        "start": 0,
+        "before": 51,
+        "after": 79
+      },
+      {
+        "title": "Song only",
+        "text": "Click the music note icon to hear the recording alone.",
+        "start": 99,
+        "before": 154,
+        "after": 180
+      },
+      {
+        "title": "MIDI only",
+        "text": "Click the note blocks to hear just the MIDI.",
+        "start": 201,
+        "before": 248,
+        "after": 273
+      },
+      {
+        "title": "Preview speed",
+        "text": "Slow down the preview to check a tricky passage.",
+        "start": 295,
+        "before": 360,
+        "after": 403
+      },
+      {
+        "title": "Solo a track",
+        "text": "Click S to listen to one part. Click again to hear the rest.",
+        "start": 432,
+        "before": 485,
+        "after": 523
+      },
+      {
+        "title": "Save tracks",
+        "text": "Turn off Save for any part you want to leave out.",
+        "start": 575,
+        "before": 616,
+        "after": 650
+      },
+      {
+        "title": "Add to Songs",
+        "text": "Save the selected tracks to your library.",
+        "start": 680,
+        "before": 730,
+        "after": 767
+      }
+    ]
+  },
+  {
+    "slug": "combine",
+    "title": "Combine tracks from different versions",
+    "description": "Keep parts from two finished versions of one recording and review the new combined version.",
+    "category": "Transcription",
+    "page": "How-to-Use",
+    "anchor": "transcription-combine",
+    "width": 780,
+    "height": 586,
+    "frames": 509,
+    "steps": [
+      {
+        "title": "Combine",
+        "text": "Open Combine to see the tracks from each version.",
+        "start": 0,
+        "before": 48,
+        "after": 77
+      },
+      {
+        "title": "Choose parts",
+        "text": "Turn off Save for parts you don’t want.",
+        "start": 100,
+        "before": 142,
+        "after": 168
+      },
+      {
+        "title": "Second version",
+        "text": "Keep tracks from at least two versions.",
+        "start": 192,
+        "before": 235,
+        "after": 261
+      },
+      {
+        "title": "Combine tracks",
+        "text": "Click Combine to create a new version.",
+        "start": 283,
+        "before": 329,
+        "after": 376
+      },
+      {
+        "title": "New version",
+        "text": "The original versions are still in the list.",
+        "start": 400,
+        "before": 449,
+        "after": 476
+      }
+    ]
+  },
+  {
+    "slug": "transcription-settings",
+    "title": "Preload and reuse a model",
+    "description": "Load a model while opening audio and choose how long it stays in memory after transcription.",
+    "category": "Transcription",
+    "page": "How-to-Use",
+    "anchor": "settings-midi-transcription",
+    "width": 828,
+    "height": 500,
+    "frames": 442,
+    "steps": [
+      {
+        "title": "Preload models",
+        "text": "Load the model as AMP prepares the waveform.",
+        "start": 0,
+        "before": 50,
+        "after": 78
+      },
+      {
+        "title": "Model retention",
+        "text": "Choose when AMP should release the model.",
+        "start": 103,
+        "before": 148,
+        "after": 174
+      },
+      {
+        "title": "Custom duration",
+        "text": "Set a time limit in hours, minutes and seconds.",
+        "start": 197,
+        "before": 241,
+        "after": 268
+      },
+      {
+        "title": "Adaptive",
+        "text": "Let AMP manage memory based on your activity.",
+        "start": 294,
+        "before": 367,
+        "after": 393
+      }
+    ]
+  },
+  {
     "slug": "sheet-format",
     "title": "Adjust sheet spacing and line length",
     "description": "Make the sheet more compact by shortening runs of timing marks and changing the number of bars per line.",
@@ -2067,35 +2290,35 @@
   },
   {
     "slug": "navigation",
-    "title": "Find a setting with Quick Navigation",
-    "description": "Jump directly to a section in Settings using the list on the left.",
+    "title": "Find a setting",
+    "description": "Browse the sections in Settings or search for a control by name.",
     "category": "Settings · Player and audio",
     "page": "How-to-Use",
     "anchor": "settings",
     "width": 828,
     "height": 482,
-    "frames": 299,
+    "frames": 341,
     "steps": [
       {
-        "title": "Quick Navigation",
-        "text": "Select a section to jump to its controls.",
+        "title": "Sections",
+        "text": "Choose a section on the left to see its settings.",
         "start": 0,
         "before": 51,
         "after": 76
       },
       {
-        "title": "Appearance",
-        "text": "Style & Appearance groups theme and language settings.",
+        "title": "Search",
+        "text": "Type a few letters to narrow the list.",
         "start": 89,
         "before": 132,
-        "after": 157
+        "after": 164
       },
       {
-        "title": "Storage",
-        "text": "Storage includes cache limits and cleanup options.",
-        "start": 170,
-        "before": 213,
-        "after": 238
+        "title": "Open a result",
+        "text": "Select a result to jump to that setting.",
+        "start": 189,
+        "before": 232,
+        "after": 273
       }
     ]
   },
@@ -2359,7 +2582,7 @@
     "steps": [
       {
         "title": "Edit a shortcut",
-        "text": "The pencil opens the shortcut editor for an action.",
+        "text": "Click the pencil next to the shortcut you want to change.",
         "start": 0,
         "before": 51,
         "after": 76
@@ -2400,7 +2623,7 @@
     "steps": [
       {
         "title": "Mouse shortcut",
-        "text": "Find Stop Playback on Mouse Click in Settings.",
+        "text": "Open Stop Playback on Mouse Click under Global.",
         "start": 0,
         "before": 51,
         "after": 76
@@ -3035,7 +3258,7 @@
       },
       {
         "title": "Game path",
-        "text": "Check the saved path for the selected game.",
+        "text": "Check the path, then collapse Game Locations.",
         "start": 170,
         "before": 213,
         "after": 238
@@ -3045,7 +3268,7 @@
   {
     "slug": "folders",
     "title": "Choose library and download folders",
-    "description": "Set a music folder, scan it for new songs and choose where Discover saves downloads.",
+    "description": "Choose your music folder and where to save downloads and transcriptions.",
     "category": "Settings · System and files",
     "page": "How-to-Use",
     "anchor": "settings-locations-midi",
@@ -3069,14 +3292,14 @@
       },
       {
         "title": "App storage",
-        "text": "Downloads can stay in AMP’s app data folder.",
+        "text": "Turn this off to keep new files in app data.",
         "start": 170,
         "before": 213,
         "after": 238
       },
       {
         "title": "Library storage",
-        "text": "Save Discover downloads in your music folder instead.",
+        "text": "Turn it on to save them in your music folder.",
         "start": 251,
         "before": 294,
         "after": 319
@@ -3096,7 +3319,7 @@
     "steps": [
       {
         "title": "Auto-clean",
-        "text": "Automatic cleanup clears temporary Discover data.",
+        "text": "Open the Auto-clean cache menu in Storage.",
         "start": 0,
         "before": 51,
         "after": 76

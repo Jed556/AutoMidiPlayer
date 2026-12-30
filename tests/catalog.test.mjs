@@ -26,6 +26,20 @@ test('only steps with a visible action offer comparison frames', () => {
   assert.deepEqual(comparisons('track-details'), [true, false, false, true, true])
   assert.deepEqual(comparisons('listen'), [false, true, true])
   assert.deepEqual(comparisons('theme'), [true, true, true, true])
+  assert.deepEqual(comparisons('transcription'), [true, true, true, true, true, false, false, false])
+  assert.deepEqual(comparisons('transcription-review'), [true, true, true, true, true, true, true])
+})
+
+test('README showcases use a consistent wide format and loop independently of the guided demos', () => {
+  const files = readdirSync('docs/readme').filter(file => file.endsWith('.gif'))
+  assert(files.includes('transcription.gif'))
+  for (const file of files) {
+    const gif = read('readme/' + file)
+    assert.equal(gif.toString('ascii', 0, 6), 'GIF89a', file)
+    assert.deepEqual([gif.readUInt16LE(6), gif.readUInt16LE(8)], [864, 456], file)
+    assert(gif.includes('NETSCAPE2.0'), file)
+    assert.equal(gif.at(-1), 0x3b, file)
+  }
 })
 
 test('each Before and After is in chronological order and matches its GIF dimensions', () => {

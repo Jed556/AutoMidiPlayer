@@ -7,6 +7,7 @@ const descriptions = {
   'Library and playlists': 'Import files, group songs into playlists and edit their artwork.',
   'Queue and bottom controls': 'Manage the playback order, output, volume, speed and pitch.',
   'Tracks and Studio': 'Choose which parts play and follow the notes in the piano roll.',
+  'Transcription': 'Turn a recording into MIDI, compare versions and save the tracks you like.',
   'Piano Sheet': 'Read and copy a song as keys for your current layout.',
   'Instrument and MIDI input': 'Match your instrument to the game or connect a MIDI keyboard.',
   'Guitar': 'Explore chords, strings, strum direction and tone.',

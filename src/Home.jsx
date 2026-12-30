@@ -24,7 +24,7 @@ export default function Home() {
       <section className="welcome">
         <div className="intro">
           <h1>Auto MIDI Player</h1>
-          <p>Play MIDI and Guitar Pro songs on in-game instruments. Choose the tracks you want, adjust the key and tempo, and hear the arrangement before you play.</p>
+          <p>Play MIDI and Guitar Pro songs on in-game instruments, or turn a recording into MIDI. Pick tracks, adjust the key and tempo, and listen before you play.</p>
           <div className="calls">
             <a className="cta primary" href="#downloads"><Icon name="download" />Download AMP</a>
             <a className="cta" href="#walkthroughs"><Icon name="play" size={15} />Walkthroughs</a>
