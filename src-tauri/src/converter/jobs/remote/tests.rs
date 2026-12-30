@@ -388,17 +388,23 @@ fn check_source_refresh() {
     })
     .unwrap();
     let peer = || -> Value { Api::hosted(&other).unwrap().query("metrics", 5).unwrap() };
-    f.c.addon(Addon::RefreshPublished {
-        manual: false,
-        source: None,
-    })
-    .unwrap();
+    let open = || {
+        f.c.addon(Addon::RefreshPublished {
+            manual: false,
+            source: None,
+        })
+        .unwrap()
+    };
+
+    // Daily reuses both catalogs but still checks that each service is reachable.
+    f.c.configure(&json!({"midiTranscription":{"catalogRefreshInterval":"daily"}}));
+    assert!(open().warnings.is_empty());
     for metrics in [peer(), f.metrics()] {
         assert_eq!(metrics["metadata"], 1);
         assert_eq!(metrics["probes"], 2);
     }
     let source = crate::converter::published::split(&f.model).unwrap().0;
-    for _ in 0..2 {
+    for attempt in 1..=2 {
         let change =
             f.c.addon(Addon::RefreshPublished {
                 manual: true,
@@ -407,9 +413,19 @@ fn check_source_refresh() {
             .unwrap();
         assert_eq!(change.warnings.len(), 1);
         assert!(f.c.store().unwrap().hosted(&f.model, &f.digest).is_ok());
+        assert_eq!(f.metrics()["metadata"], 1 + attempt);
         assert_eq!(peer()["metadata"], 1);
         assert_eq!(peer()["probes"], 2);
     }
+
+    // Every open fetches both catalogs, keeping the last working one on failure.
+    f.c.configure(&json!({"midiTranscription":{"catalogRefreshInterval":"everyOpen"}}));
+    assert_eq!(open().warnings.len(), 1);
+    assert_eq!(peer()["metadata"], 2);
+    assert_eq!(peer()["probes"], 3);
+    assert_eq!(f.metrics()["metadata"], 4);
+    assert_eq!(f.metrics()["probes"], 5);
+    assert!(f.c.store().unwrap().hosted(&f.model, &f.digest).is_ok());
     assert_eq!(f.metrics()["audio"], 0);
     assert_eq!(peer()["audio"], 0);
 }
