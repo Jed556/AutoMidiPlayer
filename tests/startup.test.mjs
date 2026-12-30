@@ -59,17 +59,23 @@ function runtimeHarness(autoCheckUpdates) {
       this.isCheckingUpdate = false;
     },
   };
-  const controller = new Function('settingsStore', 'updateStore', 'api', 'calls', `
+  const controller = new Function('settingsStore', 'updateStore', 'api', 'calls', 'assert', `
     let startupStatus, startupReady = false;
     const telemetry = { init() {} }, logger = { info() {} }, currentTab = 'converter';
-    const playbackStore = { initialize: async () => calls.push('playback') };
+    async function runInAppHotkey() {}
+    const playbackStore = {
+      async initialize(_onProgress, hotkey) {
+        assert.equal(hotkey, runInAppHotkey);
+        calls.push('playback');
+      },
+    };
     const midiInputStore = { init: async () => calls.push('midi') };
     const loadView = async tab => calls.push(tab);
     ${initialize}
     return { initializeRuntime, ready: () => startupReady, status: () => startupStatus };
   `)({ settings: { autoCheckUpdates } }, updateStore, {
     updates: { complete() { calls.push('cleanup'); return cleanup.promise; } },
-  }, calls);
+  }, calls, assert);
   return { ...controller, calls, network, cleanup };
 }
 

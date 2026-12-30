@@ -1,5 +1,5 @@
 import * as discovery from '../src/shared/types/onlineMidi.ts';
-import { appendDiscoveryPage, countSourcesNeedingAttention, createDiscoveryFeeds, groupDiscoverySongs, interleaveSources } from '../src/renderer/lib/utils/discoveryPool.ts';
+import { appendDiscoveryPage, countSourcesNeedingAttention, createDiscoveryFeeds, groupDiscoverySongs, interleaveSources, staleDiscoveryCursor } from '../src/renderer/lib/utils/discoveryPool.ts';
 import * as sharedDefaults from '../src/shared/defaults/settings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -183,6 +183,33 @@ test('Discover interleaves sources with colliding song IDs and independent curso
   appendDiscoveryPage(b, { items: [], nextCursor: null, endpoints: { browse: '/browse', search: '/v2/search', preview: '/v2/preview/{id}' } });
   assert.deepEqual(createDiscoveryFeeds(sources, 'query').map(feed => feed.source.id), ['a', 'b']);
   assert.equal(b.items[0].source.endpoints.preview, '/v2/preview/{id}');
+});
+
+test('Discover refreshes stale pages in place without losing later results or advancing their cursor', () => {
+  const [feed] = createDiscoveryFeeds([{ id: 'music', endpoints: { browse: '/browse' } }], '');
+  const page = (title, nextCursor, stale = false) => ({
+    items: [discovery.discoveryItem({ id: title, title })], nextCursor, stale,
+  });
+  appendDiscoveryPage(feed, page('Cached', 'second', true));
+  appendDiscoveryPage(feed, page('Second', 'third'));
+  appendDiscoveryPage(feed, page('Old third', 'fourth', true));
+  const cached = feed.items;
+  assert.equal(staleDiscoveryCursor(feed), null);
+  appendDiscoveryPage(feed, page('Cached', 'second', true), null);
+  assert.equal(feed.items, cached);
+  appendDiscoveryPage(feed, page('First', 'second'), null);
+  assert.deepEqual(feed.items.map(item => item.title), ['First', 'Second', 'Old third']);
+  assert.equal(feed.items[1], cached[1]);
+  assert.equal(feed.cursor, 'fourth');
+  assert.equal(feed.stale, true);
+  assert.equal(staleDiscoveryCursor(feed), 'third');
+  appendDiscoveryPage(feed, page('Third', 'next'), 'third');
+  assert.equal(feed.cursor, 'next');
+  assert.equal(feed.stale, false);
+  assert.equal(staleDiscoveryCursor(feed), undefined);
+  assert.deepEqual(feed.items.map(item => item.title), ['First', 'Second', 'Third']);
+  appendDiscoveryPage(feed, page('Fourth', 'second'));
+  assert.equal(feed.cursor, null);
 });
 
 test('Discover groups exact MIDI hashes in priority order and preserves each source’s controls and details', () => {

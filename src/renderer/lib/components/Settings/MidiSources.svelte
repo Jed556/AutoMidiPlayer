@@ -11,6 +11,7 @@
   import { uiStore } from '../../state/uiStore.svelte';
   import Button from '../Common/Button.svelte';
   import OverflowText from '../Common/OverflowText.svelte';
+  import WrappingText from '../Common/WrappingText.svelte';
   import Dropdown from '../Common/Dropdown.svelte';
   import GradientSweep from '../Common/GradientSweep.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
@@ -123,11 +124,11 @@
 
   // Measure the visible content, including the longest line of wrapped badges.
   // The name and unavailable message stretch across the grid, so measure their text.
-  function previewWidth(row: HTMLElement) {
+  function previewWidth(row: HTMLElement, labels: NodeListOf<Element>) {
     const rect = row.getBoundingClientRect();
     const range = document.createRange();
     let right = rect.left;
-    for (const label of row.querySelectorAll('.identity > strong, .identity > small')) {
+    for (const label of labels) {
       range.selectNodeContents(label);
       right = Math.max(right, range.getBoundingClientRect().right);
     }
@@ -141,11 +142,14 @@
   function sourcePreview(node: HTMLElement, index: number) {
     const current = drag!;
     const copy = current.row.cloneNode(true) as HTMLElement;
+    // Measure natural text even if we cloned the row in the middle of a wrap.
+    const labels = copy.querySelectorAll('.identity > strong, .identity > small');
+    for (const label of labels) label.replaceChildren(label.textContent ?? '');
     const rank = copy.querySelector<HTMLElement>('.rank')!;
     const update = (position: number) => { rank.textContent = String(position + 1).padStart(2, '0'); };
     update(index);
     node.appendChild(copy);
-    current.compactWidth = previewWidth(copy);
+    current.compactWidth = previewWidth(copy, labels);
     document.body.classList.add('source-dragging');
     return { update, destroy() { document.body.classList.remove('source-dragging'); } };
   }
@@ -417,7 +421,7 @@
 </form>
 <div class="sources-body">
   {#if !installed.length}
-    <p transition:sourceRowReveal>{t('settings.noInstalledMidiSources')}</p>
+    <p transition:sourceRowReveal><WrappingText text={t('settings.noInstalledMidiSources')} /></p>
   {/if}
   <ul bind:this={list} aria-label={t('settings.midiSources')} class:is-dragging={!!drag}
     style:--source-motion={drag ? `${drag.motion}ms` : undefined}>
@@ -474,7 +478,7 @@
           framed
         />
         <div class="identity">
-          <strong bind:clientWidth={nameWidths[entry.id]}>{name}</strong>
+          <strong bind:clientWidth={nameWidths[entry.id]}><WrappingText text={name} /></strong>
           {#if sourceUrl}
             <div class="source-link-row">
               <button
@@ -491,7 +495,7 @@
                 onclick={() => void copySourceUrl(entry.id, sourceUrl)} />
             </div>
           {:else}
-            <small>{t('settings.unavailableMidiSource')}</small>
+            <small><WrappingText text={t('settings.unavailableMidiSource')} /></small>
           {/if}
           {#if available}
             <div class="source-tags" bind:clientWidth={tagWidths[entry.id]}>
@@ -520,11 +524,12 @@
                 </small>
               {/if}
               {#if serverError}
-                <small class="trust server-error" role="status" transition:revealFromLeft
-                  use:tooltip={t('sourceHealth.serverError', { name, code: serverError })}>
+                <button type="button" class="trust server-error" transition:revealFromLeft
+                  aria-haspopup="dialog" aria-label="HTTP {serverError} · {healthTitle}"
+                  use:tooltip={t('sourceHealth.serverError', { name, code: serverError })} onclick={openHealth}>
                   <FluentIcon name="ErrorCircle" size={13} />
-                  <span class="tag-label">HTTP {serverError}</span>
-                </small>
+                  <span class="tag-label" role="status">HTTP {serverError}</span>
+                </button>
               {/if}
             </div>
           {/if}
@@ -656,7 +661,7 @@
     color: var(--text-secondary);
   }
   small.compatibility { color: var(--warning-color, #e6a23b); }
-  small.server-error {
+  .server-error {
     color: color-mix(in srgb, var(--danger-color) 78%, var(--text-primary));
   }
   /* The width reveal should clip the badge without reflowing its label. */
@@ -667,7 +672,7 @@
   .local > *, .server-error > *, .verification > * { flex-shrink: 0; }
   .trust { display: inline-flex; width: fit-content; align-items: center; gap: 4px; line-height: 1; }
   .tag-label { line-height: 1; }
-  .verification {
+  button.trust {
     background: transparent;
     border: 0;
     border-radius: 2px;
@@ -675,12 +680,12 @@
     margin: -2px 0;
     font-family: inherit;
     font-size: 12px;
-    color: #f6821f;
     cursor: pointer;
   }
+  .verification { color: #f6821f; }
   :global(:root[data-theme="light"]) .verification { color: #984400; }
-  .verification:is(:hover, :focus-visible) .tag-label { text-decoration: underline; text-underline-offset: 2px; }
-  .verification:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+  button.trust:is(:hover, :focus-visible) .tag-label { text-decoration: underline; text-underline-offset: 2px; }
+  button.trust:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
   input {
     flex: 1;
     min-width: 0;
@@ -767,7 +772,7 @@
   .source-link-row {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     max-width: 100%;
     min-height: 20px;
   }
@@ -799,6 +804,7 @@
   }
   .source-link-row :global(.copy-link-btn) {
     width: 20px;
+    min-width: 20px;
     height: 20px;
     flex: none;
   }

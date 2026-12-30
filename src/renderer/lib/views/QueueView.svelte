@@ -7,7 +7,7 @@
   import type { MidiFile } from '$shared/types/midi';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
   import SongListTable from '../components/Common/SongListTable.svelte';
-  import ExpandableSearchBox from '../components/Common/ExpandableSearchBox.svelte';
+  import SearchBox from '../components/Common/SearchBox.svelte';
   import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
 
   let filterText = $state('');
@@ -125,10 +125,10 @@
   <!-- Top Bar: Filter and Actions matching WPF Queue.xaml -->
   <div class="queue-top-bar">
     <div class="filter-group">
-      <ExpandableSearchBox
+      <SearchBox
         placeholder={t('queue.filterPlaceholder')}
         bind:value={filterText}
-        expandedWidth="250px"
+        width="250px"
       />
 
       <span class="queue-count-label">
@@ -218,7 +218,7 @@
     min-width: 0;
   }
 
-  .filter-group :global(.expandable-search) {
+  .filter-group :global(.search-box) {
     flex-shrink: 1;
     min-width: 32px;
   }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { systemInfoRows, pollSystemSnapshot } from '../src/renderer/lib/components/Settings/systemInfo.ts';
+import { systemInfoRows, systemInfoSummaries, pollSystemSnapshot } from '../src/renderer/lib/components/Settings/systemInfo.ts';
 import { enUS } from '../src/renderer/lib/i18n/locales/en-US.ts';
 import { zhCN } from '../src/renderer/lib/i18n/locales/zh-CN.ts';
 
@@ -19,6 +19,29 @@ const rows = (value = snapshot(), input = midi, target = game, failed = false, l
   const result = systemInfoRows(value, failed, target, input, translate(locale));
   return Object.fromEntries([...result.environment, ...result.services].map(row => [row.id, row]));
 };
+
+test('collapsed summaries start with the OS and avoid repeating the same architecture', () => {
+  const value = snapshot();
+  const summary = () => systemInfoSummaries(systemInfoRows(value, false, game, midi, t));
+  assert.deepEqual(summary().slice(0, 3), [
+    'Windows 11 · x64', 'App architecture · ARM64', 'Desktop session · Windows',
+  ]);
+  value.environment.appArchitecture = 'x86_64';
+  assert.deepEqual(summary().slice(0, 2), ['Windows 11 · x64', 'Desktop session · Windows']);
+});
+
+test('collapsed summaries follow live localized statuses and leave diagnostic details in the grid', () => {
+  const value = snapshot();
+  value.audio = { state: 'unavailable', detail: 'Diagnostic message' };
+  for (const locale of [enUS, zhCN]) {
+    const info = systemInfoRows(value, false, game, midi, translate(locale));
+    const summaries = systemInfoSummaries(info);
+    const labels = locale.systemInfo;
+    assert.ok(summaries.includes(`${labels.game} · Roblox · ${labels.detected} · ${labels.focused}`));
+    assert.ok(summaries.includes(`${labels.audio} · ${labels.unavailable}`));
+    assert.ok(!summaries.join(' ').includes('Diagnostic message'));
+  }
+});
 
 test('all desktop sessions retain a passive uninitialized keyboard status', () => {
   for (const session of ['windows', 'macos', 'x11', 'wayland', 'unknown']) {

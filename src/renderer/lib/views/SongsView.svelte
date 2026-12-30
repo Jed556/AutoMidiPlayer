@@ -15,7 +15,7 @@
   import { sortLibrarySongs } from '../utils/libraryOrdering';
   import SortMenu from '../components/Common/SortMenu.svelte';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
-  import ExpandableSearchBox from '../components/Common/ExpandableSearchBox.svelte';
+  import SearchBox from '../components/Common/SearchBox.svelte';
   import PlayPauseIcon from '../components/Icons/PlayPauseIcon.svelte';
   import SongListTable from '../components/Common/SongListTable.svelte';
   import CustomScrollViewer from '../components/Common/CustomScrollViewer.svelte';
@@ -501,7 +501,7 @@
         <FluentIcon name="ArrowClockwise" loading={isScanning} size={15} />
       </button>
 
-      <ExpandableSearchBox bind:value={searchQuery} placeholder={t('songs.searchPlaceholder')} />
+      <SearchBox bind:value={searchQuery} placeholder={t('songs.searchPlaceholder')} />
 
       <SortMenu options={sortOptions} value={uiStore.songsSortMode} title={t('songs.sort')}
         bind:open={sortMenuOpen} bind:exiting={sortMenuExiting}
@@ -921,7 +921,7 @@
     position: relative;
   }
 
-  .action-right :global(.expandable-search) {
+  .action-right :global(.search-box) {
     flex-shrink: 1;
     min-width: 32px;
   }

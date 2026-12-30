@@ -148,7 +148,7 @@
 
 <div class="font-section" style:--font-motion={`${motionMs}ms`}>
   <div class="setting-header">
-    <span class="setting-label">{t('settings.soundFont')}</span>
+    <span class="setting-label"><WrappingText text={t('settings.soundFont')} /></span>
     <p class="setting-description">
       <WrappingText text={t(playbackStore.soundFontGapFilling ? 'settings.soundFontStackDesc' : 'settings.soundFontSingleDesc')} />
     </p>
@@ -214,7 +214,7 @@
     {/if}
   </div>
   <Button variant="ghost" compact icon="Add" disabled={busy || !!dragging || dropping} onclick={add}>{t('settings.addSoundFont')}</Button>
-  {#if error}<p class="font-error" role="alert">{error}</p>{/if}
+  {#if error}<p class="font-error" role="alert"><WrappingText text={error} /></p>{/if}
 </div>
 
 <style>

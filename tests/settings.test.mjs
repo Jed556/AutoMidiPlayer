@@ -43,6 +43,7 @@ async function harness(initial = {}) {
   const noop = () => {};
   const folderCalls = [];
   const errors = [];
+  const successes = [];
   const telemetryCalls = [];
   const themeCalls = [];
   const api = {
@@ -50,6 +51,7 @@ async function harness(initial = {}) {
       getDataDirectory: async () => '',
       getStorageUsage: async () => ({ appDataBytes: 11, webViewCacheBytes: 0, onlineMidiBytes: 23, discoverCacheBytes: 37, totalBytes: 71 }),
       clearDiscoverCache: async () => 37,
+      clearWebViewCache: async () => {},
       getSettings: async () => structuredClone(saved),
       updateSettings: async value => { saved = { ...saved, ...JSON.parse(JSON.stringify(value)) }; return true; },
       updateSongDefaults: async () => true,
@@ -71,7 +73,7 @@ async function harness(initial = {}) {
     '$shared/defaults/autoCorrect': autoCorrect,
     '../backend/index.js': { api },
     '../backend/preferences.js': { saveUiPreferences: ui => api.settings.updateSettings({ ui }) },
-    '../ui/notificationCenter.svelte': { notificationCenter: { info: noop, success: noop, error: (...args) => errors.push(args) } },
+    '../ui/notificationCenter.svelte': { notificationCenter: { info: noop, success: (...args) => successes.push(args), error: (...args) => errors.push(args) } },
     './themeStore.svelte.js': { themeStore: { setAccentColor: value => themeCalls.push(['accent', value]), setTheme: value => themeCalls.push(['theme', value]) } },
     './updateStore.svelte.js': { updateStore: { configureTimer: noop } },
     '../infrastructure/logger.js': { logger: { setVerbosity: noop, setDebugMode: noop } },
@@ -87,7 +89,7 @@ async function harness(initial = {}) {
     .replace("'svelte/internal/client'", JSON.stringify(import.meta.resolve('svelte/internal/client')));
   const { settingsStore: store } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
   delete globalThis[key];
-  return { store, api, folderCalls, errors, telemetryCalls, themeCalls, saved: () => saved, setLayouts: counts => { keyboardLayouts = layouts(...counts); } };
+  return { store, api, folderCalls, errors, successes, telemetryCalls, themeCalls, saved: () => saved, setLayouts: counts => { keyboardLayouts = layouts(...counts); } };
 }
 
 test('the local AI reminder can be disabled, restored on restart and enabled again', async () => {
@@ -667,40 +669,64 @@ test('storage ignores stale scans and keeps previous measurements on a refresh f
   assert.equal(h.store.storageLoading, false);
 });
 
-test('cache cleanup prevents double clicks, refreshes usage, and recovers from recycle errors', async () => {
+test('Clear Cache starts both cleanups once and waits for both before refreshing usage', async () => {
   const h = await harness();
-  let finish;
-  let calls = 0;
-  h.api.settings.clearDiscoverCache = () => { calls++; return new Promise(resolve => { finish = resolve; }); };
+  const webview = Promise.withResolvers();
+  const discover = Promise.withResolvers();
+  const calls = [];
+  h.api.settings.clearWebViewCache = () => { calls.push('webview'); return webview.promise; };
+  h.api.settings.clearDiscoverCache = () => { calls.push('discover'); return discover.promise; };
+  h.api.settings.getStorageUsage = async () => { calls.push('refresh'); return { totalBytes: 34 }; };
   const clearing = h.store.clearCache();
+  discover.resolve(2 * 1024 * 1024);
+  await settle();
   await h.store.clearCache();
-  assert.equal(calls, 1);
+  assert.deepEqual(calls, ['webview', 'discover']);
+  assert.deepEqual(h.successes, []);
   assert.equal(h.store.isClearingCache, true);
-  finish(37);
+  webview.resolve();
   await clearing;
+  assert.deepEqual(calls, ['webview', 'discover', 'refresh']);
+  assert.deepEqual(h.successes, [['settings.toastTitleCache', 'settings.toastCacheCleared']]);
+  assert.equal(h.store.storageUsage.totalBytes, 34);
   assert.equal(h.store.isClearingCache, false);
-  assert.equal(h.store.storageUsage.totalBytes, 71);
-  h.api.settings.clearDiscoverCache = async () => { throw new Error('File is in use'); };
-  await h.store.clearCache();
-  assert.match(h.errors.at(-1)[1], /File is in use/);
-  assert.equal(h.store.isClearingCache, false);
-  assert.equal(h.store.storageLoading, false);
 });
 
-test('WebView cleanup waits for the browser and leaves the Discovery cache alone', async () => {
+test('Clear Cache still clears WebView when Discover has no files', async () => {
   const h = await harness();
-  let finish;
-  let discoveryCalls = 0;
-  h.api.settings.clearWebViewCache = () => new Promise(resolve => { finish = resolve; });
-  h.api.settings.clearDiscoverCache = async () => { discoveryCalls++; return 0; };
-  const clearing = h.store.clearCache('webview');
+  h.store.storageUsage = { discoverCacheBytes: 0, webViewCacheBytes: 0 };
+  let cleared = false;
+  h.api.settings.clearWebViewCache = async () => { cleared = true; };
+  h.api.settings.clearDiscoverCache = async () => 0;
   await h.store.clearCache();
-  assert.equal(h.store.isClearingCache, true);
-  assert.equal(discoveryCalls, 0);
-  finish();
-  await clearing;
-  assert.equal(h.store.isClearingCache, false);
-  assert.equal(h.store.storageUsage.totalBytes, 71);
+  assert.ok(cleared);
+  assert.deepEqual(h.successes, [['settings.toastTitleCache', 'settings.webViewCacheCleared']]);
+});
+
+test('Clear Cache reports failed caches and refreshes usage even after partial cleanup', async () => {
+  for (const failure of ['webview', 'discover', 'both']) {
+    const h = await harness();
+    const discover = Promise.withResolvers();
+    h.api.settings.clearWebViewCache = async () => {
+      if (failure !== 'discover') throw Error('Browser busy');
+    };
+    h.api.settings.clearDiscoverCache = () => discover.promise;
+    const clearing = h.store.clearCache();
+    await settle();
+    assert.equal(h.store.isClearingCache, true);
+    assert.equal(h.store.storageUsage, null);
+    if (failure === 'webview') discover.resolve(37);
+    else discover.reject(Error('File is in use'));
+    await clearing;
+    assert.deepEqual(h.successes, []);
+    assert.equal(h.errors.length, 1);
+    const message = h.errors[0][1];
+    assert.equal(/webViewCacheSize.*Browser busy/.test(message), failure !== 'discover');
+    assert.equal(/discoverCacheSize.*File is in use/.test(message), failure !== 'webview');
+    assert.equal(h.store.isClearingCache, false);
+    assert.equal(h.store.storageLoading, false);
+    assert.equal(h.store.storageUsage.totalBytes, 71);
+  }
 });
 
 test('unfinished onboarding defers runtime work, even with a saved folder', async () => {
@@ -856,6 +882,46 @@ test('a failed onboarding scan never activates the selected telemetry opt-in', a
   assert.deepEqual(h.telemetryCalls, []);
   assert.equal(h.saved().telemetryOptIn, false);
   assert.equal(h.saved().onboardingCompleted, false);
+});
+
+test('in-app hotkeys save, clear and reset without registering focused bindings with the OS', async () => {
+  const h = await harness({ hotkeysEnabled: false });
+  await h.store.init();
+  const { settings } = h.store;
+  const calls = [];
+  h.api.settings.updateGlobalHotkeys = async (enabled, bindings) => { calls.push([enabled, bindings]); return true; };
+  const globals = JSON.parse(JSON.stringify(settings.hotkeys));
+  const play = settings.inAppHotkeys.find(binding => binding.action === 'PlayPause');
+  assert.equal(play.key, 'Space');
+  assert.ok(settings.inAppHotkeysEnabled && !settings.hotkeysEnabled);
+  assert.equal(settings.inAppHotkeys.filter(binding => binding.key).length, 1);
+  h.store.updateHotkey('inAppHotkeys', { ...play, key: 'KeyP', shift: true });
+  assert.equal(h.saved().inAppHotkeys[0].key, 'KeyP');
+  assert.deepEqual(h.saved().hotkeys, globals);
+  h.store.clearHotkey('inAppHotkeys', settings.inAppHotkeys[0]);
+  assert.equal(h.saved().inAppHotkeys[0].key, '');
+  assert.equal(h.saved().inAppHotkeys[0].shift, false);
+  h.store.updateHotkey('sheetHotkeys', { ...settings.sheetHotkeys[0], key: 'KeyI' });
+  h.store.clearHotkey('pianoRollHotkeys', settings.pianoRollHotkeys[0]);
+  assert.equal(h.saved().sheetHotkeys[0].key, 'KeyI');
+  assert.equal(h.saved().pianoRollHotkeys[0].key, '');
+  assert.deepEqual(h.saved().hotkeys, globals);
+  h.store.update('inAppHotkeysEnabled', false);
+  assert.equal(h.saved().inAppHotkeysEnabled, false);
+  assert.deepEqual(calls, []);
+  h.store.updateHotkey('hotkeys', { ...globals[0], key: 'F9' });
+  assert.equal(h.saved().hotkeys[0].key, 'F9');
+  assert.equal(h.saved().inAppHotkeys[0].key, '');
+  h.store.resetHotkeys();
+  assert.deepEqual(h.saved().hotkeys, DEFAULT_APP_SETTINGS.hotkeys);
+  assert.deepEqual(h.saved().inAppHotkeys, DEFAULT_APP_SETTINGS.inAppHotkeys);
+  assert.deepEqual(h.saved().sheetHotkeys, DEFAULT_APP_SETTINGS.sheetHotkeys);
+  assert.deepEqual(h.saved().pianoRollHotkeys, DEFAULT_APP_SETTINGS.pianoRollHotkeys);
+  assert.deepEqual(calls.map(([enabled, keys]) => [enabled, keys[0].key, keys[0].ctrl]), [[false, 'F9', true], [false, 'Space', true]]);
+  await h.store.suspendHotkeys();
+  assert.ok(h.store.hotkeysSuspended);
+  await h.store.resumeHotkeys();
+  assert.ok(!h.store.hotkeysSuspended);
 });
 
 test('hotkey registration failures are visible once and stale permission replies cannot replace newer settings', async () => {

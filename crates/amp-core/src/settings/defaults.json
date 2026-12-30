@@ -74,6 +74,221 @@
     "belowKeyCount": 36,
     "preferredKeyCount": null
   },
+  "inAppHotkeysEnabled": true,
+  "inAppHotkeys": [
+    {
+      "action": "PlayPause",
+      "label": "Play / Pause",
+      "key": "Space",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "Next",
+      "label": "Next Song",
+      "key": "",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "Previous",
+      "label": "Previous Song",
+      "key": "",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "SpeedUp",
+      "label": "Increase Speed",
+      "key": "",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "SpeedDown",
+      "label": "Decrease Speed",
+      "key": "",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "Panic",
+      "label": "Panic / Stop All",
+      "key": "",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    }
+  ],
+  "pianoRollHotkeys": [
+    {
+      "action": "RollZoomInX",
+      "label": "Zoom in horizontally",
+      "key": "Equal",
+      "ctrl": true,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "RollZoomOutX",
+      "label": "Zoom out horizontally",
+      "key": "Minus",
+      "ctrl": true,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "RollResetZoomX",
+      "label": "Reset horizontal zoom",
+      "key": "Digit0",
+      "ctrl": true,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "RollZoomInY",
+      "label": "Zoom in vertically",
+      "key": "Equal",
+      "ctrl": false,
+      "alt": true,
+      "shift": false
+    },
+    {
+      "action": "RollZoomOutY",
+      "label": "Zoom out vertically",
+      "key": "Minus",
+      "ctrl": false,
+      "alt": true,
+      "shift": false
+    },
+    {
+      "action": "RollFitHeight",
+      "label": "Fit to height",
+      "key": "Digit0",
+      "ctrl": false,
+      "alt": true,
+      "shift": false
+    },
+    {
+      "action": "RollSeekBack",
+      "label": "Seek back 1 second",
+      "key": "ArrowLeft",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "RollSeekForward",
+      "label": "Seek forward 1 second",
+      "key": "ArrowRight",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "RollSeekBackFast",
+      "label": "Seek back 5 seconds",
+      "key": "ArrowLeft",
+      "ctrl": false,
+      "alt": false,
+      "shift": true
+    },
+    {
+      "action": "RollSeekForwardFast",
+      "label": "Seek forward 5 seconds",
+      "key": "ArrowRight",
+      "ctrl": false,
+      "alt": false,
+      "shift": true
+    },
+    {
+      "action": "RollScrollUp",
+      "label": "Scroll up",
+      "key": "ArrowUp",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "RollScrollDown",
+      "label": "Scroll down",
+      "key": "ArrowDown",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "RollStart",
+      "label": "Jump to start",
+      "key": "Home",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "RollEnd",
+      "label": "Jump to end",
+      "key": "End",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "RollPreviousMarker",
+      "label": "Previous marker",
+      "key": "BracketLeft",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "RollNextMarker",
+      "label": "Next marker",
+      "key": "BracketRight",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "RollDeleteMarker",
+      "label": "Delete marker",
+      "key": "Delete",
+      "ctrl": false,
+      "alt": false,
+      "shift": false
+    }
+  ],
+  "sheetHotkeys": [
+    {
+      "action": "SheetZoomIn",
+      "label": "Zoom in",
+      "key": "Equal",
+      "ctrl": true,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "SheetZoomOut",
+      "label": "Zoom out",
+      "key": "Minus",
+      "ctrl": true,
+      "alt": false,
+      "shift": false
+    },
+    {
+      "action": "SheetFitWidth",
+      "label": "Fit to width",
+      "key": "Digit0",
+      "ctrl": true,
+      "alt": false,
+      "shift": false
+    }
+  ],
   "hotkeysEnabled": true,
   "mouseStopClick": "Disabled",
   "hotkeys": [

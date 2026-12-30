@@ -5,7 +5,7 @@
   import { animationStore } from '../../state/animationStore.svelte';
   import { t } from '../../i18n';
   import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
-  import { animateTextSweep } from '../../utils/textSweep';
+  import { animateTextSweep, tooltipRevealFrames } from '../../utils/textSweep';
   import PedalIcon from '../Icons/PedalIcon.svelte';
 
   let { pedals }: {
@@ -23,10 +23,6 @@
   function cancelMorph() {
     animations.forEach(animation => animation.cancel());
     animations = [];
-    if (content) {
-      content.style.maskImage = '';
-      content.style.webkitMaskImage = '';
-    }
     outgoing?.remove();
     outgoing = null;
   }
@@ -68,50 +64,8 @@
           { transform: `scale(${before.width / after.width}, ${before.height / after.height})` },
           { transform: 'scale(1, 1)' }
         ], timing));
-        if (before.width !== after.width) {
-          const fadeWidth = 20;
-          const p0 = before.width;
-          const p1 = after.width;
-          const p018 = p0 + (p1 - p0) * 0.18;
-          const p082 = p0 + (p1 - p0) * 0.82;
-
-          const k0 = `linear-gradient(to right, rgba(0, 0, 0, 1) 0px, rgba(0, 0, 0, 1) ${Math.max(0, Math.round(p0 - fadeWidth))}px, rgba(0, 0, 0, 1) ${Math.round(p0)}px, rgba(0, 0, 0, 1) 100%)`;
-          const k1 = `linear-gradient(to right, rgba(0, 0, 0, 1) 0px, rgba(0, 0, 0, 1) ${Math.max(0, Math.round(p018 - fadeWidth))}px, rgba(0, 0, 0, 0) ${Math.round(p018)}px, rgba(0, 0, 0, 0) 100%)`;
-          const k2 = `linear-gradient(to right, rgba(0, 0, 0, 1) 0px, rgba(0, 0, 0, 1) ${Math.max(0, Math.round(p082 - fadeWidth))}px, rgba(0, 0, 0, 0) ${Math.round(p082)}px, rgba(0, 0, 0, 0) 100%)`;
-          const k3 = `linear-gradient(to right, rgba(0, 0, 0, 1) 0px, rgba(0, 0, 0, 1) ${Math.max(0, Math.round(p1 - fadeWidth))}px, rgba(0, 0, 0, 1) ${Math.round(p1)}px, rgba(0, 0, 0, 1) 100%)`;
-
-          try {
-            content.style.webkitMaskImage = k0;
-            content.style.maskImage = k0;
-
-            const maskAnim = content.animate([
-              { offset: 0.0, maskImage: k0, webkitMaskImage: k0 },
-              { offset: 0.18, maskImage: k1, webkitMaskImage: k1 },
-              { offset: 0.82, maskImage: k2, webkitMaskImage: k2 },
-              { offset: 1.0, maskImage: k3, webkitMaskImage: k3 }
-            ], timing);
-            animations.push(maskAnim);
-
-            void maskAnim.finished.then(() => {
-              if (content) {
-                content.style.maskImage = '';
-                content.style.webkitMaskImage = '';
-              }
-            }).catch(() => {});
-          } catch {
-            animations.push(content.animate([
-              { clipPath: `inset(0px ${Math.max(0, after.width - before.width)}px 0px 0px)` },
-              { clipPath: 'inset(0px 0px 0px 0px)' }
-            ], timing));
-          }
-        }
-
-        if (after.height !== before.height) {
-          animations.push(content.animate([
-            { clipPath: `inset(0px 0px ${after.height - before.height}px 0px)` },
-            { clipPath: 'inset(0px 0px 0px 0px)' }
-          ], timing));
-        }
+        const reveal = tooltipRevealFrames(before, after);
+        if (reveal.length) animations.push(content.animate(reveal, timing));
 
         if (oldLabel && (oldLabel.textContent !== label.textContent || oldLabel.className !== label.className)) {
           outgoing = oldLabel;

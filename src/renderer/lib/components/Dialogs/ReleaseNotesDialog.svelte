@@ -35,8 +35,6 @@
   title={t('dialogs.releaseNotesTitle')}
   subtitle={versionTag}
   icon="Notepad24"
-  showCloseButton={true}
-  onClose={() => uiStore.closeDialog()}
 >
   {#snippet topRight()}
     <Button

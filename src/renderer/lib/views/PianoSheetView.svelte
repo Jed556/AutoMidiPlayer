@@ -7,6 +7,7 @@
   import { playbackStore } from '../state/playbackStore.svelte';
   import { gameStore } from '../state/gameStore.svelte';
   import { settingsStore } from '../state/settingsStore.svelte';
+  import { matchViewHotkey, viewHotkeyTitle } from '../utils/inAppHotkeys';
   import { notificationCenter } from '../ui/notificationCenter.svelte';
   import { uiStore } from '../state/uiStore.svelte';
   import { t } from '../i18n';
@@ -43,6 +44,18 @@
 
   function adjustZoom(direction: number) {
     zoomTo(Math.max(minZoom, Math.min(maxZoom, zoom.target + direction * 25)));
+  }
+
+  function handleSheetKey(event: KeyboardEvent) {
+    if (uiStore.activeTab !== 'sheet' || !playbackStore.activeSong || uiStore.activeDialog ||
+        uiStore.gameSelectorOpen || settingsStore.hotkeysSuspended || !settingsStore.settings.inAppHotkeysEnabled) return;
+    switch (matchViewHotkey(event, settingsStore.settings.sheetHotkeys)) {
+      case 'SheetZoomIn': adjustZoom(1); break;
+      case 'SheetZoomOut': adjustZoom(-1); break;
+      case 'SheetFitWidth': fitWidth(); break;
+      default: return;
+    }
+    event.preventDefault();
   }
 
   let isCopied = $state(false);
@@ -156,6 +169,8 @@
   }
 </script>
 
+<svelte:window onkeydown={handleSheetKey} />
+
 <div class="piano-sheet-view">
   <div class="top-controls-wrap" class:ready bind:clientWidth={toolbarWidth}
     style:--wrap={wrap.current} style:--expansion={cubicOut(wrap.current)}>
@@ -246,11 +261,13 @@
             active={followRow} pressed={followRow} colorMode={followRow ? 'accent' : 'default'}
             title={t('sheet.followRow')} onclick={() => followRow = !followRow} />
           <Button variant="ghost" size="icon" icon="ArrowBidirectionalLeftRight"
-            title={t('sheet.fitWidth')} onclick={fitWidth} />
-          <Button variant="ghost" size="icon" icon="ZoomOut" title={t('sheet.zoomOut')}
+            title={viewHotkeyTitle(settingsStore.settings, 'SheetFitWidth', t('sheet.fitWidth'))} onclick={fitWidth} />
+          <Button variant="ghost" size="icon" icon="ZoomOut"
+            title={viewHotkeyTitle(settingsStore.settings, 'SheetZoomOut', t('sheet.zoomOut'), t('sheet.zoomWheel'))}
             disabled={zoom.target <= minZoom} onclick={() => adjustZoom(-1)} />
           <span class="zoom-value">{Math.round(zoom.current)}%</span>
-          <Button variant="ghost" size="icon" icon="ZoomIn" title={t('sheet.zoomIn')}
+          <Button variant="ghost" size="icon" icon="ZoomIn"
+            title={viewHotkeyTitle(settingsStore.settings, 'SheetZoomIn', t('sheet.zoomIn'), t('sheet.zoomWheel'))}
             disabled={zoom.target >= maxZoom} onclick={() => adjustZoom(1)} />
           <Button variant="ghost" class="copy-btn" onclick={copySheet} title={t('sheet.copySheet')}>
             {#if isCopied}

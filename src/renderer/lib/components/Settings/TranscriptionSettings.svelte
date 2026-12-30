@@ -8,6 +8,7 @@
   import SettingReveal from './SettingReveal.svelte';
   import ConversionActions from './ConversionActions.svelte';
   import { getCatalogRefreshOptions } from './settingsOptions';
+  import { optionText } from './settingsSearch';
   import Dropdown from '../Common/Dropdown.svelte';
   import Slider from '../Common/Slider.svelte';
   import WrappingText from '../Common/WrappingText.svelte';
@@ -23,6 +24,28 @@
   let sliderValue = $state(1);
   $effect(() => { sliderValue = effective; });
   const update = settingsStore.setTranscription.bind(settingsStore);
+  const deviceOptions = $derived([
+    { value: 'auto', label: t('converter.auto'), description: hardware?.devices[0]?.name },
+    ...(missing ? [{ value: prefs.processingDevice, label: t('converter.missingDevice'), disabled: true }] : []),
+    ...(hardware?.devices ?? []).map(d => ({ value: d.id, label: label(d.name, d.backend) })),
+  ]);
+  const threadsOptions = $derived([
+    { value: 'auto', label: t('converter.autoCount', { count: hardware?.autoThreads ?? '…' }) },
+    { value: 'manual', label: t('converter.manual') },
+  ]);
+  const retentionOptions = $derived([
+    { value: 'adaptive', label: t('converter.adaptive'), description: t('converter.adaptiveHint') },
+    { value: 'immediate', label: t('converter.unloadNow') },
+    { value: 'custom', label: t('converter.customDuration') },
+  ]);
+  const focusOptions = $derived([
+    { value: 'throttle', label: t('converter.throttle') },
+    { value: 'pauseAndUnload', label: t('converter.pauseAndUnload') },
+  ]);
+  const speedOptions = $derived([
+    { value: 'auto', label: t('converter.autoCount', { count: '25%' }) },
+    { value: 'manual', label: t('converter.manual') },
+  ]);
   const refreshOptions = $derived(getCatalogRefreshOptions(t));
   const delay = $derived(prefs.resumeDelaySeconds);
   const keep = $derived(prefs.modelRetentionSeconds);
@@ -37,16 +60,12 @@
 </script>
 
 <div class="processing">
-  <div class="control">
+  <div class="control" data-search-options={optionText(deviceOptions)}>
     <WrappingText text={t('converter.device')} />
     <Dropdown
       width="100%" portalMenu ariaLabel={t('converter.device')}
       value={prefs.processingDevice}
-      options={[
-        { value: 'auto', label: t('converter.auto'), description: hardware?.devices[0]?.name },
-        ...(missing ? [{ value: prefs.processingDevice, label: t('converter.missingDevice'), disabled: true }] : []),
-        ...(hardware?.devices ?? []).map(d => ({ value: d.id, label: label(d.name, d.backend) })),
-      ]}
+      options={deviceOptions}
       onchange={(processingDevice) => update('processingDevice', processingDevice)}
     />
     <small class="device">
@@ -54,16 +73,13 @@
         : t('converter.effectiveDevice', { name: device?.name ?? hardware?.devices[0]?.name ?? '…' })} />
     </small>
   </div>
-  <div class="control">
+  <div class="control" data-search-options={optionText(threadsOptions)}>
     <WrappingText text={t('converter.threads')} />
     <div>
       <Dropdown
         width="100%" portalMenu ariaLabel={t('converter.threads')} disabled={!hardware}
         value={manual ? 'manual' : 'auto'}
-        options={[
-          { value: 'auto', label: t('converter.autoCount', { count: hardware?.autoThreads ?? '…' }) },
-          { value: 'manual', label: t('converter.manual') },
-        ]}
+        options={threadsOptions}
         onchange={(v) => update('cpuThreads', v === 'manual' ? effective : null)}
       />
       <SettingReveal open={manual && !!hardware}>
@@ -85,15 +101,11 @@
   <small><WrappingText text={t('converter.preloadModelsHint')} /></small>
 </div>
 
-<div class="control">
+<div class="control" data-search-options={optionText(retentionOptions)}>
   <WrappingText text={t('converter.keepLoaded')} />
   <div>
     <Dropdown width="100%" portalMenu ariaLabel={t('converter.keepLoaded')}
-      value={prefs.modelRetention} options={[
-        { value: 'adaptive', label: t('converter.adaptive'), description: t('converter.adaptiveHint') },
-        { value: 'immediate', label: t('converter.unloadNow') },
-        { value: 'custom', label: t('converter.customDuration') },
-      ]}
+      value={prefs.modelRetention} options={retentionOptions}
       onchange={v => update('modelRetention', v === 'immediate' || v === 'custom' ? v : 'adaptive')} />
     <SettingReveal open={prefs.modelRetention === 'custom'}>
       <TimeFields duration hour={Math.floor(keep / 3600)} minute={Math.floor(keep / 60) % 60}
@@ -103,7 +115,7 @@
   <small><WrappingText text={t('converter.keepLoadedHint')} /></small>
 </div>
 
-<div class="control">
+<div class="control" data-search-options={optionText(refreshOptions)}>
   <WrappingText text={t('converter.catalogRefreshInterval')} />
   <Dropdown width="100%" portalMenu ariaLabel={t('converter.catalogRefreshInterval')}
     value={prefs.catalogRefreshInterval} options={refreshOptions}
@@ -120,13 +132,10 @@
 {/if}
 {#if !settingsStore.isWayland || prefs.paceWhenBackgrounded}
   <div class="processing">
-    <div class="control">
+    <div class="control" data-search-options={optionText(focusOptions) + (prefs.gameFocus === 'throttle' ? '' : ' ' + t('converter.speed'))}>
       <WrappingText text={t(settingsStore.isWayland ? 'converter.whenAway' : 'converter.whenFocused')} />
       <Dropdown width="100%" portalMenu ariaLabel={t(settingsStore.isWayland ? 'converter.whenAway' : 'converter.whenFocused')}
-        value={prefs.gameFocus} options={[
-          { value: 'throttle', label: t('converter.throttle') },
-          { value: 'pauseAndUnload', label: t('converter.pauseAndUnload') },
-        ]}
+        value={prefs.gameFocus} options={focusOptions}
         onchange={v => update('gameFocus', v === 'throttle' ? 'throttle' : 'pauseAndUnload')} />
       <small>
         <WrappingText text={prefs.gameFocus === 'throttle'
@@ -135,15 +144,12 @@
       </small>
     </div>
     {#if prefs.gameFocus === 'throttle'}
-      <div class="control">
+      <div class="control" data-search-options={optionText(speedOptions)}>
         <WrappingText text={t('converter.speed')} />
         <div class:auto-speed={prefs.backgroundSpeed === null}>
           <Dropdown width="100%" portalMenu ariaLabel={t('converter.speed')}
             value={prefs.backgroundSpeed === null ? 'auto' : 'manual'}
-            options={[
-              { value: 'auto', label: t('converter.autoCount', { count: '25%' }) },
-              { value: 'manual', label: t('converter.manual') },
-            ]}
+            options={speedOptions}
             onchange={v => update('backgroundSpeed', v === 'auto' ? null : speed)} />
           <SettingReveal open={prefs.backgroundSpeed !== null}>
             <Slider min={1} max={100} step={1} value={speedValue} ariaLabel={t('converter.speed')}

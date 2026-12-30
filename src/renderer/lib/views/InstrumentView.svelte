@@ -829,8 +829,9 @@
   }
 </script>
 
-<svelte:window onkeydown={handleKeyDown} onkeyup={handleKeyUp} onblur={clearInput} onresize={positionSchedulePopup} />
-<svelte:document onvisibilitychange={clearInput} />
+<svelte:window onkeyup={handleKeyUp} onblur={clearInput} onresize={positionSchedulePopup} />
+<!-- Let playable notes consume their keys before the window handles in-app shortcuts. -->
+<svelte:document onkeydown={handleKeyDown} onvisibilitychange={clearInput} />
 
 {#snippet topLabel(label: string)}
   <span class="top-control-label" aria-hidden="true">

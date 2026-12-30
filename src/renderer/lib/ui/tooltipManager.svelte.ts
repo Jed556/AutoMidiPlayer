@@ -107,31 +107,27 @@ class TooltipManager {
     this.tooltipEl = el;
   }
 
+  private setOptions(options: TooltipOptions, targetChanged = false) {
+    // A global mouseover and the action's mouseenter can both show the same
+    // label. Keep the first sweep running when the action adds its options.
+    if (targetChanged || options.text !== this.options.text ||
+      (options.contentType ?? 'text') !== (this.options.contentType ?? 'text')) {
+      this.morphContent = this.isVisible;
+      this.contentRevision++;
+    }
+    this.options = options;
+  }
+
   updateOptionsAfterUpdate(target: HTMLElement, options: TooltipOptions) {
     // Action updates can run during Svelte rendering, just like focusout.
     const revision = this.targetRevision;
     queueMicrotask(() => {
-      if ((this.currentTarget !== target && !this.isPointerOverTarget(target)) || this.targetRevision !== revision) return;
-      this.currentTarget = target;
-      if (this.handoffTimeout) {
-        clearTimeout(this.handoffTimeout);
-        this.handoffTimeout = null;
+      if (this.targetRevision !== revision) return;
+      if (this.currentTarget !== target) {
+        if (this.isPointerOverTarget(target)) this.show(target, options);
+        return;
       }
-      if (this.exitTimeout) {
-        clearTimeout(this.exitTimeout);
-        this.exitTimeout = null;
-      }
-      this.isRendered = true;
-      this.isVisible = true;
-      if (options.text !== this.options.text || options.contentType !== this.options.contentType) {
-        this.morphContent = true;
-        this.contentRevision++;
-      }
-      this.options = options;
-      this.updatePosition();
-      requestAnimationFrame(() => {
-        if (this.currentTarget === target && this.targetRevision === revision) this.updatePosition();
-      });
+      this.updateActiveOptions(options);
     });
   }
 
@@ -141,7 +137,7 @@ class TooltipManager {
   }
 
   updateCurrentText(text: string) {
-    if (!this.currentTarget || !this.isRendered) return;
+    if (!this.currentTarget) return;
     if (
       this.currentTarget.getAttribute('data-tooltip-disabled') === 'true' ||
       this.currentTarget.getAttribute('data-tooltip-disabled') === '' ||
@@ -150,22 +146,22 @@ class TooltipManager {
       this.hide();
       return;
     }
+    this.updateActiveOptions({ ...this.options, text });
+  }
+
+  private updateActiveOptions(options: TooltipOptions) {
     if (this.handoffTimeout) {
       clearTimeout(this.handoffTimeout);
       this.handoffTimeout = null;
     }
-    if (this.exitTimeout) {
-      clearTimeout(this.exitTimeout);
-      this.exitTimeout = null;
-    }
-    this.isVisible = true;
-    if (text === this.options.text) return;
-    this.morphContent = this.isVisible;
-    this.contentRevision++;
-    this.options = { ...this.options, text };
+    this.setOptions(options);
+    // During the delay and the hidden measurement frame, only show() may
+    // start the entrance. A reactive text change must not reveal it early.
+    if (!this.isVisible) return;
+    const revision = this.targetRevision;
     this.updatePosition();
     requestAnimationFrame(() => {
-      this.updatePosition();
+      if (this.targetRevision === revision) this.updatePosition();
     });
   }
 
@@ -187,7 +183,7 @@ class TooltipManager {
       return;
     }
 
-    this.targetRevision++;
+    const revision = ++this.targetRevision;
     this.pointerTriggered = mouseEvent ? true : this.isPointerOverTarget(target);
     if (mouseEvent) {
       this.lastMousePos = { x: mouseEvent.clientX, y: mouseEvent.clientY };
@@ -217,11 +213,14 @@ class TooltipManager {
       this.enterTimeout = null;
     }
 
-    this.morphContent = isAlreadyActive;
-    this.contentRevision++;
-    if (!isAlreadyActive) this.isVisible = false;
+    // A previous surface can still be fading out. Never put the new text
+    // into that visible surface while waiting for a fresh entrance.
+    if (!isAlreadyActive) {
+      this.isVisible = false;
+      this.isRendered = false;
+    }
+    this.setOptions(parsedOpts, this.currentTarget !== target);
     this.currentTarget = target;
-    this.options = parsedOpts;
 
     if (isAlreadyActive) {
       this.updatePosition();
@@ -229,16 +228,18 @@ class TooltipManager {
     }
 
     this.enterTimeout = setTimeout(() => {
+      this.enterTimeout = null;
       this.updatePosition();
+      if (this.currentTarget !== target || this.targetRevision !== revision) return;
       this.isRendered = true;
       this.attachListeners();
 
       // Double rAF ensures the element is mounted in DOM before animating
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-          if (this.currentTarget === target) {
+          if (this.currentTarget === target && this.targetRevision === revision) {
             this.updatePosition();
-            this.isVisible = true;
+            if (this.currentTarget === target) this.isVisible = true;
           }
         });
       });

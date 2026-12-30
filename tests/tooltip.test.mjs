@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { compileModule } from 'svelte/compiler';
 import * as svelte from 'svelte/internal/client';
+import { tooltipRevealFrames } from '../src/renderer/lib/utils/textSweep.ts';
 
 let harnessId = 0;
 
@@ -326,6 +327,93 @@ test('a cached song tooltip closes when the text fits and returns when clipped a
   hover();
   assert.equal(h.manager.isCurrentTarget(node), true);
   assert.equal(h.manager.options.followCursor, false);
+});
+
+test('a disabled reason is cleared when a button becomes available', async t => {
+  const h = await harness(t);
+  const node = target();
+  const action = h.tooltip(node, 'Models are currently in use.');
+  assert.equal(node.getAttribute('data-amp-tooltip'), 'Models are currently in use.');
+  action.update(undefined);
+  assert.equal(node.getAttribute('data-amp-tooltip'), null);
+  h.dispatch('mouseover', { target: node, clientX: 130, clientY: 110 });
+  assert.equal(h.manager.isCurrentTarget(node), false);
+  action.destroy();
+});
+
+test('the global mouseover and action mouseenter share one morph to the next label', async t => {
+  const h = await harness(t);
+  const first = target();
+  const next = target({ left: 204, right: 254, top: 100, bottom: 130, width: 50, height: 30 });
+  const action = h.tooltip(next, { text: 'A much longer tooltip', followCursor: true });
+  const pointer = { target: next, clientX: 234, clientY: 115 };
+  h.activate(first, 'Hi');
+  const revision = h.manager.contentRevision;
+  h.dispatch('mouseover', pointer);
+  assert.equal(h.manager.contentRevision, revision + 1);
+  next.dispatch('mouseenter', pointer);
+  assert.equal(h.manager.contentRevision, revision + 1);
+  assert.equal(h.manager.options.followCursor, true);
+  assert.equal(h.manager.morphContent, true);
+  assert.equal(h.manager.isVisible, true);
+  action.destroy();
+});
+
+test('an interrupted sweep clips both labels to the current surface from the first frame', () => {
+  const from = { width: 120, height: 24 };
+  const to = { width: 400, height: 48 };
+  const reveal = tooltipRevealFrames(from, to);
+  assert.equal(reveal[0].offset, 0);
+  assert.equal(reveal.at(-1).offset, 1);
+  for (const frame of reveal) {
+    const [, right, bottom] = frame.clipPath.match(/^inset\(0 ([\d.]+)% ([\d.]+)% 0\)$/);
+    const current = (a, b) => a + frame.offset * (b - a);
+    assert.ok(Math.abs(to.width * (1 - right / 100) - current(from.width, to.width)) < 0.001);
+    assert.ok(Math.abs(to.height * (1 - bottom / 100) - current(from.height, to.height)) < 0.001);
+    assert.equal(frame.maskImage, reveal[0].maskImage);
+  }
+  assert.deepEqual(tooltipRevealFrames(to, from), []);
+  assert.equal(tooltipRevealFrames(from, { ...from, height: 48 })[0].maskImage, undefined);
+});
+
+test('a fresh tooltip cannot paint its new label on a previous fading surface', async t => {
+  const h = await harness(t);
+  const far = target({ left: 650, right: 750, top: 100, bottom: 130, width: 100, height: 30 });
+  for (const duringExit of [false, true]) {
+    h.activate(target(), 'Hi');
+    if (duringExit) h.manager.isVisible = false;
+    h.manager.show(far, { text: 'A much longer tooltip', delay: 0 });
+    assert.equal(h.manager.isRendered, false);
+    assert.equal(h.manager.isVisible, false);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    h.frame();
+    assert.equal(h.manager.isRendered, true);
+    assert.equal(h.manager.isVisible, false);
+    h.frame();
+    assert.equal(h.manager.isVisible, true);
+    assert.equal(h.manager.morphContent, false);
+  }
+});
+
+test('text updates before the entrance keep the latest label hidden until its first frame', async t => {
+  const h = await harness(t);
+  const node = target();
+  const action = h.tooltip(node, 'Hi');
+  h.manager.show(node, { text: 'Hi', delay: 0 });
+  action.update('Updated while waiting');
+  await Promise.resolve();
+  assert.equal(h.manager.options.text, 'Updated while waiting');
+  assert.equal(h.manager.isRendered, false);
+  assert.equal(h.manager.isVisible, false);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  h.frame();
+  h.manager.updateCurrentText('Updated while mounting');
+  assert.equal(h.manager.isVisible, false);
+  h.frame();
+  assert.equal(h.manager.isVisible, true);
+  assert.equal(h.manager.morphContent, false);
+  assert.equal(h.manager.options.text, 'Updated while mounting');
+  action.destroy();
 });
 
 test('toggling or updating a hovered control preserves the tooltip without disappearing', async t => {

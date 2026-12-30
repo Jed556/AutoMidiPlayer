@@ -18,7 +18,7 @@
   import { importMidiFilesWithFeedback } from '../utils/playlistActions';
   import {
     appendDiscoveryPage, countSourcesNeedingAttention, createDiscoveryFeeds, discoveryKey, discoverySong,
-    groupDiscoverySongs, interleaveSources,
+    groupDiscoverySongs, interleaveSources, staleDiscoveryCursor,
     type DiscoveryFeed, type DiscoveryGroup, type DiscoverySong,
   } from '../utils/discoveryPool';
   import {
@@ -34,7 +34,7 @@
   import DiscoveryGridPlaceholder from '../components/Common/DiscoveryGridPlaceholder.svelte';
   import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
   import InlineLink from '../components/Common/InlineLink.svelte';
-  import ExpandableSearchBox from '../components/Common/ExpandableSearchBox.svelte';
+  import SearchBox from '../components/Common/SearchBox.svelte';
   import DiscoveryReveal from '../components/Common/DiscoveryReveal.svelte';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
 
@@ -48,13 +48,13 @@
   let submittedField = $state<DiscoveryFilterField | undefined>(undefined);
   let feeds = $state<DiscoveryFeed[]>([]);
   let loading = $state(true),
+    retrying = $state(false),
     directoryError = $state(''),
     paging = $state(false);
   const nextFeeds = $derived(feeds.filter(feed => feed.cursor && !feed.error));
-  const failedFeeds = $derived(feeds.filter(feed => feed.error));
-  const staleSources = $derived(feeds.filter(feed => feed.stale).map(feed => feed.source.name));
+  const retryFeeds = $derived(feeds.filter(feed => feed.error || feed.stale));
   const attentionCount = $derived(countSourcesNeedingAttention(settingsStore.settings.midiSources, sources, feeds, pendingVerification));
-  const error = $derived(directoryError || failedFeeds.map(feed => `${feed.source.name} · ${feed.error}`).join('\n'));
+  const unavailable = $derived(!recent && (!!directoryError || retryFeeds.length > 0));
   let recent = $state(false);
   let history = $state<Record<string, RecentItem[]>>({});
   let busy = $state<string[]>([]);
@@ -78,7 +78,6 @@
   let headerHeight = $state(0);
   let toolbarHeight = $state(0);
   let filterBarHeight = $state(0);
-  let noticeHeight = $state(0);
   const cardHeight = 116;
   const minCardWidth = 280;
   const gap = 12;
@@ -141,8 +140,7 @@
 
   const gridTop = $derived(
     headerHeight + toolbarHeight + 8 +
-    (activeFilter && !recent ? filterBarHeight : 0) +
-    (!recent && (staleSources.length || error) ? noticeHeight : 0)
+    (activeFilter && !recent ? filterBarHeight : 0)
   );
   const viewportRows = $derived(Math.max(2, Math.ceil((viewportHeight - toolbarHeight) / rowHeight)));
   const firstVisibleRow = $derived(Math.max(0, Math.floor((scrollTop + toolbarHeight - gridTop) / rowHeight)));
@@ -254,7 +252,7 @@
 
   $effect(() => {
     const prefetchRows = scrollStepRows > 0 ? Math.max(buffer.after, viewportRows / 2) : viewportRows / 2;
-    if (!recent && !loading && nextFeeds.length && gridWidth && viewportHeight &&
+    if (!recent && !loading && !retrying && nextFeeds.length && gridWidth && viewportHeight &&
         scrollTop + viewportHeight + prefetchRows * rowHeight >= gridTop + loadedHeight) {
       untrack(() => void loadPages(nextFeeds));
     }
@@ -387,7 +385,7 @@
       move(panel, -1);
       move(host.querySelector('.discovery')!, -1);
       if (scrollTop < headerHeight + rowHeight) move(host.querySelector('header')!, 1);
-      for (const el of host.querySelectorAll('.tabs, .active-filter-wrap, .catalog-notices')) move(el, 1);
+      for (const el of host.querySelectorAll('.tabs, .active-filter-wrap')) move(el, 1);
 
       // Both gutters change at the narrow layout breakpoint. Interpolate
       // their actual widths along with the panel, including on reversal.
@@ -491,7 +489,7 @@
   function submitSearch() {
     clearTimeout(searchTimer);
     if (!recent && sources.length &&
-      ((activeFilter?.value ?? query.trim()) !== submitted || submittedField !== activeFilter?.field || error)) void list();
+      ((activeFilter?.value ?? query.trim()) !== submitted || submittedField !== activeFilter?.field)) void list();
   }
   function updateQuery(value: string) {
     query = value;
@@ -524,29 +522,45 @@
       }
     }
   }
+  const retryInterval = 15_000;
+  let retryDelay = retryInterval;
+  $effect(() => {
+    if (loading || retrying || !unavailable) return;
+    const timer = setTimeout(() => {
+      retryDelay = Math.min(120_000, retryDelay * 2);
+      if (directoryError) void initialize();
+      else void loadPages(retryFeeds, 'retry');
+    }, retryDelay);
+    return () => clearTimeout(timer);
+  });
+
   function list() {
+    retryDelay = retryInterval;
     scrollToResults();
     clearSelection();
     sourceChoices = {};
     submitted = activeFilter?.value ?? query.trim();
     submittedField = activeFilter?.field;
     feeds = createDiscoveryFeeds(sources, submitted);
-    return loadPages(feeds, false);
+    return loadPages(feeds, 'first');
   }
-  async function loadPages(targets: DiscoveryFeed[], more = true) {
+  async function loadPages(targets: DiscoveryFeed[], mode: 'first' | 'more' | 'retry' = 'more') {
     const request = ++revision;
-    loading = true;
-    paging = more;
+    retrying = mode === 'retry';
+    loading = !retrying;
+    paging = mode === 'more';
     await Promise.all(targets.map(async feed => {
-      feed.error = '';
+      const stale = retrying && !feed.error ? staleDiscoveryCursor(feed) : undefined;
+      const cursor = stale === undefined ? feed.cursor : stale;
       try {
-        const page = await api.onlineMidi.page(feed.source.id, submitted, feed.cursor, submittedField);
+        const page = await api.onlineMidi.page(feed.source.id, submitted, cursor, submittedField);
         if (disposed || request !== revision) return;
         // A second source or a sorted page can insert songs above the viewport.
         const top = scrollPane?.scrollTop ?? 0;
         const row = Math.floor((top + toolbarHeight - gridTop) / rowHeight);
         const anchor = !recent && row > 0 ? visible[row * columns] : undefined;
-        appendDiscoveryPage(feed, page);
+        feed.error = '';
+        appendDiscoveryPage(feed, page, cursor);
         if (anchor) void tick().then(() => {
           if (disposed || request !== revision || recent || !scrollPane || scrollPane.scrollTop !== top) return;
           const index = visible.findIndex(item => item.key === anchor.key);
@@ -554,14 +568,17 @@
           if (index >= 0 && delta) scrollTop = scrollPane.scrollTop = top + delta;
         });
       } catch (e) {
-        if (!disposed && request === revision) feed.error = String(e);
+        if (!disposed && request === revision && stale === undefined) feed.error = String(e);
       }
       if (!disposed && request === revision &&
           (!checkedVerification.has(feed.source.id) || pendingVerification.has(feed.source.id) || feed.error || feed.stale)) {
         checkVerification(feed.source);
       }
     }));
-    if (!disposed && request === revision) loading = false;
+    if (!disposed && request === revision) {
+      loading = retrying = false;
+      if (!retryFeeds.length) retryDelay = retryInterval;
+    }
   }
 
   function readRecent(sourceId: string): RecentItem[] {
@@ -724,7 +741,7 @@
     </div>
   </header>
   <div class="content" style:--gutter={gutter(sliding ? hostWidth : contentWidth) + 'px'}
-    class:empty-content={!total && (recent || (!loading && !error))}>
+    class:empty-content={!total && (recent || !loading)}>
     <div class="toolbar" bind:this={toolbar} bind:offsetHeight={toolbarHeight}
       class:fade-top={total > 0 && scrollTop + toolbarHeight > gridTop}>
       <div class="tabs" role="group" aria-label={t('nav.discover')}>
@@ -737,8 +754,8 @@
       </div>
       {#if !recent && canSearch}
         <form class="search-slot" role="search" onsubmit={(e) => { e.preventDefault(); submitSearch(); }}>
-          <ExpandableSearchBox bind:value={() => query, updateQuery}
-            expandedWidth="min(240px, max(32px, 100cqi))"
+          <SearchBox bind:value={() => query, updateQuery}
+            width="min(240px, max(32px, 100cqi))"
             placeholder={t('discover.searchPlaceholder')} />
         </form>
       {/if}
@@ -757,20 +774,6 @@
             <FluentIcon name="Dismiss" size={12} />
           </button>
         </div>
-      </div>
-    {/if}
-    {#if !recent && (staleSources.length || error)}
-      <div class="catalog-notices" bind:offsetHeight={noticeHeight}>
-        {#if staleSources.length}
-          <p role="status">{t('discover.cachedResults', { sources: staleSources.join(', ') })}
-            <button disabled={loading} onclick={list}>{t('discover.retry')}</button>
-          </p>
-        {/if}
-        {#if error}
-          <p role="alert">{t('discover.loadError')} <small>{error}</small>
-            <button disabled={loading} onclick={() => directoryError ? initialize() : loadPages(failedFeeds)}>{t('discover.retry')}</button>
-          </p>
-        {/if}
       </div>
     {/if}
     <div class="results">
@@ -823,11 +826,11 @@
             </div>
           </div>
         </div>
-      {:else if !total && (recent || (!loading && !error))}
+      {:else if !total && (recent || !loading)}
         <div class="empty" style:min-height={Math.max(0, viewportHeight - gridTop) + 'px'}>
           <ViewEmptyState icon={sources.length && recent ? 'Headphones' : 'GlobeSearch'}
-            title={t(!sources.length ? 'discover.noSourcesTitle' : recent ? 'discover.noRecentTitle' : 'discover.noResults')}
-            description={t(!sources.length ? 'discover.noSources' : recent ? 'discover.noRecent' : submitted ? 'discover.searchHint' : 'discover.emptyCatalogHint')} />
+            title={t(unavailable ? 'discover.loadError' : !sources.length ? 'discover.noSourcesTitle' : recent ? 'discover.noRecentTitle' : 'discover.noResults')}
+            description={t(unavailable ? 'discover.retrying' : !sources.length ? 'discover.noSources' : recent ? 'discover.noRecent' : submitted ? 'discover.searchHint' : 'discover.emptyCatalogHint')} />
         </div>
       {/if}
       {#if !recent && loading}<p class="sr-only" role="status">{t('discover.loading')}</p>{/if}
@@ -1038,19 +1041,8 @@
     border-radius: 50%;
     flex: none;
   }
-  .catalog-notices p {
-    margin: 0; padding: 6px 0;
-    font-size: 13px;
-    color: var(--text-secondary);
-  }
   .content.empty-content { padding-bottom: 0; }
   .empty { display: flex; }
-  .catalog-notices small {
-    display: block;
-    margin-block: 4px;
-    white-space: pre-line;
-    overflow-wrap: anywhere;
-  }
   @container (max-width:580px) {
     header {
       padding: 22px 12px 18px;

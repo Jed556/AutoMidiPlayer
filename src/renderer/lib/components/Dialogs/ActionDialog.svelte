@@ -42,7 +42,7 @@
   subtitle={request.subtitle || ''}
   icon={request.icon}
   iconColor={request.iconColor}
-  showCloseButton={request.showCloseButton !== false}
+  showCloseButton={request.showCloseButton !== false && (!request.cancelButton || !!request.hideFooter)}
   onClose={handleClose}
   hideFooter={!hasButtons()}
   size={request.size || 'normal'}

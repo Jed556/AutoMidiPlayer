@@ -5,6 +5,7 @@
   import { manualViewportPosition } from '../../utils/scrollPositions';
   import { uiStore } from '../../state/uiStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
+  import { controlUsesKey, matchViewHotkey } from '../../utils/inAppHotkeys';
   import type { OriginalTransport } from '../../state/originalTransport.svelte';
   import { settingsStore } from '../../state/settingsStore.svelte';
   import { themeStore } from '../../state/themeStore.svelte';
@@ -1318,125 +1319,64 @@
 
 
   function handleGlobalKeyDown(e: KeyboardEvent) {
-    if (uiStore.activeTab !== 'studio' || uiStore.activeDialog) return;
-    if (e.defaultPrevented || (e.target instanceof Element &&
-        e.target.closest('button, a, [role="tab"], [role="switch"]'))) return;
-    const activeEl = document.activeElement;
-    const isInput = activeEl instanceof HTMLInputElement ||
-                    activeEl instanceof HTMLTextAreaElement ||
-                    activeEl instanceof HTMLSelectElement ||
-                    activeEl?.getAttribute('contenteditable') === 'true';
+    if (uiStore.activeTab !== (preview ? 'converter' : 'studio') || uiStore.activeDialog ||
+        uiStore.gameSelectorOpen || settingsStore.hotkeysSuspended || e.isComposing) return;
 
-    if (isInput) return;
-
+    // Space can still start a grab after the app has handled play/pause.
     if (e.code === 'Space') {
-      e.preventDefault();
+      if (!document.hasFocus() || controlUsesKey(document.activeElement, e.key)) return;
       isSpacePressed = true;
-      if (!e.repeat) playbackStore.togglePlay();
-      return;
     }
+    const settings = settingsStore.settings;
+    const action = settings.inAppHotkeysEnabled && matchViewHotkey(e, settings.pianoRollHotkeys);
+    if (e.code === 'Space') e.preventDefault();
+    if (!action) return;
 
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      const step = e.shiftKey ? 5 : 1;
-      transport.seek(Math.max(0, transport.currentTimeSeconds - step));
-      return;
-    }
-
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      const step = e.shiftKey ? 5 : 1;
-      transport.seek(Math.min(transport.durationSeconds, transport.currentTimeSeconds + step));
-      return;
-    }
-
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      cancelZoomAnimations();
-      scrollY = Math.max(0, scrollY - 32);
-      onScrollChange?.(scrollX, scrollY);
-      return;
-    }
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      cancelZoomAnimations();
-      const maxScrollY = Math.max(0, TOTAL_PITCHES * zoomY - (canvasContainer?.clientHeight || 400));
-      scrollY = Math.min(maxScrollY, scrollY + 32);
-      onScrollChange?.(scrollX, scrollY);
-      return;
-    }
-
-    if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) {
-      e.preventDefault();
-      zoomInX();
-      return;
-    }
-
-    if ((e.ctrlKey || e.metaKey) && (e.key === '-' || e.key === '_')) {
-      e.preventDefault();
-      zoomOutX();
-      return;
-    }
-
-    if ((e.ctrlKey || e.metaKey) && e.key === '0') {
-      e.preventDefault();
-      resetZoomX();
-      return;
-    }
-
-    if (e.altKey && (e.key === '=' || e.key === '+')) {
-      e.preventDefault();
-      zoomInY();
-      return;
-    }
-
-    if (e.altKey && (e.key === '-' || e.key === '_')) {
-      e.preventDefault();
-      zoomOutY();
-      return;
-    }
-
-    if (e.altKey && e.key === '0') {
-      e.preventDefault();
-      fitKeyHeight();
-      return;
-    }
-
-    if (e.key === '[') {
-      e.preventDefault();
-      playbackStore.navigateMarker('prev');
-      return;
-    }
-
-    if (e.key === ']') {
-      e.preventDefault();
-      playbackStore.navigateMarker('next');
-      return;
-    }
-
-    if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (playbackStore.selectedMarkerId) {
-        e.preventDefault();
-        playbackStore.deleteSelectedMarker();
+    switch (action) {
+      case 'RollZoomInX': zoomInX(); break;
+      case 'RollZoomOutX': zoomOutX(); break;
+      case 'RollResetZoomX': resetZoomX(); break;
+      case 'RollZoomInY': zoomInY(); break;
+      case 'RollZoomOutY': zoomOutY(); break;
+      case 'RollFitHeight': fitKeyHeight(); break;
+      case 'RollSeekBack':
+      case 'RollSeekBackFast':
+        transport.seek(Math.max(0, transport.currentTimeSeconds - (action === 'RollSeekBack' ? 1 : 5)));
+        break;
+      case 'RollSeekForward':
+      case 'RollSeekForwardFast':
+        transport.seek(Math.min(transport.durationSeconds, transport.currentTimeSeconds + (action === 'RollSeekForward' ? 1 : 5)));
+        break;
+      case 'RollScrollUp':
+      case 'RollScrollDown': {
+        cancelZoomAnimations();
+        const max = Math.max(0, TOTAL_PITCHES * zoomY - (canvasContainer?.clientHeight || 400));
+        const delta = action === 'RollScrollUp' ? -32 : 32;
+        scrollY = Math.max(0, Math.min(max, scrollY + delta));
+        onScrollChange?.(scrollX, scrollY);
+        break;
       }
-      return;
+      case 'RollStart':
+        cancelZoomAnimations();
+        transport.seek(0);
+        scrollX = 0;
+        onScrollChange?.(scrollX, scrollY);
+        break;
+      case 'RollEnd':
+        transport.seek(transport.durationSeconds);
+        break;
+      case 'RollPreviousMarker':
+      case 'RollNextMarker':
+        if (preview) return;
+        playbackStore.navigateMarker(action === 'RollPreviousMarker' ? 'prev' : 'next');
+        break;
+      case 'RollDeleteMarker':
+        if (preview || !playbackStore.selectedMarkerId) return;
+        if (!e.repeat) playbackStore.deleteSelectedMarker();
+        break;
+      default: return;
     }
-
-    if (e.key === 'Home') {
-      e.preventDefault();
-      cancelZoomAnimations();
-      transport.seek(0);
-      scrollX = 0;
-      onScrollChange?.(scrollX, scrollY);
-      return;
-    }
-
-    if (e.key === 'End') {
-      e.preventDefault();
-      transport.seek(transport.durationSeconds);
-      return;
-    }
+    e.preventDefault();
   }
 
   function handleGlobalKeyUp(e: KeyboardEvent) {

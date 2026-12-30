@@ -4,7 +4,7 @@
   import { dialogBackdrop, popupScaleIn, popupScaleOut } from '../../utils/transitions';
   import { t } from '../../i18n';
   import FluentIcon from '../Icons/FluentIcon.svelte';
-  import ExpandableSearchBox from '../Common/ExpandableSearchBox.svelte';
+  import SearchBox from '../Common/SearchBox.svelte';
   import CustomScrollViewer from '../Common/CustomScrollViewer.svelte';
   import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
   import { createSearch } from '../../utils/search';
@@ -101,10 +101,10 @@
         <div class="header-content">
           <span class="header-title">{t('gameSelector.selectTargetGame')}</span>
           <div class="header-search">
-            <ExpandableSearchBox
+            <SearchBox
               placeholder={t('gameSelector.searchPlaceholder')}
               bind:value={searchQuery}
-              expandedWidth="100cqi"
+              width="100cqi"
             />
           </div>
         </div>
@@ -233,7 +233,7 @@
     transition: opacity var(--transition-fast);
   }
 
-  .popup-header:has(:global(.expandable-search.expanded)) .header-title {
+  .popup-header:has(:global(.search-box.expanded)) .header-title {
     opacity: 0;
   }
 

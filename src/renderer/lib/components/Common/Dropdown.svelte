@@ -771,14 +771,13 @@
     width: auto;
     gap: 4px;
     color: var(--text-secondary);
-    font-size: 11.5px;
+    font-size: 12px;
     border-radius: 0;
     justify-content: flex-start;
     align-items: center;
     box-shadow: none;
     outline: none;
     opacity: 0.75;
-    line-height: 1.25;
     transition: opacity var(--transition-fast, 0.15s ease), color var(--transition-fast, 0.15s ease);
   }
 
@@ -811,13 +810,11 @@
     gap: 4px;
     display: inline-flex;
     align-items: center;
-    line-height: 1.25;
   }
 
   .fluent-dropdown.variant-ghost .trigger-label {
     overflow: hidden;
     white-space: nowrap;
-    line-height: 1.25;
     display: inline-block;
     transition: color var(--transition-fast, 0.15s ease);
   }
@@ -891,6 +888,7 @@
     font-size: 12.5px;
     font-family: inherit;
     font-weight: normal;
+    line-height: 1.25;
     cursor: pointer;
     transition: background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
     outline: none;
@@ -944,13 +942,11 @@
     overflow: hidden;
     white-space: nowrap;
     color: var(--text-primary);
-    font-size: 12.5px;
   }
 
   .trigger-placeholder {
     color: var(--text-secondary);
     opacity: 0.7;
-    font-size: 12.5px;
   }
 
   .chevron-icon {

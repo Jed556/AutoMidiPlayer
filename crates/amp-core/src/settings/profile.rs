@@ -270,6 +270,29 @@ impl Upgrade {
         } else {
             None
         };
+        let flat = Files::split_flat(&document)?;
+        // Recognize the exact output of a writer that predates in-app
+        // shortcuts or view-specific bindings before filling missing defaults.
+        let mut previous_shortcuts = None;
+        if sections::IN_APP_SHORTCUTS
+            .iter()
+            .any(|&key| document.get(key).is_none())
+        {
+            let mut previous = Files::split(&document)?.settings;
+            if document.get("inAppHotkeys").is_none() {
+                if let Some(shortcuts) = previous["shortcuts"].as_object_mut() {
+                    if let Some(Value::Object(global)) = shortcuts.remove("global") {
+                        shortcuts.extend(global);
+                    }
+                }
+            }
+            previous_shortcuts = Some(previous);
+            for &key in sections::IN_APP_SHORTCUTS {
+                if document.get(key).is_none() {
+                    document[key] = super::defaults::document()[key].clone();
+                }
+            }
+        }
         let expected = Files::split(&document)?;
         if expected.combined() != document {
             return Err("The settings and state split would lose data".into());
@@ -277,12 +300,12 @@ impl Upgrade {
         let current = Files::load(path)?;
         // A previous build may have installed its split settings just before
         // interruption. Accept only that exact layout, never unrelated edits.
-        let flat = Files::split_flat(&document)?;
         let mut previous_settings = prior.unwrap_or(flat.settings);
         let installed = current.settings == previous_settings;
         restore_audio_and_input(&mut previous_settings);
         if (current.settings != self.original.settings
             && current.settings != expected.settings
+            && Some(&current.settings) != previous_shortcuts.as_ref()
             && !installed
             && current.settings != previous_settings)
             || (current.state != self.original.state

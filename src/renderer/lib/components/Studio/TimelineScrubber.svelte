@@ -5,6 +5,7 @@
   import { animationStore } from '../../state/animationStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import { settingsStore } from '../../state/settingsStore.svelte';
+  import { viewHotkeyTitle } from '../../utils/inAppHotkeys';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import type { OriginalTransport } from '../../state/originalTransport.svelte';
   import { themeStore } from '../../state/themeStore.svelte';
@@ -751,15 +752,15 @@
 
     <!-- Horizontal Zoom Controls -->
     <div class="zoom-group">
-      <button type="button" class="tool-btn" onclick={resetZoomX} title={t('studio.resetZoom')}>
+      <button type="button" class="tool-btn" onclick={resetZoomX} title={viewHotkeyTitle(settingsStore.settings, 'RollResetZoomX', t('studio.resetZoom'))}>
         <span class="zoom-axis-icon">
           <FluentIcon name="ArrowBidirectionalLeftRight" size={13} />
         </span>
       </button>
-      <button class="tool-btn" onclick={zoomInX} title={t('studio.zoomIn') || 'Horizontal Zoom In (Ctrl++, Ctrl+Wheel)'}>
+      <button class="tool-btn" onclick={zoomInX} title={viewHotkeyTitle(settingsStore.settings, 'RollZoomInX', t('studio.zoomIn'), t('studio.horizontalWheel'))}>
         <FluentIcon name="Add" size={13} />
       </button>
-      <button class="tool-btn" onclick={zoomOutX} title={t('studio.zoomOut') || 'Horizontal Zoom Out (Ctrl+-, Ctrl+Wheel)'}>
+      <button class="tool-btn" onclick={zoomOutX} title={viewHotkeyTitle(settingsStore.settings, 'RollZoomOutX', t('studio.zoomOut'), t('studio.horizontalWheel'))}>
         <FluentIcon name="Subtract" size={13} />
       </button>
     </div>
@@ -768,15 +769,15 @@
 
     <!-- Vertical Zoom Controls (Key Height) -->
     <div class="zoom-group">
-      <button type="button" class="tool-btn" onclick={resetZoomY} title={t('studio.resetZoomY')}>
+      <button type="button" class="tool-btn" onclick={resetZoomY} title={viewHotkeyTitle(settingsStore.settings, 'RollFitHeight', t('studio.resetZoomY'))}>
         <span class="zoom-axis-icon is-vertical">
           <FluentIcon name="ArrowBidirectionalLeftRight" size={13} />
         </span>
       </button>
-      <button class="tool-btn" onclick={zoomInY} title={t('studio.zoomInY') || 'Increase key height (Alt++, Alt+Wheel)'}>
+      <button class="tool-btn" onclick={zoomInY} title={viewHotkeyTitle(settingsStore.settings, 'RollZoomInY', t('studio.zoomInY'), t('studio.verticalWheel'))}>
         <FluentIcon name="Add" size={13} />
       </button>
-      <button class="tool-btn" onclick={zoomOutY} title={t('studio.zoomOutY') || 'Decrease key height (Alt+-, Alt+Wheel)'}>
+      <button class="tool-btn" onclick={zoomOutY} title={viewHotkeyTitle(settingsStore.settings, 'RollZoomOutY', t('studio.zoomOutY'), t('studio.verticalWheel'))}>
         <FluentIcon name="Subtract" size={13} />
       </button>
     </div>

@@ -58,11 +58,20 @@ test('a failed or partial reset reloads fresh stores and retains the error for d
   assert.match(h.errors.get('appDataResetError'), /File is locked/);
 });
 
-test('the native reset drains work and prevents stale requests and events from restoring cleared data', async () => {
+test('reset drains work, clears every Cache Storage entry and blocks stale requests and events', async () => {
   const calls = [];
   let finishOld;
   let deliver;
   const oldCommand = new Promise(resolve => { finishOld = resolve; });
+  const cacheWrite = Promise.withResolvers();
+  const caches = {
+    keys: async () => ['previews', 'artwork'],
+    async delete(key) {
+      calls.push('delete:' + key);
+      if (key === 'previews') await cacheWrite.promise;
+      return true;
+    },
+  };
   let source = stripTypeScriptTypes(readFileSync(new URL('../src/renderer/lib/backend/runtime.ts', import.meta.url), 'utf8'))
     .replace("import { waitForBackendReady } from './startupGate';", 'const waitForBackendReady = async () => {};')
     .replaceAll("await import('@tauri-apps/api/core')", '({ invoke: mockInvoke })')
@@ -70,7 +79,7 @@ test('the native reset drains work and prevents stale requests and events from r
     .replaceAll('export ', '');
   source += '\nreturn { invokeTauri, clearTauriAppData, listenTauri };';
   const runtime = new Function('window', 'mockInvoke', 'mockListen', source)(
-    { __TAURI_INTERNALS__: {} },
+    { __TAURI_INTERNALS__: {}, caches },
     async command => { calls.push(command); if (command === 'old_write') await oldCommand; },
     async (_name, callback) => { deliver = callback; return () => {}; },
   );
@@ -89,6 +98,9 @@ test('the native reset drains work and prevents stale requests and events from r
   await runtime.invokeTauri('Window', 'minimize_window');
   finishOld();
   await old;
+  await turn();
+  assert.deepEqual(calls, ['old_write', 'minimize_window', 'delete:previews', 'delete:artwork']);
+  cacheWrite.resolve();
   await reset;
-  assert.deepEqual(calls, ['old_write', 'minimize_window', 'clear_app_data']);
+  assert.deepEqual(calls, ['old_write', 'minimize_window', 'delete:previews', 'delete:artwork', 'clear_app_data']);
 });

@@ -3,6 +3,8 @@
   import { settingsStore } from '../../state/settingsStore.svelte';
   import { t } from '../../i18n';
   import Dropdown from '../Common/Dropdown.svelte';
+  import WrappingText from '../Common/WrappingText.svelte';
+  import { optionText } from './settingsSearch';
 
   const prefs = $derived(settingsStore.settings.midiTranscription);
   const actions = $derived([
@@ -11,22 +13,23 @@
     { value: 'pauseConversion', label: t('converter.pauseConversion') },
     { value: 'stopConversion', label: t('converter.stopConversion') },
   ]);
+  const nonPausingActions = $derived(actions.filter(item => item.value !== 'pauseConversion'));
 </script>
 
 <div class="conversion-actions">
-  <div>
-    <span>{t('converter.canPause')}</span>
+  <div data-search-options={optionText(actions)}>
+    <WrappingText text={t('converter.canPause')} />
     <Dropdown
       width="100%" portalMenu ariaLabel={t('converter.canPause')}
       value={prefs.whenModelCanPause} options={actions}
       onchange={value => settingsStore.setTranscription('whenModelCanPause', value as ConversionChoice)}
     />
   </div>
-  <div>
-    <span>{t('converter.cannotPause')}</span>
+  <div data-search-options={optionText(nonPausingActions)}>
+    <WrappingText text={t('converter.cannotPause')} />
     <Dropdown
       width="100%" portalMenu ariaLabel={t('converter.cannotPause')}
-      value={prefs.whenModelCannotPause} options={actions.filter(item => item.value !== 'pauseConversion')}
+      value={prefs.whenModelCannotPause} options={nonPausingActions}
       onchange={value => settingsStore.setTranscription('whenModelCannotPause', value as NonPausingChoice)}
     />
   </div>

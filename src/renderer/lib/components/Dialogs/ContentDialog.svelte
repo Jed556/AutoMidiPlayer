@@ -19,6 +19,7 @@
     size?: 'normal' | 'large';
     class?: string;
     bodyClass?: string;
+    overlayScrollbar?: boolean;
     scrollContainer?: HTMLDivElement;
     header?: Snippet;
     topRight?: Snippet;
@@ -33,7 +34,7 @@
     subtitle = '',
     icon,
     iconColor,
-    showCloseButton = true,
+    showCloseButton,
     showBackButton = false,
     onClose = () => uiStore.closeDialog(),
     onBack,
@@ -41,6 +42,7 @@
     size = 'normal',
     class: className = '',
     bodyClass = '',
+    overlayScrollbar = false,
     scrollContainer = $bindable(),
     header,
     topRight,
@@ -49,6 +51,9 @@
     footerStart,
     footer
   }: Props = $props();
+
+  // Standard footers include their own way out. A preference alone is not a dismissal.
+  const closeVisible = $derived(showCloseButton ?? (hideFooter || !footer));
 </script>
 
 <div class="content-dialog {className}" class:large-dialog={size === 'large'}>
@@ -80,15 +85,15 @@
       </div>
     </div>
 
-    <div class="top-right-wrap">
-      {#if topRight}
-        {@render topRight()}
-      {/if}
-      {#if showCloseButton}
-        <Button variant="ghost" size="icon" icon="WindowClose" iconSize={size === 'large' ? 16 : 14}
-          onclick={onClose} ariaLabel={t('dialogs.close')} />
-      {/if}
-    </div>
+    {#if topRight || closeVisible}
+      <div class="top-right-wrap">
+        {@render topRight?.()}
+        {#if closeVisible}
+          <Button variant="ghost" size="icon" icon="WindowClose" iconSize={size === 'large' ? 16 : 14}
+            onclick={onClose} ariaLabel={t('dialogs.close')} />
+        {/if}
+      </div>
+    {/if}
   </div>
 
   {#if toolbar}
@@ -97,6 +102,7 @@
 
   <CustomScrollViewer
     bind:scrollContainer
+    {overlayScrollbar}
     class="dialog-body-viewer"
     contentClass="dialog-body {bodyClass}"
     padding={size === 'large' ? '0 24px 20px' : '0 18px 18px'}
@@ -215,6 +221,11 @@
      override the shared Button's text metrics or size. */
   .content-dialog :global(.fluent-btn) {
     border: none;
+  }
+
+  .content-dialog :global(.fluent-btn:is(.variant-accent, .variant-primary, .variant-danger)),
+  .content-dialog :global(.split-toggle) {
+    color: var(--bg-dialog, var(--card-bg));
   }
 
   :global(.dialog-body-viewer) {

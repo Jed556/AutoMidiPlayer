@@ -469,7 +469,14 @@ fn missing_legacy_settings_use_app_defaults_and_are_written_to_json() {
     assert_eq!(saved.as_object().unwrap().len(), sections.len());
     assert_eq!(saved["player"]["repressGapMs"], 20);
     assert_eq!(saved["songDefaults"]["holdNotes"], false);
-    assert_eq!(saved["shortcuts"]["bindings"], defaults["hotkeys"]);
+    assert_eq!(
+        saved["shortcuts"]["global"]["bindings"],
+        defaults["hotkeys"]
+    );
+    assert_eq!(
+        saved["shortcuts"]["inApp"]["bindings"],
+        defaults["inAppHotkeys"]
+    );
     assert_eq!(saved["midiSources"], defaults["midiSources"]);
     assert_eq!(
         saved["midiTranscription"],

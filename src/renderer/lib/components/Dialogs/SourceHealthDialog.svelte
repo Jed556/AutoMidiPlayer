@@ -65,7 +65,7 @@
   {/if}
 {/snippet}
 
-<ContentDialog>
+<ContentDialog overlayScrollbar>
   {#snippet icon()}<FluentIcon name="HeartPulse" size={22} />{/snippet}
   {#snippet header()}
     <h2 id="source-health-title" bind:this={title} tabindex="-1">{t('sourceHealth.title', { name: source.name })}</h2>

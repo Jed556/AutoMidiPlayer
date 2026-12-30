@@ -59,6 +59,7 @@ class PlaybackStore {
   private permissionOffered = new Set<keyof AppSettings['alerts']>();
   synthMode = $state<'adapted' | 'raw'>(DEFAULT_UI_PREFERENCES.playback.synthMode);
   trackVolumes = $state<Record<number, number>>({});
+  private trackSolo = $state.raw<{ index: number; previousMutes: Set<number> } | null>(null);
   soundFontId = $state<string>('default');
   soundFontGapFilling = $state(true);
   soundFontOrder = $state<string[]>(['default', 'legacy']);
@@ -355,7 +356,7 @@ class PlaybackStore {
     void this.seek(this.currentTimeSeconds, { immediate: true });
   }
 
-  async initialize(onProgress?: (status: string) => void) {
+  async initialize(onProgress?: (status: string) => void, onSpeedShortcut?: (action: 'SpeedUp' | 'SpeedDown') => Promise<void>) {
     try {
       this.disposeListeners();
       const gen = this.listenerGeneration;
@@ -460,10 +461,10 @@ class PlaybackStore {
               this.togglePlay().catch(console.error);
             }),
             listen('playback:speed_up', () => {
-              this.increaseSpeed().catch(console.error);
+              (onSpeedShortcut ? onSpeedShortcut('SpeedUp') : this.increaseSpeed()).catch(console.error);
             }),
             listen('playback:speed_down', () => {
-              this.decreaseSpeed().catch(console.error);
+              (onSpeedShortcut ? onSpeedShortcut('SpeedDown') : this.decreaseSpeed()).catch(console.error);
             }),
             listen('converter:dismiss', () => { conversionProtection.interrupt(); }),
             listen('playback:panic', () => {
@@ -627,6 +628,7 @@ class PlaybackStore {
   }
 
   private clearActiveSongState() {
+    this.trackSolo = null;
     this.activeSong = null;
     this.pendingReplacement = null;
     uiStore.studioFitSongId = null;
@@ -689,8 +691,9 @@ class PlaybackStore {
         })))
       : null;
 
+    // Solo only affects the live mix, even when another song setting is saved.
     const disabledTracks = song.tracks
-      ?.filter(t => t.isMuted || (t.index !== undefined && this.getTrackVolume(t.index) === 0))
+      ?.filter(t => this.trackSolo?.previousMutes.has(t.index) ?? (this.getTrackLevel(t) === 0))
       .map(t => t.index)
       .join(',') || null;
 
@@ -740,6 +743,7 @@ class PlaybackStore {
     this.cancelSeekAnim();
     this.selectedMarkerId = null;
     const previousSong = this.activeSong;
+    this.trackSolo = null;
     this.activeSong = loadedMidiToMidiFile(song);
     if (previousSong?.id !== song.id) {
       // The time scale is independent of song length. Only pitch fitting needs the notes.
@@ -954,20 +958,46 @@ class PlaybackStore {
     this.scheduleAutoSaveSongSettings();
   }
 
-  async setTrackMuted(trackIndex: number, muted: boolean) {
-    if (this.activeSong?.tracks) {
-      const track = this.activeSong.tracks.find(t => t.index === trackIndex);
-      if (track) {
-        track.isMuted = muted;
-        track.muted = muted;
-      }
-    }
+  get soloTrackIndex() {
+    return this.trackSolo?.index ?? null;
+  }
+
+  async toggleTrackSolo(index: number) {
+    const tracks = this.activeSong?.tracks;
+    if (!tracks?.some(track => track.index === index)) return;
+    const previousMutes = this.trackSolo?.previousMutes
+      ?? new Set(tracks.filter(track => this.getTrackLevel(track) === 0).map(track => track.index));
+    const restore = this.soloTrackIndex === index;
+    this.trackSolo = restore ? null : { index, previousMutes };
+    await Promise.all(tracks.map(track => {
+      const muted = restore ? previousMutes.has(track.index) : track.index !== index;
+      return this.applyTrackMute(track, muted);
+    }));
+  }
+
+  private async applyTrackMute(track: MidiTrack, muted: boolean) {
+    const trackIndex = track.index;
+    track.isMuted = track.muted = muted;
     // If enabling a track whose volume is currently 0, restore volume to 1.0
     if (!muted && this.getTrackVolume(trackIndex) === 0) {
       this.trackVolumes[trackIndex] = 1.0;
       await api.playback.setTrackVolume(trackIndex, 1.0);
     }
     await api.playback.setTrackMuted(trackIndex, muted);
+  }
+
+  async setTrackMuted(trackIndex: number, muted: boolean) {
+    const track = this.activeSong?.tracks.find(t => t.index === trackIndex);
+    if (!track) return;
+    if (this.trackSolo) {
+      // A manual toggle ends Solo without saving the other temporary mutes.
+      const { index, previousMutes } = this.trackSolo;
+      if (muted) previousMutes.add(trackIndex);
+      else previousMutes.delete(trackIndex);
+      await this.toggleTrackSolo(index);
+    } else {
+      await this.applyTrackMute(track, muted);
+    }
     this.scheduleAutoSaveSongSettings();
   }
 
@@ -1183,34 +1213,21 @@ class PlaybackStore {
   async setTrackVolume(trackIndex: number, volume: number) {
     const clamped = Math.max(0, Math.min(1, volume));
     this.trackVolumes[trackIndex] = clamped;
+    const track = this.activeSong?.tracks.find(t => t.index === trackIndex);
     await api.playback.setTrackVolume(trackIndex, clamped);
-
-    if (clamped === 0) {
-      if (this.activeSong?.tracks) {
-        const track = this.activeSong.tracks.find(t => t.index === trackIndex);
-        if (track) {
-          track.isMuted = true;
-          track.muted = true;
-        }
-      }
-      await api.playback.setTrackMuted(trackIndex, true);
-      this.scheduleAutoSaveSongSettings();
-    } else {
-      // If volume is raised above 0, re-enable the track if it was disabled/muted
-      if (this.activeSong?.tracks) {
-        const track = this.activeSong.tracks.find(t => t.index === trackIndex);
-        if (track && (track.isMuted || track.muted)) {
-          track.isMuted = false;
-          track.muted = false;
-          await api.playback.setTrackMuted(trackIndex, false);
-          this.scheduleAutoSaveSongSettings();
-        }
-      }
+    if (track && this.getTrackVolume(trackIndex) === clamped && this.activeSong?.tracks.includes(track)
+      && (clamped === 0 || track.isMuted || track.muted)) {
+      await this.setTrackMuted(trackIndex, clamped === 0);
     }
   }
 
   getTrackVolume(trackIndex: number): number {
     return this.trackVolumes[trackIndex] ?? 1.0;
+  }
+
+  // Keep the previous fader setting available when unmuting.
+  getTrackLevel(track: MidiTrack): number {
+    return (track.muted ?? track.isMuted) ? 0 : this.getTrackVolume(track.index);
   }
 
   isTrackMuted(trackIndex: number): boolean {
@@ -2171,6 +2188,10 @@ class PlaybackStore {
   }
 
   private applyTrackSettings(song: MidiFile) {
+    if (this.trackSolo) {
+      for (const track of song.tracks) track.isMuted = track.muted = track.index !== this.trackSolo.index;
+      return;
+    }
     if (song.disabledTracks === undefined) return;
     const disabled = new Set((song.disabledTracks ?? '').split(',').filter(Boolean).map(Number));
     song.tracks.forEach(track => {
@@ -2288,7 +2309,10 @@ class PlaybackStore {
       this.chordDetectionMilliseconds = song.chordDetectionMilliseconds ?? DEFAULT_APP_SETTINGS.defaultChordDetectionMilliseconds;
       await this.syncNoteProcessing();
       this.enableKeyChangeMarkers = song.enableKeyChangeMarkers ?? DEFAULT_APP_SETTINGS.defaultEnableKeyChangeMarkers;
-      if (resetTrackVolumes) this.trackVolumes = {};
+      if (resetTrackVolumes) {
+        this.trackSolo = null;
+        this.trackVolumes = {};
+      }
       this.applyTrackSettings(this.activeSong);
       await api.playback.setKeyMarkers(this.activeSong.keyMarkers);
       await api.playback.setKeyMarkersEnabled(this.enableKeyChangeMarkers);

@@ -1,11 +1,13 @@
 <script lang="ts">
   import ToggleSwitch from './ToggleSwitch.svelte';
+  import WrappingText from './WrappingText.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import { tooltip } from '../../actions/tooltip';
   import { t } from '../../i18n';
 
   let {
     checked, thresholdMs, onchange, onthresholdchange, showLabel = true, disableThresholdWhenUnchecked = true,
+    animateThresholdLabel = false,
   }: {
     checked: boolean;
     thresholdMs: number;
@@ -13,6 +15,7 @@
     onthresholdchange: (value: number) => void;
     showLabel?: boolean;
     disableThresholdWhenUnchecked?: boolean;
+    animateThresholdLabel?: boolean;
   } = $props();
 
   const inputId = $props.id();
@@ -21,7 +24,13 @@
 <div class="hold-notes-control">
   <ToggleSwitch label={showLabel ? t('settings.holdNotes') : ''} {checked} {onchange} />
   <div class="threshold-field" class:disabled={disableThresholdWhenUnchecked && !checked}>
-    <label for={inputId} use:tooltip={t('settings.tapThresholdTooltip')}>{t('settings.tapThreshold')}</label>
+    <label for={inputId} use:tooltip={t('settings.tapThresholdTooltip')}>
+      {#if animateThresholdLabel}
+        <WrappingText text={t('settings.tapThreshold')} />
+      {:else}
+        {t('settings.tapThreshold')}
+      {/if}
+    </label>
     <div class="threshold-input">
       <input
         id={inputId}

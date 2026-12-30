@@ -1412,6 +1412,52 @@ test('Studio never falls back to a global save without a selected game instrumen
   assert.equal(songSettingsWrites.length, 0);
 });
 
+test('Studio and Tracks show zero while muted and restore the previous track level on unmute', async () => {
+  const { player, songs } = await createPlayer();
+  songs[0].tracks = [{ index: 0, isMuted: false }];
+  player.loadSong(songs[0]);
+  const track = player.activeSong.tracks[0];
+  await player.setTrackVolume(0, 0.37);
+  await player.setTrackMuted(0, true);
+  assert.equal(player.getTrackLevel(track), 0);
+  await player.setTrackMuted(0, false);
+  assert.equal(player.getTrackLevel(track), 0.37);
+  await player.setTrackVolume(0, 0);
+  assert.equal(player.getTrackLevel(track), 0);
+  await player.setTrackMuted(0, false);
+  assert.equal(player.getTrackLevel(track), 1);
+  await player.flushPendingSongSettings();
+});
+
+test('Studio Solo restores manual mutes and fader levels across solo changes without saving temporary mutes', async () => {
+  const { player, songs, songSettingsWrites, playbackCalls } = await createPlayer();
+  const tracks = [0, 1, 2].map(index => ({ index, isMuted: false }));
+  player.loadSong({ ...songs[0], tracks, disabledTracks: '2' });
+  player.trackVolumes = { 0: 0.42, 1: 0.63, 2: 0.37 };
+  const levels = () => player.activeSong.tracks.map(track => player.getTrackLevel(track));
+  await player.toggleTrackSolo(0);
+  assert.deepEqual(levels(), [0.42, 0, 0]);
+  assert.equal(player.soloTrackIndex, 0);
+  await player.toggleTrackSolo(2);
+  assert.deepEqual(levels(), [0, 0, 0.37]);
+  player.scheduleAutoSaveSongSettings();
+  await player.flushPendingSongSettings();
+  assert.equal(songSettingsWrites.at(-1)[1].disabledTracks, '2');
+  await player.toggleTrackSolo(2);
+  assert.equal(player.soloTrackIndex, null);
+  assert.deepEqual(levels(), [0.42, 0.63, 0]);
+  assert.deepEqual(playbackCalls.filter(([name]) => name === 'setTrackMuted').slice(-3),
+    [['setTrackMuted', 0, false], ['setTrackMuted', 1, false], ['setTrackMuted', 2, true]]);
+  await player.toggleTrackSolo(0);
+  await player.setTrackMuted(1, false);
+  assert.equal(player.soloTrackIndex, null);
+  assert.deepEqual(levels(), [0.42, 0.63, 0]);
+  await player.toggleTrackSolo(1);
+  player.loadSong({ ...songs[1], tracks, disabledTracks: null });
+  assert.equal(player.soloTrackIndex, null);
+  assert.deepEqual(levels(), [1, 1, 1]);
+});
+
 test('switching instruments flushes old edits before loading the new instrument settings', async () => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });

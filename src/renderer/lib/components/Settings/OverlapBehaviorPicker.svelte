@@ -11,7 +11,8 @@
   import Button from '../Common/Button.svelte';
   import RefreshIcon from '../Icons/RefreshIcon.svelte';
 
-  let { value, onchange, repressGapMs, onrepressgapchange }: {
+  let { value, onchange, repressGapMs, onrepressgapchange, animateLabels = false }: {
+    animateLabels?: boolean;
     value: OverlapBehavior;
     onchange: (value: OverlapBehavior) => void;
     repressGapMs: number;
@@ -154,9 +155,13 @@
   }
 </script>
 
+{#snippet label(text: string)}
+  {#if animateLabels}<WrappingText {text} />{:else}{text}{/if}
+{/snippet}
+
 <div class="overlap-setting">
   <div class="heading">
-    <span id={`${id}-label`} class="label">{t('settings.overlapBehavior')}</span>
+    <span id={`${id}-label`} class="label">{@render label(t('settings.overlapBehavior'))}</span>
   </div>
   <p class="description"><WrappingText text={t('settings.overlapBehaviorDesc')} /></p>
   <div bind:this={container} class="options" class:paused={!visible || !documentVisible}
@@ -212,14 +217,16 @@
           </svg>
           <span class="preview-status">
             <span class="active-label" class:visible={value === option}>
-              <FluentIcon name="Checkmark" size={12} />{t('settings.overlapActive')}
+              <FluentIcon name="Checkmark" size={12} />{@render label(t('settings.overlapActive'))}
             </span>
-            <span class="press-count">{t(retrigger ? 'settings.overlapThreePresses' : 'settings.overlapOnePress')}</span>
+            <span class="press-count">{@render label(t(retrigger ? 'settings.overlapThreePresses' : 'settings.overlapOnePress'))}</span>
           </span>
         </span>
         <span class="option-copy">
           <span class="option-heading">
-            <span id={`${id}-${option}-title`} class="option-title">{t(retrigger ? 'settings.overlapRetrigger' : 'settings.overlapHold')}</span>
+            <span id={`${id}-${option}-title`} class="option-title">
+              {@render label(t(retrigger ? 'settings.overlapRetrigger' : 'settings.overlapHold'))}
+            </span>
           </span>
           <span id={`${id}-${option}-desc`} class="option-description">
             <WrappingText text={t(retrigger ? 'settings.overlapRetriggerDesc' : 'settings.overlapHoldDesc')} />
@@ -232,7 +239,7 @@
   <GradientSweep visible={value === 'retrigger'} direction="vertical" gradientLength="24px" {reducedMotion}
     style="flex: 1 1 320px; min-width: 0; margin-inline: -16px;">
     <div class="repress-gap" inert={value !== 'retrigger'} aria-hidden={value !== 'retrigger'}>
-      <span class="label">{t('settings.repressGap')}</span>
+      <span class="label">{@render label(t('settings.repressGap'))}</span>
       <div class="repress-gap-controls">
         <NumberBox value={repressGapMs} min={0} max={1000} step={1} unit="ms"
           label={t('settings.repressGap')} onchange={onrepressgapchange} />

@@ -19,22 +19,38 @@ test('Settings can display official MIDI sources immediately, including disconne
   }
 });
 
-test('MIDI Sources shows the Cloudflare health button only for enabled sources with pending verification', () => {
+function sourceList(midiSources, { pendingVerification = new Set(), healthErrors = new Map(), wrapped = [] } = {}) {
   const filename = 'MidiSources.svelte';
   const source = readFileSync(new URL(`../src/renderer/lib/components/Settings/${filename}`, import.meta.url), 'utf8');
   const { js } = compile(source, { filename, generate: 'server' });
   const code = js.code.replace(/^import [^;]+;$/gm, '').replace('export default function', 'return function');
-  const bitmidi = { id: 'bitmidi', enabled: true };
-  const pendingVerification = new Set();
   const imports = {
     MIDI_SOURCE_PRESETS, midiSourceDetails, pendingVerification, animationStore: { isOff: true },
-    settingsStore: { settings: { midiSources: [{ id: 'nanomidi', enabled: true }, bitmidi] } },
-    connectionChecks: new Map(), localFallbacks: new Set(), healthErrors: new Map(),
+    settingsStore: { settings: { midiSources } },
+    connectionChecks: new Map(), localFallbacks: new Set(), healthErrors,
     t: (key, params) => params?.name ?? key,
     onDestroy() {}, Button() {}, GradientSweep() {}, DiscoverySourceIcon() {},
-    OverflowText() {}, FluentIcon() {}, SourceConnection() {},
+    OverflowText() {}, WrappingText(_, { text }) { wrapped.push(text); }, FluentIcon() {}, SourceConnection() {},
   };
-  const MidiSources = new Function('$', ...Object.keys(imports), code)(server, ...Object.values(imports));
+  return new Function('$', ...Object.keys(imports), code)(server, ...Object.values(imports));
+}
+
+test('MIDI Sources animates wrapping for names, unavailable sources and the empty list', () => {
+  const sources = [{ id: 'missing-source', enabled: false }];
+  const wrapped = [];
+  const MidiSources = sourceList(sources, { wrapped });
+  assert.match(render(MidiSources).body, /data-source-id="missing-source"/);
+  assert.deepEqual(wrapped, ['missing-source', 'settings.unavailableMidiSource']);
+  sources.pop();
+  wrapped.length = 0;
+  assert.doesNotMatch(render(MidiSources).body, /data-source-id=/);
+  assert.deepEqual(wrapped, ['settings.noInstalledMidiSources']);
+});
+
+test('MIDI Sources shows the Cloudflare health button only for enabled sources with pending verification', () => {
+  const bitmidi = { id: 'bitmidi', enabled: true };
+  const pendingVerification = new Set();
+  const MidiSources = sourceList([{ id: 'nanomidi', enabled: true }, bitmidi], { pendingVerification });
   const buttons = () => render(MidiSources).body.match(/<button [^>]*aria-haspopup="dialog".*?<\/button>/g) ?? [];
   assert.deepEqual(buttons(), []);
   pendingVerification.add(bitmidi.id);
@@ -47,6 +63,17 @@ test('MIDI Sources shows the Cloudflare health button only for enabled sources w
   bitmidi.enabled = true;
   pendingVerification.clear();
   assert.deepEqual(buttons(), []);
+});
+
+test('a source HTTP error is an accessible Health button until the error clears', () => {
+  const healthErrors = new Map([['nanomidi', 502]]);
+  const MidiSources = sourceList([{ id: 'nanomidi', enabled: true }, { id: 'bitmidi', enabled: true }], { healthErrors });
+  const buttons = render(MidiSources).body.match(/<button [^>]*aria-haspopup="dialog".*?<\/button>/g) ?? [];
+  assert.equal(buttons.length, 1);
+  assert.match(buttons[0], /aria-label="HTTP 502 · nanoMIDI"/);
+  assert.match(buttons[0], />HTTP 502</);
+  healthErrors.clear();
+  assert.doesNotMatch(render(MidiSources).body, /aria-haspopup="dialog"/);
 });
 
 test('custom source details come from the saved manifest and missing presets stay unavailable', () => {

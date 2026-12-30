@@ -1,5 +1,5 @@
 import type { OnboardingSongDefaultsApplication, StorageUsage } from '$shared/types/ipc';
-import type { AccentSettings, AppSettings, HotkeyBinding, MouseStopClickOption, ThemeMode, UiPreferences } from '$shared/types/settings';
+import type { AccentSettings, AppSettings, HotkeyGroup, MouseStopClickOption, ThemeMode, UiPreferences } from '$shared/types/settings';
 import type { TransposeMode } from '$shared/types/midi';
 import { DEFAULT_APP_SETTINGS, accentSettings, createDefaultSettings } from '$shared/defaults/settings';
 import { getAutoCorrectTicks, getDefaultAutoCorrectThreshold, resolveAutoCorrectThreshold } from '$shared/defaults/autoCorrect';
@@ -33,6 +33,7 @@ class SettingsStore {
   isResettingNotesDefaults = $state(false);
   isResettingAll = $state(false);
   isGameLocationsExpanded = $state(false);
+  isSystemInfoExpanded = $state(false);
 
   // Derived accessors delegated to the update store.
   get updateAvailable() {
@@ -84,6 +85,7 @@ class SettingsStore {
   onAutoEnableListenModeChanged?: (enabled: boolean) => void;
   onDoNotRepeatPlayedSongsChanged?: (enabled: boolean) => void;
   private _isHotkeysSuspended = false;
+  get hotkeysSuspended() { return this._isHotkeysSuspended; }
   private folderSync: Promise<void> = Promise.resolve();
   private pendingOverlapSettings: Partial<OverlapSettings> | null = null;
   private savingOverlapBehavior = false;
@@ -377,33 +379,25 @@ class SettingsStore {
 
   // --- Hotkeys ---
 
-  updateHotkey(action: string, updated: HotkeyBinding) {
-    const list = [...this.settings.hotkeys];
-    const idx = list.findIndex(h => h.action === action);
-    if (idx >= 0) {
-      list[idx] = updated;
-    } else {
-      list.push(updated);
-    }
-    this.settings.hotkeys = list;
+  updateHotkey<K extends HotkeyGroup>(group: K, updated: AppSettings[K][number]) {
+    const index = this.settings[group].findIndex(h => h.action === updated.action);
+    if (index < 0) return;
+    this.settings[group][index] = updated;
     this.save();
-    this.syncHotkeys();
+    if (group === 'hotkeys') void this.syncHotkeys();
   }
 
-  clearHotkey(action: string) {
-    const list = [...this.settings.hotkeys];
-    const idx = list.findIndex(h => h.action === action);
-    if (idx >= 0) {
-      list[idx] = { ...list[idx], key: '', ctrl: false, alt: false, shift: false, meta: false };
-      this.settings.hotkeys = list;
-      this.save();
-      this.syncHotkeys();
-    }
+  clearHotkey<K extends HotkeyGroup>(group: K, hotkey: AppSettings[K][number]) {
+    this.updateHotkey(group, { ...hotkey, key: '', ctrl: false, alt: false, shift: false, meta: false });
   }
 
   resetHotkeys() {
     this.isResettingHotkeys = true;
-    this.settings.hotkeys = createDefaultSettings().hotkeys;
+    const defaults = createDefaultSettings();
+    this.settings.hotkeys = defaults.hotkeys;
+    this.settings.inAppHotkeys = defaults.inAppHotkeys;
+    this.settings.pianoRollHotkeys = defaults.pianoRollHotkeys;
+    this.settings.sheetHotkeys = defaults.sheetHotkeys;
     this.save();
     this.syncHotkeys();
     notificationCenter.info(t('settings.toastTitleHotkeysReset'), t('settings.toastHotkeysResetSuccess'));
@@ -429,10 +423,6 @@ class SettingsStore {
     this.settings.gameLocations = updated;
     api.games.setGameLocation(gameId, '').catch(() => {});
     this.save();
-  }
-
-  toggleGameLocationsExpanded() {
-    this.isGameLocationsExpanded = !this.isGameLocationsExpanded;
   }
 
   // --- MIDI Folder ---
@@ -515,18 +505,25 @@ class SettingsStore {
     }
   }
 
-  async clearCache(kind: 'discovery' | 'webview' = 'discovery') {
+  async clearCache() {
     if (this.isClearingCache) return;
     this.isClearingCache = true;
     ++this.storageRequest; // Ignore any scan started before this cleanup.
     try {
-      if (kind === 'webview') {
-        await api.settings.clearWebViewCache();
-        notificationCenter.success(t('settings.toastTitleCache'), t('settings.webViewCacheCleared'));
+      // The WebView can have cached resources even when its disk usage reads zero.
+      const [webview, discover] = await Promise.allSettled([
+        api.settings.clearWebViewCache(),
+        api.settings.clearDiscoverCache(),
+      ]);
+      if (webview.status === 'fulfilled' && discover.status === 'fulfilled') {
+        notificationCenter.success(t('settings.toastTitleCache'), discover.value
+          ? t('settings.toastCacheCleared', { size: (discover.value / (1024 * 1024)).toFixed(2) })
+          : t('settings.webViewCacheCleared'));
       } else {
-        const bytes = await api.settings.clearDiscoverCache();
-        notificationCenter.success(t('settings.toastTitleCache'),
-          t('settings.toastCacheCleared', { size: (bytes / (1024 * 1024)).toFixed(2) }));
+        const failures = [];
+        if (webview.status === 'rejected') failures.push(`${t('settings.webViewCacheSize')} ${webview.reason}`);
+        if (discover.status === 'rejected') failures.push(`${t('settings.discoverCacheSize')} ${discover.reason}`);
+        notificationCenter.error(t('settings.clearCache'), failures.join('\n'));
       }
     } catch (error) {
       notificationCenter.error(t('common.error'), String(error));

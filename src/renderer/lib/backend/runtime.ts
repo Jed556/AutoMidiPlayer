@@ -18,6 +18,9 @@ export async function clearTauriAppData(): Promise<void> {
   clearingData = true;
   await Promise.allSettled([...activeCommands]);
   await waitForBackendReady();
+  // Cache Storage is separate from the WebView resource cache cleared by Rust.
+  const caches = window.caches;
+  if (caches) await Promise.all((await caches.keys()).map(name => caches.delete(name)));
   const { invoke } = await import('@tauri-apps/api/core');
   await invoke('clear_app_data');
 }

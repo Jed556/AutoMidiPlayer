@@ -33,6 +33,9 @@
   import DialogHost from './lib/components/Dialogs/DialogHost.svelte';
   import { handleAppContextMenu } from './lib/utils/contextMenu';
   import { handleInstantWheel } from './lib/utils/instantWheel';
+  import type { HotkeyBinding } from '$shared/types/settings';
+  import { hotkeyBindingFromEvent } from '$shared/utils/hotkeyBindings';
+  import { controlUsesKey, sameHotkey } from './lib/utils/inAppHotkeys';
   import { viewEntrance } from './lib/utils/transitions';
   import { converterStore } from './lib/state/converterStore.svelte';
   import { createDropRouter, filterAudioPaths, filterMidiFilePaths, resolveDropTargetPlaylistId } from './lib/utils/midiImport';
@@ -67,7 +70,7 @@
     await playbackStore.initialize(status => {
       startupStatus = status;
       void logger.info(`Startup stage: ${status}`, 'startup');
-    });
+    }, runInAppHotkey);
     await midiInputStore.init();
     startupStatus = 'startup.view';
     await loadView(currentTab);
@@ -309,7 +312,7 @@
       });
     });
 
-    // 3. Listen to keyboard shortcuts (e.g. Space to play/pause, Alt+Arrows for navigation)
+    // 3. Listen for focused shortcuts and navigation.
     window.addEventListener('keydown', handleGlobalKeydown);
     window.addEventListener('mouseup', handleGlobalMouseUp);
     window.addEventListener('auxclick', handleGlobalAuxClick);
@@ -370,50 +373,71 @@
     }
   }
 
+  async function runInAppHotkey(action: HotkeyBinding['action']) {
+    const preview = converterStore.mainPreview;
+    switch (action) {
+      case 'PlayPause':
+        if (preview) return preview.togglePlay();
+        if (!playbackStore.isPlaying && discoveryPreviewStore.hasPreview) discoveryPreviewStore.stop();
+        return playbackStore.togglePlay();
+      case 'Next':
+      case 'Previous':
+        if (uiStore.activeTab === 'converter') {
+          preview?.seek(action === 'Next' ? preview.durationSeconds : 0, { immediate: true });
+          return;
+        }
+        return action === 'Next' ? playbackStore.nextTrack() : playbackStore.prevTrack();
+      case 'SpeedUp':
+      case 'SpeedDown':
+        if (uiStore.activeTab === 'converter') return preview?.stepSpeed(action === 'SpeedUp' ? 0.1 : -0.1);
+        return action === 'SpeedUp' ? playbackStore.increaseSpeed() : playbackStore.decreaseSpeed();
+      case 'Panic':
+        discoveryPreviewStore.stop();
+        await Promise.all([api.playback.panicStop(), playbackStore.stop(), converterStore.transport.pause()]);
+    }
+  }
+
   function handleGlobalKeydown(e: KeyboardEvent) {
-    // Let Space activate the focused dialog control without toggling playback.
-    if (uiStore.activeDialog === 'accessibility' || uiStore.activeDialog === 'accentColor') return;
     if (updateStore.isApplyingUpdate) {
       if (e.key === 'F5' || (e.ctrlKey && e.key.toLowerCase() === 'r')) e.preventDefault();
       return;
     }
-    if (showStartup || showOnboarding) return;
-    const activeEl = document.activeElement;
-    const isInput = activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement || activeEl instanceof HTMLSelectElement;
+    if (showStartup || showOnboarding || uiStore.activeDialog === 'accessibility' || uiStore.activeDialog === 'accentColor' ||
+        settingsStore.hotkeysSuspended || e.defaultPrevented || e.isComposing || !document.hasFocus()) return;
 
-    // Alt + Left / Right for back & forward navigation
-    if (e.altKey && e.key === 'ArrowLeft') {
-      e.preventDefault();
-      uiStore.goBack();
-      return;
-    }
-    if (e.altKey && e.key === 'ArrowRight') {
-      e.preventDefault();
-      uiStore.goForward();
-      return;
+    const settings = settingsStore.settings;
+    const pressed = hotkeyBindingFromEvent(e);
+    const navigate = e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
+    const reload = e.key === 'F5' || (e.ctrlKey && (e.key === 'r' || e.key === 'R'));
+    if (pressed && !uiStore.activeDialog && !uiStore.gameSelectorOpen && !controlUsesKey(document.activeElement, e.key)) {
+      // A native shortcut can also reach the focused WebView. Handle it only once.
+      if (settings.hotkeysEnabled && settings.hotkeys.some(binding => sameHotkey(binding, pressed))) {
+        e.preventDefault();
+        return;
+      }
+      const local = settings.inAppHotkeysEnabled && settings.inAppHotkeys.find(binding => sameHotkey(binding, pressed));
+      if (local) {
+        e.preventDefault();
+        if (!e.repeat) void runInAppHotkey(local.action).catch(console.error);
+        return;
+      }
+      // A view can rebind a navigation key. Leave it for that view's listener.
+      if ((navigate || reload) && settings.inAppHotkeysEnabled) {
+        const keys = uiStore.activeTab === 'sheet' ? settings.sheetHotkeys
+          : uiStore.activeTab === 'studio' || uiStore.activeTab === 'converter' ? settings.pianoRollHotkeys : undefined;
+        if (keys?.some(binding => sameHotkey(binding, pressed))) return;
+      }
     }
 
-    // Reload page on F5 or Ctrl+R
-    if (e.key === 'F5' || (e.ctrlKey && (e.key === 'r' || e.key === 'R'))) {
+    if (navigate) {
+      e.preventDefault();
+      if (e.key === 'ArrowLeft') uiStore.goBack();
+      else uiStore.goForward();
+    } else if (reload) {
       e.preventDefault();
       void flushSession().then(() => window.location.reload()).catch(error => {
         notificationCenter.error('Unable to save session', String(error));
       });
-      return;
-    }
-
-    if (isInput) return;
-
-    if (e.code === 'Space') {
-      if (activeEl?.closest('.preview-bubble-btn')) return;
-      if (converterStore.mainPreview) {
-        if (uiStore.activeDialog || activeEl?.closest('button, [role="button"], [role="option"]')) return;
-        e.preventDefault();
-        if (!e.repeat) void converterStore.mainPreview.togglePlay();
-      } else {
-        e.preventDefault();
-        playbackStore.togglePlay();
-      }
     }
   }
 

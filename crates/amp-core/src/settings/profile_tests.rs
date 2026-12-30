@@ -57,7 +57,7 @@ fn mixed_profile() -> Value {
 
 #[test]
 fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success() {
-    for phase in 0..=9 {
+    for phase in 0..=11 {
         let profile = Profile::new();
         let db = profile.database();
         let sql = Connection::open(db.path()).unwrap();
@@ -75,6 +75,17 @@ fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success(
             let original = Files::load(&path).unwrap();
             let mut document = SettingsStore::defaults();
             super::merge(&mut document, &mixed_profile());
+            if phase >= 10 {
+                document.as_object_mut().unwrap().remove("pianoRollHotkeys");
+                document.as_object_mut().unwrap().remove("sheetHotkeys");
+            }
+            if phase == 10 {
+                document.as_object_mut().unwrap().remove("inAppHotkeys");
+                document
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("inAppHotkeysEnabled");
+            }
             if matches!(phase, 6 | 7) {
                 // An interrupted build from before the custom accent picker.
                 let ui = document["ui"].as_object_mut().unwrap();
@@ -111,6 +122,10 @@ fn interrupted_upgrade_resumes_at_each_boundary_and_never_replays_after_success(
                 write_json_atomic(&state, &expected.state).unwrap();
                 if phase >= 4 {
                     let mut settings = serde_json::to_value(expected).unwrap()["settings"].take();
+                    if phase == 10 {
+                        // The last release installed global shortcuts directly in this section.
+                        settings["shortcuts"] = settings["shortcuts"]["global"].take();
+                    }
                     if phase == 5 || phase == 7 {
                         // The previous release finished splitting the files but
                         // stopped before removing its journal.
@@ -509,6 +524,160 @@ fn mixed_layout_prefers_each_new_setting_and_retains_unknown_fields() {
 }
 
 #[test]
+fn previous_shortcuts_become_global_and_only_space_is_bound_for_in_app_transport() {
+    let defaults = SettingsStore::defaults();
+    let global = json!([{"action":"Next","key":"F9","meta":true}]);
+    for previous in [
+        json!({"hotkeys":global,"hotkeysEnabled":false,"mouseStopClick":"AnyClick"}),
+        json!({"shortcuts":{"bindings":global,"enabled":false,"mouseStopClick":"AnyClick"}}),
+    ] {
+        let profile = Profile::new();
+        let db = profile.database();
+        write_json_atomic(&profile.path(), &previous).unwrap();
+        let launch = SettingsStore::read_for_launch(&profile.path()).unwrap();
+        assert_eq!(profile.read("settings.json"), previous);
+        assert_eq!(launch["hotkeys"], global);
+        assert_eq!(launch["hotkeysEnabled"], false);
+        assert_eq!(launch["mouseStopClick"], "AnyClick");
+        assert_eq!(launch["inAppHotkeysEnabled"], true);
+        let local = launch["inAppHotkeys"].as_array().unwrap();
+        assert_eq!(local.len(), defaults["hotkeys"].as_array().unwrap().len());
+        for (index, binding) in local.iter().enumerate() {
+            assert_eq!(binding["action"], defaults["hotkeys"][index]["action"]);
+            let key = if binding["action"] == "PlayPause" {
+                "Space"
+            } else {
+                ""
+            };
+            assert_eq!(binding["key"], key);
+            for modifier in ["ctrl", "alt", "shift", "meta"] {
+                assert_ne!(binding[modifier], true);
+            }
+        }
+        let store = profile.open(&db).unwrap();
+        assert_eq!(store.get().unwrap(), launch);
+        let saved = profile.read("settings.json");
+        assert_eq!(
+            saved["shortcuts"],
+            json!({
+                "global":{"enabled":false,"bindings":global,"mouseStopClick":"AnyClick"},
+                "inApp":{"enabled":true,"bindings":local,
+                         "pianoRoll":defaults["pianoRollHotkeys"],"sheet":defaults["sheetHotkeys"]}
+            })
+        );
+        assert!(profile.read("state.json").get("shortcuts").is_none());
+        assert_eq!(profile.open(&db).unwrap().get().unwrap(), launch);
+    }
+}
+
+#[test]
+fn shortcut_scope_patches_preserve_other_bindings_and_unknown_fields() {
+    let profile = Profile::new();
+    let db = profile.database();
+    let local = json!([{"action":"PlayPause","key":"K"}]);
+    write_json_atomic(
+        &profile.path(),
+        &json!({
+            "hotkeysEnabled":true,"inAppHotkeys":[],
+            "shortcuts":{
+                "enabled":true,"bindings":[{"key":"F4"}],"mouseStopClick":"AnyClick","future":1,
+                "global":{"enabled":false,"bindings":[],"other":2},
+                "inApp":{"enabled":true,"bindings":local,"more":3}
+            }
+        }),
+    )
+    .unwrap();
+    let store = profile.open(&db).unwrap();
+    let settings = store.get().unwrap();
+    assert_eq!(settings["hotkeysEnabled"], false);
+    assert_eq!(settings["hotkeys"], json!([]));
+    assert_eq!(settings["mouseStopClick"], "AnyClick");
+    assert_eq!(settings["inAppHotkeys"], local);
+    let state = fs::read(profile.root.join("state.json")).unwrap();
+    store
+        .update(&json!({"shortcuts":{"inApp":{"enabled":false}}}))
+        .unwrap();
+    store
+        .update(&json!({"shortcuts":{"global":{"bindings":[{"key":"F6"}]}}}))
+        .unwrap();
+    store.update(&json!({"hotkeysEnabled":true})).unwrap();
+    let saved = profile.read("settings.json");
+    assert_eq!(
+        saved["shortcuts"],
+        json!({
+            "future":1,
+            "global":{"enabled":true,"bindings":[{"key":"F6"}],"mouseStopClick":"AnyClick","other":2},
+            "inApp":{"enabled":false,"bindings":local,"more":3,
+                     "pianoRoll":settings["pianoRollHotkeys"],"sheet":settings["sheetHotkeys"]}
+        })
+    );
+    assert_eq!(fs::read(profile.root.join("state.json")).unwrap(), state);
+    assert_eq!(
+        profile.open(&db).unwrap().get().unwrap(),
+        store.get().unwrap()
+    );
+}
+
+#[test]
+fn view_hotkeys_upgrade_existing_scopes_and_preserve_explicit_edits_and_empty_lists() {
+    let profile = Profile::new();
+    let db = profile.database();
+    let local = json!([{"action":"PlayPause","key":"K"}]);
+    let global = json!({"enabled":false,"bindings":[],"mouseStopClick":"AnyClick"});
+    write_json_atomic(
+        &profile.path(),
+        &json!({"shortcuts":{"inApp":{"enabled":false,"bindings":local},"global":global}}),
+    )
+    .unwrap();
+    let store = profile.open(&db).unwrap();
+    let old = store.get().unwrap();
+    let defaults = SettingsStore::defaults();
+    assert_eq!(old["inAppHotkeysEnabled"], false);
+    assert_eq!(old["inAppHotkeys"], local);
+    assert_eq!(old["pianoRollHotkeys"], defaults["pianoRollHotkeys"]);
+    assert_eq!(old["sheetHotkeys"], defaults["sheetHotkeys"]);
+    let before = profile.read("settings.json");
+    assert_eq!(
+        before["shortcuts"]["inApp"]["pianoRoll"]
+            .as_array()
+            .unwrap()
+            .len(),
+        17
+    );
+    assert_eq!(
+        before["shortcuts"]["inApp"]["sheet"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert!(before.get("pianoRollHotkeys").is_none());
+    assert!(before.get("sheetHotkeys").is_none());
+
+    let roll = json!([{"action":"RollStart","key":"A","ctrl":true}]);
+    let sheet = json!([{"action":"SheetFitWidth","key":"F","shift":true}]);
+    store
+        .update(&json!({"pianoRollHotkeys":roll,"sheetHotkeys":sheet}))
+        .unwrap();
+    let first = profile.read("settings.json");
+    assert_eq!(first["shortcuts"]["inApp"]["pianoRoll"], roll);
+    assert_eq!(first["shortcuts"]["inApp"]["sheet"], sheet);
+    store
+        .update(&json!({"sheetHotkeys":sheet,"shortcuts":{"inApp":{"sheet":[]}}}))
+        .unwrap();
+    let reopened = profile.open(&db).unwrap().get().unwrap();
+    assert_eq!(reopened["sheetHotkeys"], json!([]));
+    assert_eq!(reopened["pianoRollHotkeys"], roll);
+    assert_eq!(reopened["inAppHotkeys"], local);
+    assert_eq!(reopened["inAppHotkeysEnabled"], false);
+    assert_eq!(profile.read("settings.json")["shortcuts"]["global"], global);
+    assert_eq!(
+        SettingsStore::read_for_launch(&profile.path()).unwrap(),
+        reopened
+    );
+}
+
+#[test]
 fn invalid_inputs_never_overwrite_preferences_or_create_a_recovery_loop() {
     let profile = Profile::new();
     let path = profile.path();
@@ -519,6 +688,8 @@ fn invalid_inputs_never_overwrite_preferences_or_create_a_recovery_loop() {
         json!({"audio":null,"ui":{"playback":{"volume":0.5}}}),
         json!({"input":[],"ui":{"pedalsEnabled":false}}),
         json!({"shortcuts":[], "hotkeysEnabled":false}),
+        json!({"shortcuts":{"global":false}}),
+        json!({"shortcuts":{"inApp":[]}}),
         json!({"songDefaults":false, "defaultSpeed":2}),
     ] {
         write_json_atomic(&path, &bad).unwrap();

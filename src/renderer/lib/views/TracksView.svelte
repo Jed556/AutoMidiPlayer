@@ -289,8 +289,8 @@
         {@const trackIndex = track.index}
         {@const isExpanded = expandedTrackIds.has(trackIndex)}
         {@const open = expansion.current[i] ?? 0}
-        {@const trackVol = playbackStore.getTrackVolume(trackIndex)}
-        {@const isMuted = (track.muted ?? track.isMuted ?? false) || trackVol === 0}
+        {@const trackVol = playbackStore.getTrackLevel(track)}
+        {@const isMuted = trackVol === 0}
         {@const isTrackSounding = playbackStore.isPlaying && !isMuted && playbackStore.activeNotes.some(n => n.trackId === trackIndex)}
         {@const trackNum = row.number.toString().padStart(2, '0')}
 
@@ -347,10 +347,7 @@
                   <button
                     type="button"
                     class="track-vol-btn"
-                    onclick={() => {
-                      const current = playbackStore.getTrackVolume(trackIndex);
-                      playbackStore.setTrackVolume(trackIndex, current > 0 ? 0 : 1.0);
-                    }}
+                    onclick={() => toggleTrackMute(trackIndex, !isMuted)}
                     title={trackVol === 0 ? t('tracks.unmuteTrackAudio') : t('tracks.muteTrackAudio')}
                   >
                     <FluentIcon
@@ -485,10 +482,7 @@
                           <button
                             type="button"
                             class="track-vol-btn"
-                            onclick={() => {
-                              const current = playbackStore.getTrackVolume(trackIndex);
-                              playbackStore.setTrackVolume(trackIndex, current > 0 ? 0 : 1.0);
-                            }}
+                            onclick={() => toggleTrackMute(trackIndex, !isMuted)}
                             title={trackVol === 0 ? t('tracks.unmuteTrackAudio') : t('tracks.muteTrackAudio')}
                           >
                             <FluentIcon
@@ -1127,6 +1121,11 @@
   .track-vol-btn:hover {
     opacity: 1;
     color: var(--accent-color, var(--accent, #1DB954));
+  }
+
+  .muted .track-vol-btn {
+    color: var(--danger-color);
+    opacity: 1;
   }
 
   .track-vol-pct {

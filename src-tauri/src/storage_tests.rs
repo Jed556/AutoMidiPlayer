@@ -2,19 +2,26 @@ use super::*;
 use std::time::Duration;
 
 #[test]
-fn clear_data_preserves_saved_midi_and_recycles_cache_and_configuration_review_data() {
-    let root = std::env::temp_dir().join(format!("amp-clear-{}-{}", std::process::id(),
-        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-    for path in ["MIDIs/song.mid", "MIDIs/second.mid", "cache/discover/preview.mid", "cache/.discover-last-clean",
-        "configuration.json", "configuration-state.json", ".bundled-defaults.json", "ConfigBackups/review/KeyboardLayouts/old.json",
-        "cache/update/installer.exe", "SoundFonts/custom.sf2", "EBWebView/Default/data",
-        "logs/app.log", "Legacy/old.db", "AutoMidiPlayer.db", "settings.json", "telemetry.json", "legacy-migration.json"] {
+fn clear_data_recycles_the_whole_app_cache_and_leaves_the_live_webview_to_the_browser() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let kept = [
+        "MIDIs/song.mid", "MIDIs/second.mid", "Models/Default/model.gguf", "Album Art/cover.jpg",
+        "SoundFonts/custom.sf2", "EBWebView/Default/Preferences", "logs/app.log", "Legacy/old.db",
+        "AutoMidiPlayer.db", "settings.json", "telemetry.json", "legacy-migration.json",
+    ];
+    let cleared = [
+        "cache/discover/preview.mid", "cache/.discover-last-clean", "cache/media-controls-icon.png",
+        "cache/update/installer.exe", "cache/other/nested.bin", "configuration.json",
+        "configuration-state.json", ".bundled-defaults.json", "ConfigBackups/review/KeyboardLayouts/old.json",
+    ];
+    for path in kept.into_iter().chain(cleared) {
         let file = root.join(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, b"kept").unwrap();
     }
-    clear_data_files_with(&root, |paths| {
-        assert_eq!(paths, [root.join("cache/discover"), root.join("cache/.discover-last-clean"),
+    clear_data_files_with(root, |paths| {
+        assert_eq!(paths, [root.join("cache"),
             root.join("configuration.json"), root.join("configuration-state.json"), root.join(".bundled-defaults.json"), root.join("ConfigBackups")]);
         for path in paths {
             if path.is_dir() { fs::remove_dir_all(path).unwrap(); }
@@ -22,18 +29,27 @@ fn clear_data_preserves_saved_midi_and_recycles_cache_and_configuration_review_d
         }
         Ok(())
     }).unwrap();
-    assert_eq!(fs::read(root.join("MIDIs/song.mid")).unwrap(), b"kept");
-    assert_eq!(fs::read(root.join("MIDIs/second.mid")).unwrap(), b"kept");
-    assert!(!root.join("cache/discover").exists());
-    assert!(!root.join("configuration.json").exists());
-    assert!(!root.join("configuration-state.json").exists());
-    assert!(!root.join(".bundled-defaults.json").exists());
-    assert!(!root.join("ConfigBackups").exists());
-    for path in ["cache/update/installer.exe", "SoundFonts/custom.sf2", "EBWebView/Default/data",
-        "logs/app.log", "Legacy/old.db", "AutoMidiPlayer.db", "settings.json", "telemetry.json", "legacy-migration.json"] {
+    assert!(!root.join("cache").exists());
+    for path in cleared {
+        assert!(!root.join(path).exists(), "{path}");
+    }
+    for path in kept {
         assert_eq!(fs::read(root.join(path)).unwrap(), b"kept");
     }
-    fs::remove_dir_all(root).unwrap();
+    clear_data_files_with(root, |_| panic!("nothing to recycle a second time")).unwrap();
+}
+
+#[test]
+fn clear_data_reports_cache_failures_and_refuses_a_file_in_place_of_the_cache_directory() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let cache = root.join("cache");
+    fs::create_dir(&cache).unwrap();
+    assert_eq!(clear_data_files_with(root, |_| Err("cache locked".into())).unwrap_err(), "cache locked");
+    fs::remove_dir(&cache).unwrap();
+    fs::write(&cache, b"unrelated").unwrap();
+    assert!(clear_data_files_with(root, |_| panic!("invalid cache was recycled")).is_err());
+    assert_eq!(fs::read(cache).unwrap(), b"unrelated");
 }
 
 #[test]

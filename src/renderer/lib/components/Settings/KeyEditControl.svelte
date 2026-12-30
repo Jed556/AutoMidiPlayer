@@ -8,21 +8,34 @@
   import type { KeyBinding } from '$shared/types/settings';
   import { pedalKeyFromEvent } from '$shared/utils/pedalBindings';
   import { hotkeyBindingFromEvent } from '$shared/utils/hotkeyBindings';
+  import { formatKeyDisplay } from '../../utils/inAppHotkeys';
   import { settingsStore } from '../../state/settingsStore.svelte';
   import { t } from '../../i18n';
 
-  interface Props {
+  type Props = {
     label: string;
+    fixedKeys: string[][];
+    binding?: never;
+    onchange?: never;
+    onclear?: never;
+  } | {
+    label: string;
+    fixedKeys?: never;
     binding: T;
-    displayTrigger?: string;
     onchange: (updated: T) => void;
     onclear: () => void;
+  };
+
+  interface Options {
+    displayTrigger?: string;
     onmeasurechips?: (width: number) => void;
     singleKey?: boolean;
+    inApp?: boolean;
     disabled?: boolean;
   }
 
-  let { label, binding, displayTrigger, onchange, onclear, onmeasurechips, singleKey = false, disabled = false }: Props = $props();
+  let { label, fixedKeys, binding, displayTrigger, onchange, onclear, onmeasurechips,
+    singleKey = false, inApp = false, disabled = false }: Props & Options = $props();
 
   let isEditing = $state(false);
   let tempCtrl = $state(false);
@@ -38,39 +51,8 @@
     }
   });
 
-  function formatKeyDisplay(k: string): string {
-    if (!k) return '';
-    const map: Record<string, string> = {
-      'Space': 'Space',
-      'ArrowUp': 'Up',
-      'ArrowDown': 'Down',
-      'ArrowLeft': 'Left',
-      'ArrowRight': 'Right',
-      'Escape': 'Esc',
-      'Enter': 'Enter',
-      'Tab': 'Tab',
-      'Backspace': 'Backspace',
-      'Delete': 'Del',
-      'Insert': 'Ins',
-      'Home': 'Home',
-      'End': 'End',
-      'PageUp': 'PgUp',
-      'PageDown': 'PgDn',
-      'Control': 'Ctrl',
-      'Shift': 'Shift',
-      'Alt': 'Alt',
-      'Meta': 'Win'
-    };
-    if (k === 'Meta') return metaLabel;
-    if (/^Key[A-Z]$/.test(k)) return k.slice(3);
-    if (/^Digit[0-9]$/.test(k)) return k.slice(5);
-    const punctuation: Record<string, string> = { Minus: '-', Equal: '=', BracketLeft: '[',
-      BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`' };
-    return punctuation[k] || map[k] || k.toUpperCase();
-  }
-
   async function startEditing() {
-    if (disabled) return;
+    if (disabled || fixedKeys) return;
     cancelActiveEdit?.();
     cancelActiveEdit = stopEditing;
     isEditing = true;
@@ -95,11 +77,11 @@
   }
 
   function handleKeyDown(e: KeyboardEvent) {
-    if (!isEditing) return;
+    if (!isEditing || !binding || !onchange) return;
     e.preventDefault();
     e.stopImmediatePropagation();
 
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && !(e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)) {
       stopEditing();
       return;
     }
@@ -118,7 +100,7 @@
     tempShift = e.shiftKey;
     tempMeta = e.metaKey;
 
-    if (settingsStore.isWindows) {
+    if (settingsStore.isWindows && !inApp) {
       if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
       let key = e.key;
       if (e.code.startsWith('Key')) key = e.code.replace('Key', '');
@@ -147,14 +129,24 @@
   $effect(() => { if (disabled) stopEditing(); });
   onDestroy(stopEditing);
 
-  let hasBinding = $derived(Boolean(binding.key));
+  let hasBinding = $derived(Boolean(binding?.key));
 </script>
 
-<div class="key-edit-row" class:is-editing={isEditing}>
+<div class="key-edit-row" class:is-editing={isEditing} class:fixed={!!fixedKeys}>
   <div class="key-label" title={label}>{label}</div>
 
   <div class="key-chips-wrapper">
-    {#if isEditing}
+    {#if fixedKeys}
+      {#each fixedKeys as keys, index}
+        <div class="chips-list">
+          {#if index > 0}<span class="chip-separator">/</span>{/if}
+          {#each keys as key, i}
+            {#if i > 0}<span class="chip-separator">+</span>{/if}
+            <span class="key-chip" class:primary-key={i === keys.length - 1}>{key}</span>
+          {/each}
+        </div>
+      {/each}
+    {:else if isEditing}
       <div class="recording-chips">
         {#if tempMeta}
           <span class="key-chip modifier">{metaLabel}</span>
@@ -178,7 +170,7 @@
       <div class="chips-list" bind:clientWidth={chipsWidth}>
         <span class="key-chip primary-key">{displayTrigger}</span>
       </div>
-    {:else if hasBinding}
+    {:else if binding && hasBinding}
       <div class="chips-list" bind:clientWidth={chipsWidth}>
         {#if binding.meta}
           <span class="key-chip modifier">{metaLabel}</span>
@@ -196,7 +188,7 @@
           <span class="key-chip modifier">Shift</span>
           <span class="chip-separator">+</span>
         {/if}
-        <span class="key-chip primary-key">{formatKeyDisplay(binding.key)}</span>
+        <span class="key-chip primary-key">{formatKeyDisplay(binding)}</span>
       </div>
     {:else}
       <span class="unbound-chip">{t('settings.noHotkeyBound')}</span>
@@ -204,7 +196,11 @@
   </div>
 
   <div class="key-actions">
-    {#if isEditing}
+    {#if fixedKeys}
+      <span class="fixed-icon" role="img" title={t('settings.fixedHotkey')} aria-label={t('settings.fixedHotkey')}>
+        <FluentIcon name="LockClosed" size={14} />
+      </span>
+    {:else if isEditing}
       <button
         type="button"
         class="icon-action-btn cancel-btn theme-ghost-button"
@@ -257,9 +253,8 @@
     transition: background var(--transition-fast, 0.16s), border-color var(--transition-fast, 0.16s), box-shadow var(--transition-fast, 0.16s);
   }
 
-  .key-edit-row:hover {
+  .key-edit-row:not(.fixed, .is-editing):hover {
     background: var(--control-fill-hover, rgba(255, 255, 255, 0.06));
-    border-color: transparent;
   }
 
   .key-edit-row.is-editing {
@@ -284,6 +279,23 @@
     justify-content: flex-start;
     min-width: 0;
     min-height: 26px;
+  }
+
+  .key-edit-row.fixed {
+    grid-template-columns: minmax(0, var(--hotkey-label-width, 130px)) minmax(0, 1fr) auto;
+  }
+
+  .fixed .key-chips-wrapper {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .fixed-icon {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    color: var(--text-tertiary);
   }
 
   .chips-list,

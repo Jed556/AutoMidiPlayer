@@ -48,6 +48,18 @@ export function systemInfoRows(snapshot: SystemSnapshot | null, failed: boolean,
   return { environment, services: [native('keyboard'), gameRow, midiRow, native('audio'), native('tray'), native('mediaControls')] };
 }
 
+/** Use the same localized observations as the grid, leaving diagnostic details in the expanded view. */
+export function systemInfoSummaries({ environment, services }: ReturnType<typeof systemInfoRows>) {
+  const [os, system, app, session] = environment;
+  const summary = (row: SystemInfoRow) => [row.label, row.value, row.status].filter(Boolean).join(' · ');
+  return [
+    `${os.value} · ${system.value}`,
+    ...(app.value === system.value ? [] : [summary(app)]),
+    summary(session),
+    ...services.map(summary),
+  ];
+}
+
 export interface PollHost {
   document: Pick<Document, 'hidden' | 'addEventListener' | 'removeEventListener'>;
   window: Pick<Window, 'addEventListener' | 'removeEventListener'>;

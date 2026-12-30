@@ -152,7 +152,11 @@ mod tests {
             }
             assert!(prefs["input"]["pedalsEnabled"] == launch["ui"]["pedalsEnabled"]);
             assert_eq!(prefs["input"]["midiInputPortId"], launch["midiInputPortId"]);
-            assert_eq!(prefs["shortcuts"]["bindings"], launch["hotkeys"]);
+            assert_eq!(prefs["shortcuts"]["global"]["bindings"], launch["hotkeys"]);
+            assert_eq!(
+                prefs["shortcuts"]["inApp"]["bindings"],
+                launch["inAppHotkeys"]
+            );
             if !songs.is_empty() || !shuffled.is_empty() {
                 db.verify_storage_order(&songs, &shuffled).unwrap();
             }

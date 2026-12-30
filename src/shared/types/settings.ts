@@ -88,6 +88,17 @@ export interface HotkeyBinding extends KeyBinding {
   label: string;
 }
 
+export interface ViewHotkeyBinding extends KeyBinding {
+  action: 'RollZoomInX' | 'RollZoomOutX' | 'RollResetZoomX' | 'RollZoomInY' | 'RollZoomOutY' | 'RollFitHeight'
+    | 'RollSeekBack' | 'RollSeekForward' | 'RollSeekBackFast' | 'RollSeekForwardFast'
+    | 'RollScrollUp' | 'RollScrollDown' | 'RollStart' | 'RollEnd'
+    | 'RollPreviousMarker' | 'RollNextMarker' | 'RollDeleteMarker'
+    | 'SheetZoomIn' | 'SheetZoomOut' | 'SheetFitWidth';
+  label: string;
+}
+
+export type HotkeyGroup = 'hotkeys' | 'inAppHotkeys' | 'pianoRollHotkeys' | 'sheetHotkeys';
+
 export interface DesktopHotkeyBinding {
   action: string;
   trigger: string;
@@ -132,6 +143,10 @@ export interface AppSettings {
   hotkeysEnabled: boolean;
   mouseStopClick: MouseStopClickOption;
   hotkeys: HotkeyBinding[];
+  inAppHotkeysEnabled: boolean;
+  inAppHotkeys: HotkeyBinding[];
+  pianoRollHotkeys: ViewHotkeyBinding[];
+  sheetHotkeys: ViewHotkeyBinding[];
   midiFolder: string;
   downloadToMidiFolder: boolean;
   midiSources: MidiSourceInstallation[];

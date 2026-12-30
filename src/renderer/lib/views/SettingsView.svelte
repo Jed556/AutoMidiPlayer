@@ -14,6 +14,7 @@
   import { notificationCenter } from '../ui/notificationCenter.svelte';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
   import Button from '../components/Common/Button.svelte';
+  import SearchBox from '../components/Common/SearchBox.svelte';
   import OverflowText from '../components/Common/OverflowText.svelte';
   import ToggleSwitch from '../components/Common/ToggleSwitch.svelte';
   import HoldNotesControl from '../components/Common/HoldNotesControl.svelte';
@@ -24,6 +25,7 @@
   import KeyEditControl from '../components/Settings/KeyEditControl.svelte';
   import SoundFontStack from '../components/Settings/SoundFontStack.svelte';
   import SystemInfo from '../components/Settings/SystemInfo.svelte';
+  import SettingsGroup from '../components/Settings/SettingsGroup.svelte';
   import StorageUsageChart from '../components/Settings/StorageUsageChart.svelte';
   import MidiSources from '../components/Settings/MidiSources.svelte';
   import TranscriptionSettings from '../components/Settings/TranscriptionSettings.svelte';
@@ -31,6 +33,7 @@
   import ConversionActions from '../components/Settings/ConversionActions.svelte';
   import OverlapBehaviorPicker from '../components/Settings/OverlapBehaviorPicker.svelte';
   import { getUpdateCheckFrequencyOptions } from '../components/Settings/settingsOptions';
+  import { findSettings, optionText, readSettings, type SettingEntry } from '../components/Settings/settingsSearch';
   import { PLAYBACK_SPEED_OPTIONS } from '../utils/playbackSpeeds';
   import { DEFAULT_APP_SETTINGS, DEFAULT_UI_PREFERENCES } from '$shared/defaults/settings';
   import RefreshIcon from '../components/Icons/RefreshIcon.svelte';
@@ -40,7 +43,8 @@
   import { telemetry } from '../infrastructure/telemetry';
   import { revealThemeFrom } from '../utils/themeTransition';
   import { t, i18n, AVAILABLE_LOCALES, type LocaleCode } from '../i18n';
-  import type { MouseStopClickOption, ThemeMode } from '$shared/types/settings';
+  import type { HotkeyBinding, HotkeyGroup, ViewHotkeyBinding, MouseStopClickOption, ThemeMode } from '$shared/types/settings';
+  import { hotkeyGroupsOverlap, sameHotkey } from '../utils/inAppHotkeys';
   import type { TransposeMode } from '$shared/types/midi';
 
   let rightContainerRef = $state<HTMLDivElement>();
@@ -95,6 +99,92 @@
   }
 
   const TOC_ITEMS = ALL_TOC_ITEMS;
+  let query = $state('');
+  const searching = $derived(!!query.trim());
+  let searchHost: HTMLDivElement;
+  let navScroll = $state<HTMLDivElement>();
+  let entries = $state.raw<SettingEntry[]>([]);
+  let selectedResult = $state<HTMLElement>();
+  const results = $derived(findSettings(entries, query));
+  let navPosition: number | undefined;
+
+  // Only maintain the index during a search. Locale, device and conditional
+  // controls can change while the search field still contains a query.
+  $effect(() => {
+    const column = cardsColumnRef;
+    if (!column || !searching) {
+      entries = [];
+      return;
+    }
+    const update = () => { entries = readSettings(column); };
+    update();
+    const observer = new MutationObserver(changes => {
+      if (changes.some(change => !change.target.parentElement?.closest('.summary-text, .lines, svg'))) update();
+    });
+    observer.observe(column, { childList: true, subtree: true, characterData: true, attributeFilter: ['data-search-options'] });
+    return () => observer.disconnect();
+  });
+
+  $effect.pre(() => {
+    const nav = navScroll;
+    if (!nav) return;
+    if (searching) navPosition = nav.scrollTop;
+    else if (navPosition !== undefined) {
+      const restore = navPosition;
+      navPosition = undefined;
+      void tick().then(() => { nav.scrollTop = restore; });
+    }
+  });
+
+  $effect(() => {
+    void query;
+    selectedResult = undefined;
+    if (searching && navScroll) navScroll.scrollTop = 0;
+  });
+
+  async function goToSetting(entry: SettingEntry) {
+    let target = entry.target;
+    if (!target.isConnected) return;
+    const group = target.closest('.sub-group-card');
+    const view = group?.closest<HTMLElement>('[data-view-hotkeys]')?.dataset.viewHotkeys;
+    if (view === 'pianoRollHotkeys' || view === 'sheetHotkeys') {
+      if (settingsStore.settings.inAppHotkeysEnabled) {
+        expandedShortcuts[view] = true;
+        await tick();
+      } else {
+        target = target.closest('.hotkey-group')?.querySelector<HTMLElement>('.hotkey-header') ?? target;
+      }
+    } else if (group && !target.matches('.sub-group-header')) {
+      if (entry.sectionId === 'section-system') settingsStore.isSystemInfoExpanded = true;
+      if (entry.sectionId === 'section-locations') settingsStore.isGameLocationsExpanded = true;
+      await tick();
+    } else if (target.closest('.card-accordion:not(.expanded)')) {
+      // Searching must never activate hotkeys or unlock debug controls.
+      target = target.closest('.hotkey-group')?.querySelector<HTMLElement>('.hotkey-header')
+        ?? document.getElementById(entry.sectionId)?.querySelector<HTMLElement>('.locked-hint-box') ?? target;
+    }
+    selectedResult = entry.target;
+    scrollToSection(entry.sectionId, target);
+  }
+
+  function handleSearchKey(event: KeyboardEvent) {
+    if (event.isComposing || !searching) return;
+    const input = searchHost.querySelector('input');
+    if (event.key === 'Escape') {
+      query = '';
+      input?.focus({ preventScroll: true });
+    } else if (event.key === 'Enter' && event.target === input && results.length) {
+      void goToSetting(results[0]);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const buttons = Array.from(navScroll?.querySelectorAll<HTMLButtonElement>('.toc-nav-item') ?? []);
+      const current = buttons.indexOf(event.target as HTMLButtonElement);
+      const next = current + (event.key === 'ArrowDown' ? 1 : -1);
+      if (next < 0) input?.focus();
+      else buttons[next]?.focus();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
 
   let synthModeOptions = $derived([
     { value: 'adapted', label: t('settings.synthModeGamePreview') },
@@ -226,6 +316,31 @@
 
   let hotkeysListWidth = $state(0);
   let hotkeyChipsWidths = $state<Record<string, number>>({});
+  const hotkeyGroups = $derived([
+    { key: 'inAppHotkeys', enabled: 'inAppHotkeysEnabled', title: t('settings.inAppHotkeys'), description: t('settings.inAppHotkeysHint') },
+    { key: 'hotkeys', enabled: 'hotkeysEnabled', title: t('settings.globalHotkeys'), description: t('settings.globalHotkeysHint') },
+  ] as const);
+
+  const viewHotkeys = $derived([
+    { key: 'pianoRollHotkeys', title: t('settings.pianoRollHotkeys'), description: t('settings.pianoRollHotkeysHint') },
+    { key: 'sheetHotkeys', title: t('settings.sheetHotkeys'), description: t('settings.sheetHotkeysHint') },
+  ] as const);
+  let expandedShortcuts = $state({ pianoRollHotkeys: false, sheetHotkeys: false });
+
+  function assignHotkey(key: HotkeyGroup, updated: HotkeyBinding | ViewHotkeyBinding) {
+    for (const group of [...hotkeyGroups, ...viewHotkeys]) {
+      if (!hotkeyGroupsOverlap(key, group.key)) continue;
+      const conflict = settingsStore.settings[group.key].find(binding =>
+        (group.key !== key || binding.action !== updated.action) && sameHotkey(binding, updated));
+      if (conflict) {
+        notificationCenter.error(t('settings.hotkeys'), t('settings.hotkeyConflict', {
+          action: t('settings.hotkey' + conflict.action), group: group.title,
+        }));
+        return;
+      }
+    }
+    settingsStore.updateHotkey(key, updated);
+  }
 
   function handleMeasureChips(action: string, width: number) {
     if (hotkeyChipsWidths[action] !== width) {
@@ -239,16 +354,19 @@
   });
 
   let hotkeyLabelWidth = $derived.by(() => {
-    if (hotkeysListWidth <= 0) return 130;
+    if (hotkeysListWidth <= 0) return 164;
     const gap = 16;
     const columns = Math.max(1, Math.floor((hotkeysListWidth + gap) / (440 + gap)));
     const itemWidth = (hotkeysListWidth - (columns - 1) * gap) / columns;
     const overhead = 106;
     const availableForLabel = itemWidth - overhead - maxChipsWidth;
-    return Math.max(0, Math.min(130, Math.floor(availableForLabel)));
+    return Math.max(0, Math.min(164, Math.floor(availableForLabel)));
   });
 
   let programmaticTargetSectionId: string | null = null;
+  let programmaticControl: HTMLElement | undefined;
+  let searchRing: HTMLDivElement;
+  let highlight: { animation: Animation; control: HTMLElement } | undefined;
   let scrollReleaseTimer: ReturnType<typeof setTimeout> | null = null;
   let resizeAnchor: { card: HTMLElement; offset: number } | 'end' | undefined;
   let resizing = false;
@@ -259,6 +377,7 @@
   function releaseSectionScroll() {
     if (resizing) resizeAnchor = undefined;
     programmaticTargetSectionId = null;
+    programmaticControl = undefined;
     if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
     scrollReleaseTimer = null;
   }
@@ -283,19 +402,68 @@
     };
   });
 
+  function sectionTop(card: HTMLElement, container: HTMLElement) {
+    const top = Math.max(0, card.offsetTop - 16);
+    if (!programmaticControl?.isConnected) return top;
+    const rect = programmaticControl.getBoundingClientRect();
+    const y = rect.top - container.getBoundingClientRect().top + container.scrollTop;
+    // Keep the section heading visible whenever the matched row fits below it.
+    return y + rect.height - top <= container.clientHeight - 36 ? top : Math.max(top, y - 72);
+  }
+
+  function positionSearchRing(control: HTMLElement, container: HTMLElement) {
+    const box = control.getBoundingClientRect();
+    const viewport = container.getBoundingClientRect();
+    const width = box.width + 12, height = box.height + 12;
+    Object.assign(searchRing.style, {
+      left: box.left - viewport.left + container.scrollLeft - 6 + 'px',
+      top: box.top - viewport.top + container.scrollTop - 6 + 'px',
+      width: width + 'px', height: height + 'px',
+    });
+    return `scale(${1 + 12 / width}, ${1 + 12 / height})`;
+  }
+
+  function clearSearchRing() {
+    if (!highlight) return;
+    highlight.animation.cancel();
+    highlight = undefined;
+    searchRing.hidden = true;
+  }
+
   // Keep the selected section highlighted while scrolling past intermediate cards.
-  function scrollToSection(id: string) {
+  function scrollToSection(id: string, control?: HTMLElement) {
     activeSectionId = id;
     const el = document.getElementById(id);
     if (!el || !rightContainerRef) return;
 
     resizeAnchor = undefined;
     programmaticTargetSectionId = id;
+    programmaticControl = control;
     if (scrollReleaseTimer) clearTimeout(scrollReleaseTimer);
 
-    const targetTop = Math.max(0, el.offsetTop - 16);
+    const targetTop = sectionTop(el, rightContainerRef);
 
     rightContainerRef.scrollTo({ top: targetTop, behavior: sectionScrollBehavior });
+    clearSearchRing();
+    if (control) {
+      // Paint the border once. Only the overlay scales, leaving the control and text untouched.
+      searchRing.hidden = false;
+      const end = positionSearchRing(control, rightContainerRef);
+      const motion = !animationStore.isOff && !prefersReducedMotion.current;
+      const fade = motion ? Math.max(300, animationStore.durationMs * 2) : 0;
+      const duration = 1100 + fade;
+      const animation = searchRing.animate([
+        { opacity: 0.68, transform: 'none' },
+        { opacity: 0.68, transform: 'none', offset: 1100 / duration, easing: 'ease-out' },
+        { opacity: motion ? 0 : 0.68, transform: motion ? end : 'none' },
+      ], { duration });
+      highlight = { animation, control };
+      animation.onfinish = () => {
+        if (highlight?.animation !== animation) return;
+        searchRing.hidden = true;
+        highlight = undefined;
+      };
+    }
 
     // A jump to the current position won't fire scrollend.
     const releaseDelay = sectionScrollBehavior === 'smooth' ? Math.max(500, animationStore.durationMs + 250) : 40;
@@ -457,6 +625,8 @@
     };
     const layoutObserver = new ResizeObserver(entries => {
       sectionTops.length = 0;
+      if (highlight?.control.isConnected) positionSearchRing(highlight.control, container);
+      else clearSearchRing();
       const size = entries.find(entry => entry.target === column)?.contentRect;
       if (size && width && size.width !== width) resizing = true;
       if (!column.classList.contains('measured')) {
@@ -482,7 +652,7 @@
       if (!programmaticTargetSectionId) return;
       const targetEl = document.getElementById(programmaticTargetSectionId);
       if (!targetEl) return;
-      const targetTop = Math.max(0, targetEl.offsetTop - 16);
+      const targetTop = sectionTop(targetEl, container);
       if (Math.abs(targetTop - container.scrollTop) > 2) {
         container.scrollTo({ top: targetTop, behavior: sectionScrollBehavior });
       }
@@ -491,6 +661,7 @@
     for (const card of column.querySelectorAll('.settings-card')) layoutObserver.observe(card, { box: 'border-box' });
     return () => {
       layoutObserver.disconnect();
+      clearSearchRing();
       resizing = false;
       clearTimeout(settled);
       column.classList.remove('measured');
@@ -525,31 +696,45 @@
         <FluentIcon name="Settings" size={20} class="toc-title-icon" />
         <h2 class="toc-title">{t('nav.settings')}</h2>
       </div>
-      <span class="toc-subtext">{t('settings.quickNav')}</span>
+      <div role="search" aria-label={t('settings.searchPlaceholder')} bind:this={searchHost}>
+        <SearchBox expandable={false} placeholder={t('settings.searchPlaceholder')}
+          bind:value={query} onkeydown={handleSearchKey} />
+      </div>
     </div>
 
     <CustomScrollViewer
       persistenceKey="settings:navigation"
       class="toc-scroll-viewer"
       contentClass="toc-scroll-content"
+      bind:scrollContainer={navScroll}
+      onkeydown={handleSearchKey}
       showScrollbar={false}
       fadeHeight={24}
       fadeRampDistance={20}
     >
       <nav class="toc-nav-list">
-        {#each TOC_ITEMS as item}
-          {@const isActive = activeSectionId === item.id}
+        {#each (searching ? results : TOC_ITEMS) as item}
+          {@const result = 'target' in item ? item : null}
+          {@const section = 'target' in item ? TOC_ITEMS.find(section => section.id === item.sectionId)! : item}
+          {@const isActive = activeSectionId === section.id && (!result || selectedResult === result.target)}
           <button
             type="button"
             class="toc-nav-item"
             class:active={isActive}
-            onclick={() => scrollToSection(item.id)}
+            onclick={() => result ? goToSetting(result) : scrollToSection(section.id)}
           >
             <span class="item-icon-wrap">
-              <FluentIcon name={item.icon} size={16} />
+              <FluentIcon name={section.icon} size={16} />
             </span>
-            <span class="item-label"><OverflowText text={t(item.labelKey as any)} hoverTarget=".toc-nav-item" /></span>
+            <span class="item-label">
+              <OverflowText text={result?.label ?? t(section.labelKey)} hoverTarget=".toc-nav-item" />
+              {#if result && result.label !== result.section}
+                <span class="result-section">{result.section}</span>
+              {/if}
+            </span>
           </button>
+        {:else}
+          <span class="no-results" role="status">{t('settings.noSearchResults')}</span>
         {/each}
       </nav>
     </CustomScrollViewer>
@@ -566,12 +751,13 @@
     padding="16px 28px 24px 24px"
     fadeHeight={36}
   >
+    <div class="search-ring" bind:this={searchRing} hidden aria-hidden="true"></div>
     <div class="cards-column" bind:this={cardsColumnRef} use:easeCardRows>
       <!-- 1. Player Section -->
       <section id="section-player" class="settings-card">
         <div class="card-header">
           <div class="header-text">
-            <h3 class="card-title">{t('settings.player')}</h3>
+            <h3 class="card-title"><WrappingText text={t('settings.player')} /></h3>
             <span class="card-subtext"><WrappingText text={t('settings.playerSubtext')} /></span>
           </div>
         </div>
@@ -600,7 +786,7 @@
               </div>
 
               <div class="stepper-row">
-                <span class="stepper-label">{t('settings.keypressDelay')}</span>
+                <span class="stepper-label"><WrappingText text={t('settings.keypressDelay')} /></span>
                 <div class="keypress-delay-controls">
                   <input
                     type="number"
@@ -647,7 +833,7 @@
             </div>
 
             <div class="setting-group grid-col-full">
-              <OverlapBehaviorPicker value={settingsStore.settings.overlapBehavior}
+              <OverlapBehaviorPicker animateLabels value={settingsStore.settings.overlapBehavior}
                 onchange={(value) => settingsStore.update('overlapBehavior', value)}
                 repressGapMs={settingsStore.settings.repressGapMs}
                 onrepressgapchange={(value) => settingsStore.update('repressGapMs', value)} />
@@ -656,7 +842,7 @@
             <!-- Auto Correct Threshold (Smart Transpose Threshold) - Spans Full Width -->
             <div class="setting-group grid-col-full">
               <div class="group-header-row">
-                <span class="setting-label">{t('settings.autoCorrectThreshold')}</span>
+                <span class="setting-label"><WrappingText text={t('settings.autoCorrectThreshold')} /></span>
                 <span class="group-subtext"><WrappingText text={t('settings.autoCorrectThresholdSubtext')} /></span>
               </div>
 
@@ -689,7 +875,7 @@
       <section id="section-audio" class="settings-card">
         <div class="card-header">
           <div class="header-text">
-            <h3 class="card-title">{t('settings.audio')}</h3>
+            <h3 class="card-title"><WrappingText text={t('settings.audio')} /></h3>
             <span class="card-subtext"><WrappingText text={t('settings.audioSubtext')} /></span>
           </div>
 
@@ -707,9 +893,9 @@
           <div class="settings-grid-2col">
             <div class="audio-controls-column">
             <!-- Synthesis Mode Group -->
-            <div class="setting-group">
+            <div class="setting-group" data-search-options={optionText(synthModeOptions) + ' ' + t('settings.synthModeGamePreviewDesc') + ' ' + t('settings.synthModeFullChromaticDesc')}>
               <div class="setting-header">
-                <span class="setting-label">{t('settings.synthMode')}</span>
+                <span class="setting-label"><WrappingText text={t('settings.synthMode')} /></span>
                 <p class="setting-description">
                   <WrappingText text={t(playbackStore.synthMode === 'adapted'
                     ? 'settings.synthModeGamePreviewDesc' : 'settings.synthModeFullChromaticDesc')} />
@@ -737,7 +923,7 @@
             <!-- Master Volume Group -->
             <div class="setting-group">
               <span class="setting-label" class:is-overshoot={playbackStore.volume > 1}>
-                {t('settings.masterVolume')} ({Math.round(playbackStore.volume * 100)}%)
+                <WrappingText text={`${t('settings.masterVolume')} (${Math.round(playbackStore.volume * 100)}%)`} />
               </span>
               <div class="volume-slider-row">
                 <button
@@ -790,7 +976,7 @@
       <section id="section-hotkeys" class="settings-card">
         <div class="card-header">
           <div class="header-text">
-            <h3 class="card-title">{t('settings.hotkeys')}</h3>
+            <h3 class="card-title"><WrappingText text={t('settings.hotkeys')} /></h3>
             <span class="card-subtext"><WrappingText text={t('settings.hotkeysSubtext')} /></span>
           </div>
 
@@ -802,57 +988,86 @@
           </Button>
         </div>
 
-        <div class="card-body">
-          <!-- Enable Hotkeys Toggle -->
-          <div class="switch-row">
-            <ToggleSwitch
-              label={t('settings.enableHotkeys')}
-              title={t('settings.enableHotkeysTooltip')}
-              checked={settingsStore.settings.hotkeysEnabled}
-              onchange={(v) => settingsStore.update('hotkeysEnabled', v)}
-            />
+        {#snippet shortcutList(key: HotkeyGroup, disabled: boolean)}
+          {@const wheel = t('settings.mouseWheel')}
+          <div class="hotkeys-list" style:--hotkey-label-width={hotkeyLabelWidth + 'px'}>
+            {#if key === 'pianoRollHotkeys'}
+              <KeyEditControl label={t('settings.wheelZoomX')} fixedKeys={[['Ctrl', wheel]]} />
+              <KeyEditControl label={t('settings.wheelZoomY')} fixedKeys={[['Alt', wheel], ['Ctrl', 'Shift', wheel]]} />
+              <KeyEditControl label={t('settings.wheelScrollX')} fixedKeys={[['Shift', wheel]]} />
+              <KeyEditControl label={t('settings.wheelScrollY')} fixedKeys={[[wheel]]} />
+            {:else if key === 'sheetHotkeys'}
+              <KeyEditControl label={t('settings.wheelZoom')} fixedKeys={[['Ctrl/⌘', wheel]]} />
+            {/if}
+            {#each settingsStore.settings[key] as hotkey (hotkey.action)}
+              {@const id = key + hotkey.action}
+              <KeyEditControl
+                inApp={key !== 'hotkeys'}
+                {disabled}
+                label={t('settings.hotkey' + hotkey.action)}
+                binding={hotkey}
+                displayTrigger={key === 'hotkeys' ? settingsStore.hotkeyTriggers[hotkey.action] : undefined}
+                onchange={updated => assignHotkey(key, updated)}
+                onclear={() => {
+                  delete hotkeyChipsWidths[id];
+                  settingsStore.clearHotkey(key, hotkey);
+                }}
+                onmeasurechips={width => handleMeasureChips(id, width)}
+              />
+            {/each}
           </div>
+        {/snippet}
 
-          <div class="card-accordion" class:expanded={settingsStore.settings.hotkeysEnabled}>
-            <div class="card-accordion-inner">
-              <div class="card-accordion-content hotkeys-expand-flow">
-                <!-- Stop Playback on Mouse Click -->
-                <div class="settings-grid-2col" style="margin-bottom: 20px;">
-                  <div class="setting-group">
-                    <span class="setting-label">{t('settings.stopPlaybackMouseClick')}</span>
-                    <Dropdown
-                      variant="ghost"
-                      width="fit-content"
-                      value={settingsStore.settings.mouseStopClick}
-                      options={mouseClickOptions}
-                      onchange={(v) => settingsStore.update('mouseStopClick', v as MouseStopClickOption)}
-                    />
-                  </div>
+        <div class="card-body" bind:clientWidth={hotkeysListWidth}>
+          {#each hotkeyGroups as group}
+            {@const inApp = group.key === 'inAppHotkeys'}
+            {@const enabled = settingsStore.settings[group.enabled]}
+            <div class="hotkey-group" data-hotkey-group={group.key}>
+              <div class="hotkey-header">
+                <div class="header-text">
+                  <h4 class="subsection-title"><WrappingText text={group.title} /></h4>
+                  <span class="card-subtext"><WrappingText text={group.description} /></span>
                 </div>
-
-                <!-- Hotkeys Binding List -->
-                <div
-                  class="hotkeys-list"
-                  bind:clientWidth={hotkeysListWidth}
-                  style="--hotkey-label-width: {hotkeyLabelWidth}px;"
-                >
-                  {#each settingsStore.settings.hotkeys as hotkey}
-                    <KeyEditControl
-                      label={hotkey.label}
-                      binding={hotkey}
-                      displayTrigger={settingsStore.hotkeyTriggers[hotkey.action]}
-                      onchange={(updated) => settingsStore.updateHotkey(hotkey.action, updated)}
-                      onclear={() => {
-                        delete hotkeyChipsWidths[hotkey.action];
-                        settingsStore.clearHotkey(hotkey.action);
-                      }}
-                      onmeasurechips={(w) => handleMeasureChips(hotkey.action, w)}
-                    />
-                  {/each}
+                <ToggleSwitch
+                  title={t(inApp ? 'settings.enableInAppHotkeys' : 'settings.enableHotkeys')}
+                  checked={enabled}
+                  onchange={value => settingsStore.update(group.enabled, value)}
+                />
+              </div>
+              <div class="card-accordion" class:expanded={enabled} inert={!enabled}>
+                <div class="card-accordion-inner">
+                  <div class="card-accordion-content hotkeys-expand-flow">
+                    {#if !inApp}
+                      {#if settingsStore.isWayland}
+                        <span class="input-hint"><WrappingText text={t('settings.globalHotkeysWayland')} /></span>
+                      {/if}
+                      <div class="setting-group" data-search-options={optionText(mouseClickOptions)}>
+                        <span class="setting-label"><WrappingText text={t('settings.stopPlaybackMouseClick')} /></span>
+                        <Dropdown
+                          variant="ghost"
+                          width="fit-content"
+                          value={settingsStore.settings.mouseStopClick}
+                          options={mouseClickOptions}
+                          onchange={value => settingsStore.update('mouseStopClick', value as MouseStopClickOption)}
+                        />
+                      </div>
+                    {/if}
+                    {@render shortcutList(group.key, !enabled)}
+                    {#if inApp}
+                      {#each viewHotkeys as view}
+                        <div data-view-hotkeys={view.key}>
+                          <SettingsGroup title={view.title} description={view.description}
+                            bind:expanded={expandedShortcuts[view.key]}>
+                            {@render shortcutList(view.key, !enabled || !expandedShortcuts[view.key])}
+                          </SettingsGroup>
+                        </div>
+                      {/each}
+                    {/if}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          {/each}
         </div>
       </section>
 
@@ -860,7 +1075,7 @@
       <section id="section-song-defaults" class="settings-card">
         <div class="card-header">
           <div class="header-text">
-            <h3 class="card-title">{t('settings.newSongDefaults')}</h3>
+            <h3 class="card-title"><WrappingText text={t('settings.newSongDefaults')} /></h3>
             <span class="card-subtext"><WrappingText text={t('settings.newSongDefaultsSubtext')} /></span>
           </div>
 
@@ -874,7 +1089,7 @@
 
         <div class="card-body">
           <div class="settings-subsection">
-            <h4 class="subsection-title">{t('dialogs.songDetailsSection')}</h4>
+            <h4 class="subsection-title"><WrappingText text={t('dialogs.songDetailsSection')} /></h4>
             <div class="settings-grid-2col subsection-controls">
               <ToggleSwitch
                 label={t('settings.fetchSongDetailsFromSources')}
@@ -892,13 +1107,13 @@
           </div>
 
           <div class="settings-subsection key-transpositions-subsection">
-            <h4 class="subsection-title">Key &amp; Transpositions</h4>
+            <h4 class="subsection-title"><WrappingText text="Key & Transpositions" /></h4>
 
             <div class="key-transpositions-layout">
               <div class="key-transpositions-left">
                 <div class="key-offsets-grid">
                   <div class="sub-setting">
-                    <span class="sub-label">{t('settings.baseKeyOffset')}</span>
+                    <span class="sub-label"><WrappingText text={t('settings.baseKeyOffset')} /></span>
                     <KeyPicker
                       variant="ghost"
                       value={settingsStore.settings.defaultBaseKeyOffset}
@@ -909,7 +1124,7 @@
                   </div>
 
                   <div class="sub-setting">
-                    <span class="sub-label">{t('settings.keyOffset')}</span>
+                    <span class="sub-label"><WrappingText text={t('settings.keyOffset')} /></span>
                     <KeyPicker
                       variant="ghost"
                       value={settingsStore.settings.defaultKeyOffset}
@@ -931,8 +1146,8 @@
               </div>
 
               <div class="key-transpositions-right">
-                <div class="setting-group">
-                  <span class="setting-label">{t('settings.defaultTranspose')}</span>
+                <div class="setting-group" data-search-options={optionText(defaultTransposeOptions)}>
+                  <span class="setting-label"><WrappingText text={t('settings.defaultTranspose')} /></span>
                   <Dropdown
                     variant="ghost"
                     width="fit-content"
@@ -954,9 +1169,9 @@
           </div>
 
           <div class="settings-subsection">
-            <h4 class="subsection-title">Song Timings</h4>
-            <div class="setting-group">
-              <span class="setting-label">{t('settings.defaultSpeed')}</span>
+            <h4 class="subsection-title"><WrappingText text="Song Timings" /></h4>
+            <div class="setting-group" data-search-options={optionText(defaultSpeedOptions)}>
+              <span class="setting-label"><WrappingText text={t('settings.defaultSpeed')} /></span>
               <Dropdown
                 variant="ghost"
                 width="fit-content"
@@ -968,11 +1183,11 @@
           </div>
 
           <div class="settings-subsection">
-            <h4 class="subsection-title">Note Playback</h4>
+            <h4 class="subsection-title"><WrappingText text="Note Playback" /></h4>
 
             <div class="settings-grid-2col subsection-controls note-settings-grid">
               <div class="switch-row">
-                <HoldNotesControl
+                <HoldNotesControl animateThresholdLabel
                   checked={settingsStore.settings.defaultHoldNotes}
                   thresholdMs={settingsStore.settings.defaultTapThresholdMs}
                   disableThresholdWhenUnchecked={false}
@@ -1012,7 +1227,7 @@
       <section id="section-midi-sources" class="settings-card">
         <div class="card-header">
           <div class="header-text">
-            <h3 class="card-title">{t('settings.midiSources')}</h3>
+            <h3 class="card-title"><WrappingText text={t('settings.midiSources')} /></h3>
             <span class="card-subtext"><WrappingText text={t('settings.midiSourcesSubtext')} /></span>
           </div>
         </div>
@@ -1022,7 +1237,7 @@
       <section id="section-midi-transcription" class="settings-card">
         <div class="card-header">
           <div class="header-text">
-            <h3 class="card-title">{t('converter.settings')}</h3>
+            <h3 class="card-title"><WrappingText text={t('converter.settings')} /></h3>
             <span class="card-subtext"><WrappingText text={t('converter.settingsHint')} /></span>
           </div>
         </div>
@@ -1033,7 +1248,7 @@
       <section id="section-style" class="settings-card">
         <div class="card-header">
           <div class="header-text">
-            <h3 class="card-title">{t('settings.style')}</h3>
+            <h3 class="card-title"><WrappingText text={t('settings.style')} /></h3>
             <span class="card-subtext"><WrappingText text={t('settings.styleSubtext')} /></span>
           </div>
         </div>
@@ -1041,8 +1256,8 @@
         <div class="card-body">
           <div class="settings-grid-2col">
             <!-- Theme Selection -->
-            <div class="setting-group" bind:this={themeControlRef}>
-              <span class="setting-label">{t('settings.theme')}</span>
+            <div class="setting-group" bind:this={themeControlRef} data-search-options={optionText(themeOptions)}>
+              <span class="setting-label"><WrappingText text={t('settings.theme')} /></span>
               <Dropdown
                 variant="ghost"
                 width="fit-content"
@@ -1058,8 +1273,8 @@
             </div>
 
             <!-- Language Selection -->
-            <div class="setting-group">
-              <span class="setting-label">{t('settings.language')}</span>
+            <div class="setting-group" data-search-options={optionText(languageOptions)}>
+              <span class="setting-label"><WrappingText text={t('settings.language')} /></span>
               <Dropdown
                 variant="ghost"
                 width="fit-content"
@@ -1071,13 +1286,13 @@
 
             <!-- Accent Color Palette -->
             <div class="setting-group">
-              <span class="setting-label">{t('settings.accentColor')}</span>
+              <span class="setting-label"><WrappingText text={t('settings.accentColor')} /></span>
               <AccentPalette ui={settingsStore.settings.ui} onchange={accent => settingsStore.applyAccent(accent)} />
             </div>
 
             <!-- Animation Timing -->
-            <div class="setting-group">
-              <span class="setting-label">{t('settings.animationTiming')}</span>
+            <div class="setting-group" data-search-options={optionText(animationTimingOptions)}>
+              <span class="setting-label"><WrappingText text={t('settings.animationTiming')} /></span>
               <span class="input-hint"><WrappingText text={t('settings.animationTimingDesc')} /></span>
               <div class="anim-control-wrap">
                 <Dropdown
@@ -1129,7 +1344,7 @@
       <section id="section-system" class="settings-card">
         <div class="card-header">
           <div class="header-text">
-            <h3 class="card-title">{t('settings.system')}</h3>
+            <h3 class="card-title"><WrappingText text={t('settings.system')} /></h3>
             <span class="card-subtext"><WrappingText text={t('settings.systemSubtext')} /></span>
           </div>
         </div>
@@ -1158,12 +1373,12 @@
       <section id="section-updates" class="settings-card">
         <div class="card-header">
           <div class="header-text">
-            <h3 class="card-title">{t('settings.updates')}</h3>
+            <h3 class="card-title"><WrappingText text={t('settings.updates')} /></h3>
             <span class="card-subtext"><WrappingText text={t('settings.updatesSubtext')} /></span>
           </div>
 
           {#if settingsStore.updateAvailable}
-            <span class="badge-pill update-badge">{t('settings.newUpdateBadge')}</span>
+            <span class="badge-pill update-badge"><WrappingText text={t('settings.newUpdateBadge')} /></span>
           {/if}
         </div>
 
@@ -1171,7 +1386,7 @@
           <!-- Version Info Row -->
           <div class="version-display-row">
             <div class="version-info">
-              <span class="version-tag">{t('settings.currentVersion', { version: settingsStore.programVersion })}</span>
+              <span class="version-tag"><WrappingText text={t('settings.currentVersion', { version: settingsStore.programVersion })} /></span>
               {#if settingsStore.updateAvailable}
                 <FluentIcon name="TriangleRight" size={12} class="version-arrow" />
                 <span class="target-version">{settingsStore.latestVersion}</span>
@@ -1211,7 +1426,7 @@
                   />
                 </div>
 
-                <div class="update-frequency-setting" class:disabled={!settingsStore.settings.autoCheckUpdates}>
+                <div class="update-frequency-setting" class:disabled={!settingsStore.settings.autoCheckUpdates} data-search-options={optionText(updateCheckFrequencyOptions)}>
                   <span class="sub-label">{t('settings.updateFrequency')}</span>
                   <Dropdown
                     variant="ghost"
@@ -1252,74 +1467,56 @@
       <section id="section-locations" class="settings-card">
         <div class="card-header">
           <div class="header-text">
-            <h3 class="card-title">{t('settings.locations')}</h3>
+            <h3 class="card-title"><WrappingText text={t('settings.locations')} /></h3>
             <span class="card-subtext"><WrappingText text={t('settings.locationsSubtext')} /></span>
           </div>
         </div>
 
         <div class="card-body">
-          <!-- Game Locations Collapsible -->
-          <div class="sub-group-card">
-            <button
-              type="button"
-              class="sub-group-header"
-              aria-expanded={settingsStore.isGameLocationsExpanded}
-              onclick={() => settingsStore.toggleGameLocationsExpanded()}
-            >
-              <div class="sub-group-title-row">
-                <span class="sub-group-title">{t('settings.gameLocations')}</span>
-              <span class="sub-group-desc"><WrappingText text={t('settings.gameLocationSubtext')} /></span>
-              </div>
-              <span class="expand-chevron" class:rotated={settingsStore.isGameLocationsExpanded}>
-                <FluentIcon name="ChevronDown" size={14} />
-              </span>
-            </button>
+          <SettingsGroup
+            title={t('settings.gameLocations')}
+            description={t('settings.gameLocationSubtext')}
+            bind:expanded={settingsStore.isGameLocationsExpanded}
+          >
+            <div class="game-locations-list">
+              {#each gameStore.games as game}
+                {@const customPath = settingsStore.settings.gameLocations[game.displayName] || ''}
+                <div class="game-path-row">
+                  <div class="game-meta">
+                    <span class="game-name"><WrappingText text={game.displayName} /></span>
+                    <span class="game-current-path" title={customPath || t('settings.autoDetectedPath')}>
+                      <OverflowText text={customPath || t('settings.autoDetectedPath')} />
+                    </span>
+                  </div>
 
-            <div class="card-accordion" class:expanded={settingsStore.isGameLocationsExpanded}>
-              <div class="card-accordion-inner">
-                <div class="card-accordion-content">
-                  <div class="game-locations-list">
-                    {#each gameStore.games as game}
-                      {@const customPath = settingsStore.settings.gameLocations[game.displayName] || ''}
-                      <div class="game-path-row">
-                        <div class="game-meta">
-                          <span class="game-name">{game.displayName}</span>
-                          <span class="game-current-path" title={customPath || t('settings.autoDetectedPath')}>
-                            <OverflowText text={customPath || t('settings.autoDetectedPath')} />
-                          </span>
-                        </div>
+                  <div class="game-path-actions">
+                    <Button variant="ghost" size="icon" icon="FolderLink28" iconSize={16}
+                      onclick={async () => {
+                        try {
+                          const path = await api.settings.browseGameExecutable();
+                          if (path) settingsStore.setGameLocation(game.displayName, path);
+                        } catch (error) {
+                          notificationCenter.error(t('settings.browseGameLocation'), String(error));
+                        }
+                      }}
+                      title={t('settings.browseGameLocation')}
+                    />
 
-                        <div class="game-path-actions">
-                          <Button variant="ghost" size="icon" icon="FolderLink28" iconSize={16}
-                            onclick={async () => {
-                              try {
-                                const path = await api.settings.browseGameExecutable();
-                                if (path) settingsStore.setGameLocation(game.displayName, path);
-                              } catch (error) {
-                                notificationCenter.error(t('settings.browseGameLocation'), String(error));
-                              }
-                            }}
-                            title={t('settings.browseGameLocation')}
-                          />
-
-                          {#if customPath}
-                            <Button variant="ghost" size="icon" icon="Delete" iconSize={16} colorMode="danger"
-                              onclick={() => settingsStore.clearGameLocation(game.displayName)}
-                              title={t('settings.clearFolder')}
-                            />
-                          {/if}
-                        </div>
-                      </div>
-                    {/each}
+                    {#if customPath}
+                      <Button variant="ghost" size="icon" icon="Delete" iconSize={16} colorMode="danger"
+                        onclick={() => settingsStore.clearGameLocation(game.displayName)}
+                        title={t('settings.clearFolder')}
+                      />
+                    {/if}
                   </div>
                 </div>
-              </div>
+              {/each}
             </div>
-          </div>
+          </SettingsGroup>
 
           <!-- MIDI Folder Group -->
           <div class="setting-group">
-            <span class="setting-label">{t('settings.midiFolder')}</span>
+            <span class="setting-label"><WrappingText text={t('settings.midiFolder')} /></span>
             <span class="input-hint"><WrappingText text={t('settings.midiFolderSubtext')} /></span>
 
             <div class="path-browse-row">
@@ -1367,7 +1564,7 @@
 
           <!-- Data Location Group -->
           <div class="setting-group">
-            <span class="setting-label">{t('settings.dataLocation')}</span>
+            <span class="setting-label"><WrappingText text={t('settings.dataLocation')} /></span>
             <span class="input-hint"><WrappingText text={t('settings.dataLocationSubtext')} /></span>
 
             <div class="path-browse-row">
@@ -1383,7 +1580,7 @@
 
           <!-- Game & Layout Configurations Group -->
           <div class="setting-group">
-            <span class="setting-label">{t('settings.gameConfigsTitle')}</span>
+            <span class="setting-label"><WrappingText text={t('settings.gameConfigsTitle')} /></span>
             <span class="input-hint"><WrappingText text={t('settings.gameConfigsSubtext')} /></span>
 
             <div class="path-browse-row config-actions">
@@ -1401,7 +1598,7 @@
           </div>
 
           <div class="setting-group">
-            <span class="setting-label">{t('settings.transcriptionModels')}</span>
+            <span class="setting-label"><WrappingText text={t('settings.transcriptionModels')} /></span>
             <span class="input-hint"><WrappingText text={t('settings.transcriptionModelsSubtext')} /></span>
 
             <div class="path-browse-row config-actions">
@@ -1418,7 +1615,7 @@
       <section id="section-storage" class="settings-card">
         <div class="card-header">
           <div class="header-text">
-            <h3 class="card-title">{t('settings.storage')}</h3>
+            <h3 class="card-title"><WrappingText text={t('settings.storage')} /></h3>
             <span class="card-subtext"><WrappingText text={t('settings.storageSubtext')} /></span>
           </div>
           <Button variant="ghost" size="icon" title={t('settings.storageRefresh')}
@@ -1435,8 +1632,8 @@
           <!-- Cache Settings Grid -->
           <div class="storage-settings-grid">
             <!-- Auto-clean Interval -->
-            <div class="setting-group">
-              <span class="setting-label">{t('settings.autoCleanCache')}</span>
+            <div class="setting-group" data-search-options={optionText(autoCleanOptions) + ' ' + t('settings.autoCleanTooltip')}>
+              <span class="setting-label"><WrappingText text={t('settings.autoCleanCache')} /></span>
               <Dropdown
                 variant="ghost"
                 width="fit-content"
@@ -1447,8 +1644,8 @@
             </div>
 
             <!-- Max Cache Size -->
-            <div class="setting-group">
-              <span class="setting-label">{t('settings.maxCacheSize')}</span>
+            <div class="setting-group" data-search-options={optionText(maxCacheSizeOptions) + ' ' + t('settings.maxCacheSizeTooltip')}>
+              <span class="setting-label"><WrappingText text={t('settings.maxCacheSize')} /></span>
               <Dropdown
                 variant="ghost"
                 width="fit-content"
@@ -1462,19 +1659,11 @@
           <div class="storage-actions">
             <Button variant="ghost" size="md" colorMode="default"
               onclick={() => settingsStore.clearCache()}
-              disabled={storageBusy || settingsStore.storageLoading || !settingsStore.storageUsage?.discoverCacheBytes}
+              disabled={storageBusy || settingsStore.storageLoading}
               title={t('settings.clearCacheTooltip')}
             >
               <FluentIcon name="Delete" size={14} />
               <span>{t('settings.clearCache')}</span>
-            </Button>
-            <Button variant="ghost" size="md" colorMode="default"
-              onclick={() => settingsStore.clearCache('webview')}
-              disabled={storageBusy || settingsStore.storageLoading}
-              title={t('settings.clearWebViewCache')}
-            >
-              <FluentIcon name="Delete" size={14} />
-              <span>{t('settings.clearWebViewCache')}</span>
             </Button>
             <Button variant="ghost" size="md" colorMode="danger"
               onclick={() => converterStore.deleteModels()}
@@ -1500,7 +1689,7 @@
       <section id="section-crash-reporting" class="settings-card">
         <div class="card-header">
           <div class="header-text">
-            <h3 class="card-title">{t('settings.crashReporting')}</h3>
+            <h3 class="card-title"><WrappingText text={t('settings.crashReporting')} /></h3>
             <span class="card-subtext"><WrappingText text={t('settings.crashReportingSubtext')} /></span>
           </div>
         </div>
@@ -1520,7 +1709,7 @@
       <section id="section-alerts" class="settings-card">
         <div class="card-header">
           <div class="header-text">
-            <h3 class="card-title">{t('settings.alerts')}</h3>
+            <h3 class="card-title"><WrappingText text={t('settings.alerts')} /></h3>
             <span class="card-subtext"><WrappingText text={t('settings.alertsSubtext')} /></span>
           </div>
         </div>
@@ -1564,7 +1753,7 @@
         <section id="section-debug" class="settings-card">
           <div class="card-header">
             <div class="header-text">
-              <h3 class="card-title">{t('settings.debug')}</h3>
+              <h3 class="card-title"><WrappingText text={t('settings.debug')} /></h3>
               <span class="card-subtext"><WrappingText text={t('settings.debugSubtext')} /></span>
             </div>
 
@@ -1635,7 +1824,7 @@
 
                   <!-- Crash Log Verbosity -->
                   <div class="setting-group" style="margin-top: 6px;">
-                    <span class="setting-label">{t('settings.crashLogVerbosity')}</span>
+                    <span class="setting-label"><WrappingText text={t('settings.crashLogVerbosity')} /></span>
 
                     <!-- Crash Log Verbosity Slider with Step Icons & Labels -->
                     <div style="margin: 10px 0 16px 0;">
@@ -1778,14 +1967,15 @@
 
   .toc-header {
     flex-shrink: 0;
-    padding: 4px 6px 10px 6px;
+    padding: 4px 2px 12px;
     border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 12px;
   }
 
   .toc-title-row {
+    padding-left: 4px;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1799,13 +1989,18 @@
     line-height: 1.2;
   }
 
-  .toc-subtext {
+  .result-section {
+    display: block;
+    margin-top: 3px;
     font-size: 11px;
-    color: var(--text-tertiary);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-top: 4px;
+    color: var(--text-secondary);
+    font-weight: 400;
+    text-overflow: ellipsis;
+    overflow: hidden;
   }
+
+  .no-results { padding: 8px 12px; font-size: 12px; color: var(--text-secondary); }
+  .toc-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
   .toc-nav-list {
     display: flex;
@@ -1894,6 +2089,16 @@
 
   .toc-clipped :global(.settings-cards-viewport) {
     grid-template-columns: 0px minmax(0, 1fr);
+  }
+
+  .search-ring {
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+    box-sizing: border-box;
+    border: 2px solid var(--accent);
+    border-radius: 10px;
+    opacity: 0;
   }
 
   .cards-column {
@@ -2205,6 +2410,8 @@
     margin-top: 4px;
   }
 
+  [data-view-hotkeys] .hotkeys-list { margin: 0; padding: 4px 12px 12px; }
+
   /* Path browse row */
   .path-browse-row {
     display: flex;
@@ -2241,59 +2448,6 @@
   }
 
   /* Game Locations */
-  .sub-group-card {
-    border-radius: 6px;
-    background: var(--control-fill, rgba(255, 255, 255, 0.02));
-    overflow: hidden;
-  }
-
-  .sub-group-header {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px 14px;
-    background: transparent;
-    border: none;
-    border-radius: inherit;
-    cursor: pointer;
-    text-align: left;
-    outline: none;
-  }
-
-  .sub-group-header:hover {
-    background: var(--control-fill-hover, rgba(255, 255, 255, 0.04));
-  }
-
-  .sub-group-title-row {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .sub-group-title {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .sub-group-desc {
-    font-size: 11px;
-    color: var(--text-tertiary);
-  }
-
-  .expand-chevron {
-    color: var(--text-secondary);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: transform var(--transition-fast, 0.2s);
-  }
-
-  .expand-chevron.rotated {
-    transform: rotate(180deg);
-  }
-
   .game-locations-list {
     padding: 8px 14px 12px;
     display: grid;
@@ -2496,17 +2650,17 @@
   }
 
   /* Expandable Card Accordions */
-  .card-accordion {
+  .settings-card :global(.card-accordion) {
     display: grid;
     grid-template-rows: 0fr;
     transition: grid-template-rows var(--transition-slow, 0.25s cubic-bezier(0.1, 0.9, 0.2, 1));
   }
 
-  .card-accordion.expanded {
+  .settings-card :global(.card-accordion.expanded) {
     grid-template-rows: 1fr;
   }
 
-  .card-accordion-inner {
+  .settings-card :global(.card-accordion-inner) {
     min-height: 0;
     overflow: hidden;
     visibility: hidden;
@@ -2514,26 +2668,26 @@
     transition: visibility var(--transition-slow, 0.25s);
   }
 
-  .card-accordion.expanded .card-accordion-inner {
+  .settings-card :global(.card-accordion.expanded > .card-accordion-inner) {
     visibility: visible;
     pointer-events: auto;
   }
 
-  .card-accordion-content {
+  .settings-card :global(.card-accordion-content) {
     opacity: 0;
     transform: translateY(-8px);
     transition: opacity var(--transition-normal, 0.2s cubic-bezier(0.1, 0.9, 0.2, 1)),
                 transform var(--transition-slow, 0.25s cubic-bezier(0.1, 0.9, 0.2, 1));
   }
 
-  .card-accordion.expanded .card-accordion-content {
+  .settings-card :global(.card-accordion.expanded > .card-accordion-inner > .card-accordion-content) {
     opacity: 1;
     transform: translateY(0);
   }
 
-  :global(.no-animations) .card-accordion,
-  :global(.no-animations) .card-accordion-inner,
-  :global(.no-animations) .card-accordion-content {
+  :global(.no-animations) .settings-card :global(.card-accordion),
+  :global(.no-animations) .settings-card :global(.card-accordion-inner),
+  :global(.no-animations) .settings-card :global(.card-accordion-content) {
     transition: none !important;
   }
 
@@ -2548,10 +2702,35 @@
     padding-top: 4px;
   }
 
+  .hotkey-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .hotkey-group + .hotkey-group {
+    border-top: 1px solid var(--border-subtle);
+    padding-top: 20px;
+  }
+
+  /* Give the edit glow and search outline room outside the grid while it folds. */
+  .hotkey-group :global(.card-accordion-inner) {
+    overflow: clip;
+    overflow-clip-margin: 12px;
+  }
+
+  @supports not (overflow-clip-margin: 12px) {
+    .hotkey-group :global(.card-accordion.expanded > .card-accordion-inner) {
+      overflow: visible;
+    }
+  }
+
   .hotkeys-expand-flow {
     display: flex;
     flex-direction: column;
-    padding-top: 4px;
+    padding-top: 12px;
+    gap: 12px;
   }
 
   .locked-hint-box {

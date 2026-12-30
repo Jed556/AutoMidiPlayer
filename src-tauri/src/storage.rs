@@ -229,8 +229,8 @@ pub fn clear_cache() -> Result<u64, String> {
     )
 }
 
-/// Only these application-owned payloads are cleared. Preserve live WebView
-/// files, saved MIDI downloads, logs, installed SoundFonts, updater files, and legacy archives.
+/// Recycle the app cache and custom configuration. The live WebView manages
+/// its own cache, so its open profile files never enter the recycle list.
 pub fn clear_data_files() -> Result<(), String> {
     let _lock = STORAGE_LOCK.lock().map_err(|e| e.to_string())?;
     clear_data_files_with(&amp_core::paths::app_data_dir(), |paths| {
@@ -240,13 +240,12 @@ pub fn clear_data_files() -> Result<(), String> {
 
 fn clear_data_files_with(root: &Path, recycle: impl FnOnce(&[PathBuf]) -> Result<(), String>) -> Result<(), String> {
     let paths = [
-        "cache/discover", "cache/.discover-last-clean", "configuration.json",
-        "configuration-state.json", ".bundled-defaults.json", "ConfigBackups",
+        "cache", "configuration.json", "configuration-state.json", ".bundled-defaults.json", "ConfigBackups",
     ].map(|name| root.join(name));
-    let cache = root.join("cache");
-    for path in [root, cache.as_path()].into_iter().chain(paths.iter().map(PathBuf::as_path)) {
+    for path in std::iter::once(root).chain(paths.iter().map(PathBuf::as_path)) {
         match fs::symlink_metadata(path) {
             Ok(meta) if is_link(&meta) => return Err(format!("Cannot clear linked app storage: {}", path.display())),
+            Ok(meta) if path == paths[0] && !meta.is_dir() => return Err("Invalid app cache directory".into()),
             Ok(_) => {},
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
             Err(error) => return Err(error.to_string()),

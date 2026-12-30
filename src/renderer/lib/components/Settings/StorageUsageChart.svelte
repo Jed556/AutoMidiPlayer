@@ -31,6 +31,11 @@
       bytes: usage?.webViewCacheBytes ?? 0,
     },
     {
+      key: "cache",
+      label: t("settings.discoverCacheSize"),
+      bytes: usage?.discoverCacheBytes ?? 0,
+    },
+    {
       key: "online",
       label: t("settings.onlineMidiFolderSize"),
       bytes: usage?.onlineMidiBytes ?? 0,
@@ -39,11 +44,6 @@
       key: "models",
       label: t("converter.models"),
       bytes: usage?.modelsBytes ?? 0,
-    },
-    {
-      key: "cache",
-      label: t("settings.discoverCacheSize"),
-      bytes: usage?.discoverCacheBytes ?? 0,
     },
   ]);
   const format = (bytes: number) => {
@@ -98,13 +98,11 @@
   style:--storage-duration={`${animationStore.durationMs * 2.5}ms`}
 >
   <div class="usage-summary">
-    <span>{t("settings.localStorage")}</span>
+    <WrappingText text={t("settings.localStorage")} />
     <span class="total" aria-live="polite">
-      {usage
+      <WrappingText text={usage
         ? format(usage.totalBytes)
-        : t(
-            error ? "settings.storageUnavailable" : "settings.storageMeasuring",
-          )}
+        : t(error ? "settings.storageUnavailable" : "settings.storageMeasuring")} />
     </span>
   </div>
   <div
@@ -126,8 +124,8 @@
     {#each categories as category (category.key)}
       <div class="legend-item">
         <span class="dot {category.key}" aria-hidden="true"></span>
-        <span class="label">{category.label}</span>
-        <span class="value">{usage ? format(category.bytes) : "-"}</span>
+        <span class="label"><WrappingText text={category.label} /></span>
+        <span class="value"><WrappingText text={usage ? format(category.bytes) : "-"} /></span>
       </div>
     {/each}
   </div>

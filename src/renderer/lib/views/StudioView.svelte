@@ -13,6 +13,7 @@
   import { gameStore } from '../state/gameStore.svelte';
   import { themeStore } from '../state/themeStore.svelte';
   import { settingsStore } from '../state/settingsStore.svelte';
+  import { viewHotkeyTitle } from '../utils/inAppHotkeys';
   import { indexSongTracks } from '../components/Studio/studioNotes';
   import { createDisplayPitch, getDisplayTiming } from '../components/Studio/studioDisplay';
   import OverflowText from '../components/Common/OverflowText.svelte';
@@ -219,7 +220,7 @@
             icon="ChevronLeft"
             disabled={!playbackStore.activeSong?.keyMarkers?.length}
             onclick={() => playbackStore.navigateMarker('prev')}
-            title={t('studio.prevMarkerTooltip')}
+            title={viewHotkeyTitle(settingsStore.settings, 'RollPreviousMarker', t('studio.prevMarkerTooltip'))}
           />
           <Button
             variant="ghost"
@@ -227,7 +228,7 @@
             icon="ChevronRight"
             disabled={!playbackStore.activeSong?.keyMarkers?.length}
             onclick={() => playbackStore.navigateMarker('next')}
-            title={t('studio.nextMarkerTooltip')}
+            title={viewHotkeyTitle(settingsStore.settings, 'RollNextMarker', t('studio.nextMarkerTooltip'))}
           />
           <Button
             variant="ghost"
@@ -235,7 +236,7 @@
             colorMode="danger"
             disabled={!playbackStore.selectedMarkerId}
             onclick={() => playbackStore.deleteSelectedMarker()}
-            title={t('studio.deleteMarkerTooltip')}
+            title={viewHotkeyTitle(settingsStore.settings, 'RollDeleteMarker', t('studio.deleteMarkerTooltip'))}
           >
             <FluentIcon name="Delete" size={14} />
             {@render toolbarLabel(t('studio.deleteMarker'))}

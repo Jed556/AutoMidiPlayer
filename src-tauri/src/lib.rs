@@ -1307,7 +1307,11 @@ async fn reset_app_settings(state: State<'_, AppState>, app: AppHandle) -> Resul
 }
 
 #[tauri::command]
-async fn clear_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+async fn clear_app_data(app: AppHandle, state: State<'_, AppState>, webview: tauri::Webview) -> Result<(), String> {
+    // Let the running browser clear its own cache before changing the profile.
+    discovery::cloudflare::close_sessions(&app);
+    webview_cache::clear_webview_cache(webview).await
+        .map_err(|error| format!("Unable to clear WebView cache: {error}"))?;
     let midi_input = Arc::clone(&state.midi_input);
     tauri::async_runtime::spawn_blocking(move || midi_input.reset()).await.map_err(|e| e.to_string())?;
     // Reuse the process and audio device. File and database work runs off the UI
@@ -1333,7 +1337,6 @@ async fn clear_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<()
         *watcher.lock().map_err(|e| e.to_string())? = None;
         let _update = updates.lock().map_err(|e| e.to_string())?;
         artwork_watchers.lock().map_err(|e| e.to_string())?.clear();
-        discovery::cloudflare::close_sessions(&app);
         storage::clear_data_files()?;
         configs.lock().map_err(|e| e.to_string())?.reset()?;
         // Refresh process targets without broadcasting events to stale stores.

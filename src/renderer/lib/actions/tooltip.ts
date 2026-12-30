@@ -36,6 +36,9 @@ export function tooltip(node: HTMLElement, param: TooltipParam) {
       } else {
         node.removeAttribute('data-tooltip-content');
       }
+    } else {
+      node.removeAttribute('data-amp-tooltip');
+      node.removeAttribute('data-tooltip-content');
     }
   }
 

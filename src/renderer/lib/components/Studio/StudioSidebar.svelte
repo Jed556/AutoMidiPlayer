@@ -4,7 +4,6 @@
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import { gameStore } from '../../state/gameStore.svelte';
-  import type { MidiTrack } from '$shared/types/midi';
   import { t } from '../../i18n';
   import { getTrackColor, generateKeyOptions, getKeyNoteName, formatSignedOffset, formatBpm } from '../../utils/musicConstants';
   import { PLAYBACK_SPEED_OPTIONS } from '../../utils/playbackSpeeds';
@@ -81,55 +80,6 @@
     { value: 'Down', label: t('player.transposeDown') || 'Down' }
   ]);
 
-  function trackLevel(track: MidiTrack) {
-    return (track.muted ?? track.isMuted) ? 0 : playbackStore.getTrackVolume(track.index);
-  }
-
-  // Studio solos a track by silencing every other track, including offscreen rows.
-  const soloIndex = $derived.by(() => {
-    if (rows.length < 2) return null;
-    let only: number | null = null;
-    for (const { track } of rows) {
-      if (trackLevel(track) === 0) continue;
-      if (only !== null) return null;
-      only = track.index;
-    }
-    return only;
-  });
-
-  function toggleTrackMute(trackId: number) {
-    const song = playbackStore.activeSong;
-    if (!song) return;
-    const track = song.tracks.find(t => t.index === trackId);
-    if (track) {
-      const trackIndex = (track.index ?? (track.id ? track.id - 1 : 0)) as number;
-      const nextMuted = trackLevel(track) !== 0;
-      track.muted = nextMuted;
-      track.isMuted = nextMuted;
-      playbackStore.setTrackMuted(trackIndex, nextMuted);
-    }
-  }
-
-  function soloTrack(trackId: number) {
-    const song = playbackStore.activeSong;
-    if (!song) return;
-    if (soloIndex === trackId) {
-      // Unsolo all
-      song.tracks.forEach(t => {
-        t.muted = false;
-        t.isMuted = false;
-        playbackStore.setTrackMuted(t.index ?? (t.id ? t.id - 1 : 0), false);
-      });
-    } else {
-      song.tracks.forEach(t => {
-        const isTarget = t.index === trackId;
-        t.muted = !isTarget;
-        t.isMuted = !isTarget;
-        playbackStore.setTrackMuted(t.index ?? (t.id ? t.id - 1 : 0), !isTarget);
-      });
-    }
-  }
-
   // Active track IDs set
   let activeTrackIds = $derived(new Set(playbackStore.activeNotes.map(n => n.trackId)));
 
@@ -170,9 +120,9 @@
                 {@const trackIndex = track.index}
                 {@const trackName = track.name || t('tracks.trackNum', { num: trackIndex + 1 })}
                 {@const trackColor = track.color || getTrackColor(trackIndex, rows.length, 'var(--accent)')}
-                {@const volume = trackLevel(track)}
+                {@const volume = playbackStore.getTrackLevel(track)}
                 {@const isMuted = volume === 0}
-                {@const isSolo = soloIndex === trackIndex}
+                {@const isSolo = playbackStore.soloTrackIndex === trackIndex}
                 {@const isPlaying = activeTrackIds.has(trackIndex) && !isMuted}
                 <div
                   class="track-item"
@@ -204,11 +154,11 @@
 
                   <div class="track-controls">
                     <button
-                      class="track-action-btn"
+                      class="track-action-btn mute-btn"
                       class:active={!isMuted}
                       aria-label={isMuted ? t('studio.unmute') : t('studio.mute')}
                       aria-pressed={isMuted}
-                      onclick={() => toggleTrackMute(trackIndex)}
+                      onclick={() => playbackStore.setTrackMuted(trackIndex, !isMuted)}
                       title={isMuted ? t('studio.unmute') : t('studio.mute')}
                     >
                       <VolumeIcon {volume} size={13} />
@@ -217,7 +167,7 @@
                     <button
                       class="track-action-btn solo-btn"
                       class:active={isSolo}
-                      onclick={() => soloTrack(trackIndex)}
+                      onclick={() => playbackStore.toggleTrackSolo(trackIndex)}
                       aria-label={t('studio.solo')}
                       aria-pressed={isSolo}
                       title={t('studio.solo')}
@@ -465,9 +415,7 @@
     border-radius: 6px;
     background: var(--bg-card);
     border: none;
-    opacity: 1;
-    transition: opacity var(--transition-normal, 0.22s cubic-bezier(0, 0, 0.2, 1)),
-                background var(--transition-fast),
+    transition: background var(--transition-fast),
                 box-shadow var(--transition-fast);
   }
 
@@ -475,7 +423,11 @@
     background: var(--card-highlight, #2A2A2A);
   }
 
-  .track-item.muted {
+  .track-details, .track-color-indicator {
+    transition: opacity var(--transition-normal);
+  }
+
+  .track-item.muted :is(.track-details, .track-color-indicator) {
     opacity: 0.45;
   }
 
@@ -548,7 +500,12 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: opacity var(--transition-normal, 0.22s cubic-bezier(0, 0, 0.2, 1));
+    transition: opacity var(--transition-normal), color var(--transition-fast);
+  }
+
+  .mute-btn[aria-pressed="true"] {
+    color: var(--danger-color);
+    opacity: 1;
   }
 
   .track-action-btn:hover {

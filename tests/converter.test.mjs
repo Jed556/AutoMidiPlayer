@@ -943,6 +943,35 @@ function loadCheckbox(icons = [], reduced = false) {
   });
 }
 
+test('instrument checkboxes keep independent masks and trigger the close animation only when unchecked', () => {
+  const icons = [];
+  const Checkbox = loadCheckbox(icons);
+  const { body } = render(payload => {
+    Checkbox(payload, { label: 'Piano', checked: true });
+    Checkbox(payload, { label: 'Violin', checked: false });
+  });
+  const controls = body.match(/<label\b[\s\S]*?<\/label>/g);
+  assert.equal(controls.length, 2);
+  assert.match(controls[0], /<input[^>]*\bchecked\b/);
+  assert.doesNotMatch(controls[1], /<input[^>]*\bchecked\b/);
+  assert.deepEqual(icons.map(icon => icon.name), ['WindowClose', 'WindowClose']);
+  assert.deepEqual(icons.map(icon => icon.trigger), [undefined, true]);
+  assert.ok(Math.abs(icons[1].duration / 4 - 0.15) < 1e-6, 'the X starts drawing when the circle finishes closing');
+  const ids = controls.map(control => {
+    const [, id] = control.match(/<mask id="([^"]+)"/);
+    assert.ok(control.includes(`mask="url(#${id})"`));
+    return id;
+  });
+  assert.notEqual(ids[0], ids[1]);
+});
+
+test('checkboxes show the resting close icon immediately with reduced motion', () => {
+  const icons = [];
+  const { body } = render(loadCheckbox(icons, true), { props: { label: 'Violin', checked: false } });
+  assert.match(body, /type="checkbox"/);
+  assert.equal(icons[0].duration, 0);
+});
+
 const { models: defaultModels } = JSON.parse(readFileSync(new URL('../src-tauri/src/converter/default-manifest.json', import.meta.url), 'utf8'));
 
 function loadModelRequirements(t) {
@@ -1001,6 +1030,41 @@ test('the device notice puts the preference and the only action together in the 
   const ordinary = render(ContentDialog, { props: { footer() {} } }).body;
   assert.match(ordinary, /class="dialog-footer/);
   assert.doesNotMatch(ordinary, /class="footer-start/);
+});
+
+test('dialogs with a dismissal in the footer omit the X and keep other header actions', () => {
+  const uiStore = {};
+  function Button(payload, props) {
+    payload.push(props.icon ?? '');
+    props.children?.(payload);
+  }
+  const ContentDialog = loadControl('Dialogs/ContentDialog.svelte', {
+    uiStore, t: key => key, Button, FluentIcon() {}, CustomScrollViewer(payload, { children }) { children(payload); },
+  });
+  const ActionDialog = loadControl('Dialogs/ActionDialog.svelte', { uiStore, Button, ContentDialog });
+  const custom = props => render(ContentDialog, { props }).body;
+  const action = request => {
+    uiStore.dialogData = request;
+    return render(ActionDialog).body;
+  };
+  const footer = payload => payload.push('Dismiss');
+  const topRight = payload => payload.push('View release');
+  const standard = custom({ footer, topRight });
+  assert.match(standard, /View release[\s\S]*Dismiss/);
+  assert.doesNotMatch(standard, /WindowClose/);
+  assert.match(custom({}), /WindowClose/);
+  assert.match(custom({ footerStart: footer }), /WindowClose/);
+  assert.match(custom({ footer, hideFooter: true }), /WindowClose/);
+  assert.doesNotMatch(custom({ showCloseButton: false }), /WindowClose/);
+  const confirmButton = { text: 'Pause and switch' };
+  for (const text of ['Cancel', 'No', 'Review tracks', '取消']) {
+    const body = action({ confirmButton, cancelButton: { text } });
+    assert.ok(body.includes(text) && body.includes(confirmButton.text));
+    assert.doesNotMatch(body, /WindowClose/);
+  }
+  assert.match(action({ confirmButton }), /WindowClose/);
+  assert.match(action({ body: 'Notice' }), /WindowClose/);
+  assert.match(action({ cancelButton: { text: 'Cancel' }, hideFooter: true }), /WindowClose/);
 });
 
 test('mute and solo zero the fader and restore previous levels independently, including in Combine', async () => {

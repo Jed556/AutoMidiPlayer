@@ -38,7 +38,7 @@ export interface DiscoveryFeed {
   source: DiscoverySource;
   items: DiscoverySong[];
   cursor: string | null;
-  seenCursors: Set<string>;
+  pages: Map<string | null, { items: DiscoverySong[]; stale: boolean }>;
   stale: boolean;
   error: string;
 }
@@ -59,20 +59,31 @@ export function createDiscoveryFeeds(sources: DiscoverySource[], query: string):
     source,
     items: [],
     cursor: null,
-    seenCursors: new Set<string>(),
+    pages: new Map(),
     stale: false,
     error: '',
   }));
 }
 
-export function appendDiscoveryPage(feed: DiscoveryFeed, page: DiscoveryPage) {
+// A null cursor is the first page, not the absence of a retry.
+export function staleDiscoveryCursor(feed: DiscoveryFeed) {
+  for (const [cursor, page] of feed.pages) if (page.stale) return cursor;
+}
+
+export function appendDiscoveryPage(feed: DiscoveryFeed, page: DiscoveryPage, cursor = feed.cursor) {
   if (page.endpoints) feed.source.endpoints = page.endpoints;
-  const songs = new Map(feed.items.map(song => [song.id, song]));
-  for (const item of page.items) songs.set(item.id, discoverySong(feed.source, item));
+  // Replacing a cached page in place retains later pages and their pagination cursor.
+  if (page.stale && feed.pages.get(cursor)?.stale) return;
+  feed.pages.set(cursor, { items: page.items.map(item => discoverySong(feed.source, item)), stale: !!page.stale });
+  const songs = new Map<string, DiscoverySong>();
+  let last: string | null = null;
+  for (const [key, loaded] of feed.pages) {
+    last = key;
+    for (const song of loaded.items) songs.set(song.id, song);
+  }
   feed.items = [...songs.values()];
-  if (feed.cursor) feed.seenCursors.add(feed.cursor);
-  feed.cursor = page.nextCursor && !feed.seenCursors.has(page.nextCursor) ? page.nextCursor : null;
-  feed.stale ||= !!page.stale;
+  if (cursor === last) feed.cursor = page.nextCursor && !feed.pages.has(page.nextCursor) ? page.nextCursor : null;
+  feed.stale = staleDiscoveryCursor(feed) !== undefined;
 }
 
 /** Keep each catalog's order while giving every source a place in the first rows. */
