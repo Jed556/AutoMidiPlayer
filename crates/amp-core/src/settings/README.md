@@ -7,8 +7,8 @@
 | Player | `player` | Key delay, overlap behavior, auto-correction |
 | Audio | `audio` | Synth mode, SoundFonts, volume and normalization |
 | MIDI input | `input` | MIDI port and `pedalsEnabled` |
-| MIDI Transcription | `midiTranscription` | Processing device, CPU limit, GPU pacing, game protection and idle delay |
-| Hotkeys | `shortcuts` | `enabled`, `bindings` and `mouseStopClick` |
+| MIDI Transcription | `midiTranscription` | Model catalog refresh interval, processing device, CPU limit, GPU pacing, game protection and idle delay |
+| Hotkeys | `shortcuts` | `inApp` and `global` shortcuts |
 | New Song Defaults | `songDefaults` | Speed, transpose, note merging and song details |
 | MIDI Sources | `midiSources` | Ordered list of sources and their enabled status |
 | Style | `ui` | Theme, language, animation, scrolling and accent colors |
@@ -17,12 +17,18 @@
 | Locations | `locations` | Game paths, MIDI folder and scanning |
 | Storage | `storage` | Cache limits and cleanup |
 | Crash Reporting | `crashReporting` | Telemetry consent |
-| Alerts | `alerts` | Permission reminders |
+| Alerts | `alerts` | Local AI transcription and permission reminders |
 | Debug | `debug` | Debug mode and logging |
+
+`shortcuts.inApp` and `shortcuts.global` each store their own `enabled` flag and `bindings` list. In-app shortcuts work while Auto MIDI Player has focus. By default, Space toggles play/pause and the other general in-app playback actions are unassigned. Global shortcuts also work while another app has focus. AMP moves existing shortcuts and `mouseStopClick` into `shortcuts.global` on startup. If both layouts exist, each scoped value takes precedence, including disabled shortcuts and cleared bindings.
+
+`shortcuts.inApp.pianoRoll` stores zoom, seeking, scrolling and marker bindings for the piano roll. `shortcuts.inApp.sheet` stores zoom and fit-to-width bindings for the sheet view. Both lists use the same `shortcuts.inApp.enabled` switch as the general playback shortcuts. AMP supplies defaults for missing lists and preserves explicit empty lists and custom bindings.
 
 `settings.json` stores `accentColor`, `customAccentColor` and `useCustomAccentColor` under `ui`. The `ui` section in `state.json` holds scroll positions, the selected playlist, song sorting, Studio layout and playback progress.
 
 The conversion controls in Alerts share `midiTranscription.whenModelCanPause` and `midiTranscription.whenModelCannotPause` with MIDI Transcription. AMP stores no duplicate choices under `alerts`. Both default to `alwaysAsk`. Turning off `playbackProtection` preserves both choices and `resumeDelaySeconds` (120 by default).
+
+`midiTranscription.catalogRefreshInterval` accepts `everyOpen` (default), `10min`, `hourly`, `daily`, `weekly` or `manual`. When Transcription opens, AMP checks each catalog independently. Only a successful check starts a timed interval. AMP retries failed checks on the next visit unless automatic checks are disabled. **Refresh now** always bypasses the interval. App updates keep their own schedule under `updates.updateCheckFrequency`.
 
 `midiTranscription.preloadModels` defaults to `true`. Opening audio or returning to an unfinished draft can load the local model before Transcribe or Continue. The unused preload expires after one minute or on leaving Transcription. This switch is independent of `modelRetention`, which controls how long a model stays loaded after a job finishes or pauses. AMP stores no preload status in `state.json`.
 

@@ -44,6 +44,14 @@ cargo test --locked -p auto-midi-player --lib real_desktop_conversion -- --ignor
 node --test tests/converter.test.mjs tests/library.test.mjs tests/licenses.test.mjs
 ```
 
+## Model catalog refresh
+
+Use a temporary profile and inspect `Models/Default/last-check.json` after each visit to **Transcription**. A successful fetch has matching `lastAttempt` and `lastSuccess` timestamps and no error. The bundled manifest also works offline, so seeing three models alone cannot confirm a live fetch.
+
+On Windows, a profile without a saved interval started with **Every time Transcription opens**. Reopening Transcription two seconds after a successful check refreshed the Default catalog and both published test catalogs. Selecting **Daily** kept those timestamps on the next visit and after restarting AMP.
+
+With **Daily** selected, AMP recovered a cached HTTP 404 on the next visit. A failed published source retried on that visit while a second source with a recent success kept its cache. With a successful check from 20 minutes earlier, **Every Hour** reused the catalog and **Every 10 Minutes** fetched it. An immediate return kept the new timestamp. **Manual only** survived a restart and kept the failed record until **Models → Refresh now** succeeded. No weight files were downloaded.
+
 ## Windows model reader
 
 Run the following from the repository root on Windows with the default CPU build.

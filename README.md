@@ -44,7 +44,7 @@ See the [Support wiki page][wiki-support] for details on supported games, instru
 
 1. Launch the desktop app and finish setup. If an old AMP profile is found, you can choose to import it.
 2. Choose your game, instrument, input mode (such as **Keyboard**, **Chords**, **Frets**, or **Mixed** where supported), and layout. Make sure they match what you have open in the game.
-3. Add your **MIDI** (`.mid`, `.midi`) or **Guitar Pro** (`.gp`, `.gpx`, `.gp5`, `.gp4`, `.gp3`) files with the **+** button (**Import MIDI / Guitar Pro files**) in Songs, drag and drop files into the app, set a MIDI folder in Settings, or browse and download songs directly from **Discover** after adding sources under **Settings → MIDI Sources**.
+3. Add your **MIDI** (`.mid`, `.midi`) or **Guitar Pro** (`.gp`, `.gpx`, `.gp5`, `.gp4`, `.gp3`) files with the **+** button in Songs, drop them into AMP, or set a MIDI folder in Settings. You can also find songs in **Discover** or [turn a recording into MIDI](#transcribe-audio-to-midi).
 4. Open **Tracks** and keep the parts you want to play. A melody track is a good place to start!
 5. Turn on **Listen Mode** to hear the song through your speakers first. Adjust the key, transpose, speed, and note settings as needed.
 6. To play in-game, open the game's instrument, turn Listen Mode off, and press **Play**. AMP tries to focus the selected game on Windows, macOS, and X11; losing game focus pauses playback.
@@ -133,24 +133,30 @@ Live input works with Listen Mode or game output, including note velocity and su
 ### Desktop Conveniences
 
 * **System tray** - Choose whether minimizing or closing hides AMP to the tray. Use the tray menu to play/pause, skip ahead, reopen the window, or exit.
-* **Playback shortcuts** - Use configurable hotkeys and native media controls, including while the window is minimized. Availability depends on your desktop and its permissions.
+* **Playback shortcuts** - In **Settings → Hotkeys**, configure **In-app** and **Global** shortcuts independently. Space plays or pauses while the app has focus. Global shortcuts also work in the background, subject to desktop permissions.
+* **Piano Roll and Sheet shortcuts** - Customize each view under **Settings → Hotkeys → In-app**. Use Ctrl (⌘ on Mac) with **+** or **−** to zoom, or **0** to reset horizontal zoom in the piano roll or fit the sheet to the window. In Studio and Transcription, use Alt with the same keys for vertical zoom and fit. Marker shortcuts apply only in Studio. A lock marks fixed mouse gestures such as **Ctrl + Wheel** for zoom.
+* **Search settings** - Search by setting, description, or dropdown choice. Press Enter to jump to the first match, or use the arrow keys to pick a result. Escape clears the search.
 * **Make it yours** - Choose light, dark, or system theme, change the accent color, and switch between English and Simplified Chinese.
 * **Text wrapping** - As you resize the window, words slide between lines and Settings cards grow or shrink with them. Adjust **Settings → Style & Appearance → Animation Speed** to change the timing. **Off (Instant)** or your system’s reduced motion setting turns this effect off.
 * **Migration** - Import an existing legacy library and settings during setup when detected. Old-data cleanup is optional.
-* **System and diagnostics** - View system information, open logs, and adjust diagnostic settings from Settings when you need help with an issue.
+* **System and diagnostics** - Expand **Settings → System → System Details** to see your OS, architecture, and live service status. Collapse it for a rotating one-line summary. You can also open logs and adjust diagnostic settings in Settings.
 
 ![Customizing a playback shortcut, the accent color, the theme, and system tray behavior](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/readme/desktop.gif)
 
-### Transcribe a recording to MIDI
+### Transcribe Audio to MIDI
 
-1. Drop a recording into AMP or choose **Transcription → Open Audio**. Keep the original in place. A draft links to the file. MIDI and Guitar Pro drops still go to Songs.
-2. Choose **Models**. The app includes the transcription engine. **Download & Transcribe** installs just the selected model, with Medium selected initially. Once installed, choose **Transcribe** to work offline. Use recordings you have permission to transcribe. The Default models have [noncommercial terms](THIRD-PARTY-LICENSES.md) under **About → Licenses → AI Models**.
-3. Watch the piano roll fill in as batches finish. Use **Song** and **MIDI** beside the waveform to choose what you see. Use the mix slider above it to choose what you hear. Press **Play** at any time. If playback catches up with transcription, it waits and continues automatically as more MIDI becomes available. Press **Pause** to stay at that position. Original audio can play ahead.
-4. Review the tracks. Green Save icons mark what to keep. All tracks start selected. Mix, mute, solo and volume only affect preview. **Add to Songs** follows the song download folder preference. **Export MIDI** lets you choose a file.
+Have a recording but no MIDI? Drop it into AMP or choose **Transcribe → Open Audio**. Start with **Medium** or [compare minimum and recommended specs for each model][wiki-transcription-requirements] before you click **Download & Transcribe**. Once installed, the model works offline. By default, AMP starts loading it while preparing the waveform so you can get started sooner.
 
-Transcribe the recording again to add a new version to the same draft. You can combine tracks across versions. **Pause** and **Continue** work across restarts for models with recovery support. If you move the recording, use **Locate File**. By default, in-game songs and live MIDI pause supported transcriptions until five minutes after the last activity. Adjust this in **Settings → MIDI Transcription**.
+* **Listen as the notes appear** - Use the **Song / MIDI** slider to compare the recording with the detected notes. Slow down the preview to check a tricky passage.
+* **Pick up where you left off** - With any Default model, **Pause** and **Continue** work across restarts. Keep the original recording in place so your draft can find it.
+* **Compare versions** - Transcribe the same recording again with a different model or instrument selection. Like the piano from one version and the bass from another? **Combine** them into a new version.
+* **Keep the parts you want** - Green **Save** icons mark the tracks to include. Choose **Add to Songs** to play them in AMP or **Export MIDI** to save a separate file.
 
-Use **Models → Add Custom** for a [local model or provider](native/transcriber/README.md#local-model-add-ons) or a [published add-on](native/transcriber/README.md#published-models-and-hosted-conversion). AMP asks before uploading audio to a hosted provider. See the [transcription guide](native/transcriber/README.md) for formats, storage, performance and troubleshooting.
+Use recordings you have permission to transcribe. The [Default models][wiki-transcription-models] run on your device and have [noncommercial terms](THIRD-PARTY-LICENSES.md#notice-73f622ef0e26a8487a5d). AMP asks before uploading audio to a hosted provider.
+
+[Step through your first transcription](https://jed556.github.io/AutoMidiPlayer/#transcription) or see the [Transcription guide][wiki-transcription] for supported formats, custom models, and settings.
+
+![Opening a recording, watching notes appear, previewing the result, and adding selected tracks to Songs](https://raw.githubusercontent.com/Jed556/AutoMidiPlayer/pages/docs/readme/transcription.gif)
 
 ### Discover online MIDI
 
@@ -162,6 +168,7 @@ Discover combines songs from your connected MIDI catalogs. Identical files share
 * **Connect a source account** - Use the green plug to disconnect a source or the unplugged icon to reconnect. Sources that offer sign-in have an account icon beside the trash button. You can enter a source-issued app cookie or sign in on the source’s website when supported. The app keeps the session in your operating system’s credential store. Open the account dialog to check its status or remove it.
 * **Source priority** - Drag the numbered handles under **Settings → MIDI Sources** or focus a handle and use the up and down arrows. For each field, AMP checks enabled sources from top to bottom until it finds a usable value. Automatic matching uses the public Discover cache and published hashes without fetching extra previews.
 * **Downloads and artwork** - Downloads go to your MIDI library folder or the `MIDIs` folder in app data. AMP saves cover copies under `Album Art`.
+* **Clear Cache** - Under **Settings → Storage**, clear the WebView cache and move temporary Discover files to the Recycle Bin in one step. Automatic cleanup and the size limit apply only to Discover.
 * **Conflict handling & durability** - On a filename conflict, choose **Overwrite**, **Keep both** (adds a number), or **Cancel**. Downloaded songs stay intact across cache cleanup and app data resets and can be re-imported anytime.
 * **Build your own add-on** - Start with the [AMP Discovery Source Template][amp-source-template]. See [source account support](CONTRIBUTING.md#source-account-support) to add sign-in.
 
@@ -183,6 +190,8 @@ There is no guarantee that a game permits automated input or that using AMP will
 - [Disclaimer][wiki-disclaimer]
 - [Getting Started][wiki-getting-started]
 - [How To Use][wiki-how-to-use]
+  - [Transcription (Audio to MIDI)][wiki-transcription] · [Default models][wiki-transcription-models]
+  - [Transcription setup and troubleshooting](native/transcriber/README.md)
 - [How it Works][wiki-how-it-works]
 - [Support (Supported Games, Instruments, and Keyboards)][wiki-support]
 - [FAQ General][wiki-faq]
@@ -266,6 +275,9 @@ Special thanks to **[Lunaferlone](https://github.com/Lunaferlone)** for helping 
 [wiki-config]: https://github.com/Jed556/AutoMidiPlayer/wiki/Getting-Started#addding
 [wiki-macos-first-launch]: https://github.com/Jed556/AutoMidiPlayer/wiki/Getting-Started#macos-first-launch
 [wiki-how-to-use]: https://github.com/Jed556/AutoMidiPlayer/wiki/How-to-Use
+[wiki-transcription]: https://github.com/Jed556/AutoMidiPlayer/wiki/How-to-Use#transcription
+[wiki-transcription-models]: https://github.com/Jed556/AutoMidiPlayer/wiki/How-to-Use#transcription-models
+[wiki-transcription-requirements]: https://github.com/Jed556/AutoMidiPlayer/wiki/How-to-Use#transcription-requirements
 [wiki-chords]: https://github.com/Jed556/AutoMidiPlayer/wiki/How-to-Use#play-chords
 [wiki-guitar]: https://github.com/Jed556/AutoMidiPlayer/wiki/How-to-Use#play-guitar
 [wiki-how-it-works]: https://github.com/Jed556/AutoMidiPlayer/wiki/How-it-Works

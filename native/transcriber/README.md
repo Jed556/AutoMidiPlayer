@@ -2,13 +2,15 @@
 
 ## Transcription on desktop
 
-Choose **Transcription** below Studio, then **Open Audio**, or drop recordings anywhere in AMP. Mixed drops send MIDI and Guitar Pro files to Songs and preserve the target playlist. Each supported recording opens as a linked draft. Keep the source file available at its original path.
+Choose **Transcribe** below Studio, then **Open Audio**, or drop recordings anywhere in AMP. Mixed drops send MIDI and Guitar Pro files to Songs and preserve the target playlist. Each supported recording opens as a linked draft. Keep the source file available at its original path.
 
 Desktop packages include the local worker and a catalog. Model weights download separately. Use a recording you own or have permission to transcribe. See **About → Licenses → AI Models** for each model’s attribution and terms, including the Default models’ noncommercial license.
 
 The desktop decoder accepts MP3, WAV, AIFF, FLAC, Ogg Vorbis, Ogg Opus, AAC, M4A (AAC or ALAC) and WebM with Vorbis or Opus audio. WebM video frames are skipped. Opening a file never starts inference.
 
 **Models** lists Small, Medium (default) and Large. Click a name to choose a model, the download icon to install it, or the trash icon to remove an AMP-managed installation. A highlighted row marks the selection. **Download & Transcribe** installs the selected model and starts transcribing. If the model is already installed, choose **Transcribe**. Leave automatic instrument detection on or select the instruments to look for. The native job continues when you leave the page.
+
+On your first visit, the **Local AI transcription** dialog lets you check **Model requirements** or open **MIDI Transcription** settings. **Auto** uses a compatible GPU when available and the CPU otherwise. Click **Proceed** to continue. To see the reminder once per session, uncheck **Never show this again** first. You can turn it back on in **Settings → Alerts**.
 
 **Settings → MIDI Transcription → Preload models when opening audio** is on by default. AMP can load the selected local model while it prepares the waveform. Click **Transcribe** whenever you’re ready. A click during loading uses the work already in progress.
 
@@ -50,23 +52,27 @@ Opening Transcription checks the selected installed model in the background and 
 
 With a progressive model, the piano roll adds notes as the model confirms them. A dashed line marks how far you can play the MIDI. Your playback position can move independently of this limit, even during silence.
 
-The bottom player shows the percentage and a short status such as **Verifying** beside the version and source under the recording name. The **Transcribing** badge identifies the active version. If you switch to a different version, use the arrow in the page header to return to the running transcription. The header also shows warnings and **Locate File** when needed.
+On **Transcribe**, the bottom player shows the status, percentage and elapsed time under the recording name. The **Transcribing** badge identifies the active version. The page header shows warnings and **Locate File** when needed.
 
 Press **Play** even before the first batch is ready. When the mix includes MIDI, both sources wait together at the dashed line and resume from there as soon as the next section is ready. Press **Pause** while waiting to cancel automatic playback. Transcription keeps running.
 
 Choose **Song** at the left end of the mix slider in the bottom player to listen ahead. If you switch back to MIDI or seek beyond the dashed line, playback waits for transcription to reach your position. You can also seek back into the available section.
 
-The **Transcription** sidebar entry shows progress while you work elsewhere. Return to catch up on the latest notes. You can keep listening to a different version while AMP finishes transcribing. For a model that returns one final result, only the original recording is available until then.
+On other pages, hover over the progress ring beside **Auto MIDI Player** for details or click it to return to the active transcription. You can keep listening to a different version while AMP finishes transcribing. For a model that returns one final result, only the original recording is available until then.
 
 When the first notes appear, the right sidebar opens **Tracks**. You can switch back to **Instruments** without the next batch of notes changing your tab.
 
-Use the track faders, mute and solo during preview. A solo also silences instruments detected later. These controls affect listening only. Some models report 100% before delivering the last notes. Save, export and combine become available for the new version once AMP has validated and stored it.
+**Mute** silences a track and hides its notes from the piano roll and timeline. **Solo** does the same for all other instruments, including those detected later. Turn off Solo to restore the previous mix. The track cards stay available, and **Save** still controls which parts go into the MIDI.
+
+Some models report 100% before delivering the last notes. Save, export and combine become available for the new version once AMP has validated and stored it.
 
 ### Review a completed version
 
 Choose a version to the right of **Models** below the piano roll. Use AMP’s play, pause and volume controls. Seek with the waveform, piano roll or lower timeline.
 
 On **Transcription**, the bottom player replaces pedal, key and transpose controls with the mix slider. Click **Song** or **MIDI** at either end to hear that source alone, or drag between them. In narrow windows, a waveform icon represents **Song** and a music note represents **MIDI**. The initial mix is 50/50. If only one source is available, the slider shows that source and remembers your blend for when both are available again.
+
+Use the **Playback speed** menu or speed shortcuts to listen at 0.1× to 4×. Song and MIDI stay together at their original pitch. Each version remembers its own speed and starts with the recording’s preview speed, which defaults to 1×. Leaving **Transcription** returns the speed control to the active library song. Preview speed leaves the transcription process and exported MIDI unchanged.
 
 The **Song** and **MIDI** buttons to the left of the waveform control what you see without changing the mix. The accent color marks visible sources. With both on, a thin gap separates the recording above from the synthesized MIDI below. Turning off the last visible waveform switches to the other one.
 
@@ -76,13 +82,13 @@ On narrow windows, opening **Tracks** or **Instruments** folds the left navigati
 
 During transcription preview, **Previous** jumps to the start and **Next** stops at the end. **Loop** repeats the recording only when playback reaches the end of the song. It switches off when you leave Transcription. Previews use Listen Mode with Shuffle and Autoplay off. Your library playback settings stay unchanged.
 
-When you switch tabs, the small green button beside **Play** lets you pause and resume the transcription preview. The main **Play** button and the Space shortcut control your library song again. The seekbar follows the preview while it plays. If you start a Discovery preview, it takes over the small button. Return to **Transcription** to control your recording with the main button.
+When you switch tabs, the main **Play** button and the Space shortcut control your library song again. The seek bar follows the transcription preview while it plays. The small green button beside **Play** stays visible while you scrub or wait for more MIDI. Click it to pause the preview. The button then disappears. Return to **Transcription** and press **Play** to resume. A Discovery preview takes over the small button if you start one.
 
 Each transcription adds a version. Switch versions at the same playback position. In **Tracks**, adjust volume, mute or solo to audition parts. Each green Save icon includes that track in the output, even at zero volume. All tracks start enabled. The choices stay with each version. Select at least one track to save.
 
 Click **Combine** in **Tracks** to expand the completed versions of the same recording. The piano roll and timeline show their notes together. Click a track name to highlight it. Volume, mute and solo work across versions during this preview.
 
-Save starts off for every track in Combine. Turn on **Save** for tracks from at least two versions, such as the piano from V1 and the bass and drums from V2. Click **Combine** at the bottom to create a version with its own copy of those notes, or **Cancel** to return to the original mix and Save choices. Neither action changes the source versions. You can remove them later. Combining uses no model and keeps the same recording link.
+Combine starts with each version’s **Save** choices. Keep tracks from at least two versions selected, such as the piano from V1 and the bass and drums from V2. Click **Combine** at the bottom to create a version with its own copy of those notes, or **Cancel** to return to the original mix and Save choices. Neither action changes the source versions. You can remove them later. Combining uses no model and keeps the same recording link.
 
 ### Save the displayed version
 
@@ -95,7 +101,9 @@ Save starts off for every track in Combine. Turn on **Save** for tracks from at 
 - **About → Licenses → AI Models** lists the attribution, source and full terms for each default model, even offline.
 - **Settings → MIDI Transcription** controls the processing device and CPU thread limit. Auto uses half the available logical processors, with a minimum of one. Manual thread counts are capped at the current machine's capacity.
 - **Settings → Storage → Delete Models** shows how much space you can free before you confirm. AMP removes downloaded models and keeps drafts, manually added files and models needed for unfinished transcriptions. The storage chart includes everything in the Models folder, so some usage can remain.
-- AMP reads `Models/Default/manifest.json` under app data, starting with a bundled catalog when needed. When you open **Transcription**, AMP checks the release manifest in the background at most once a day. **Refresh now** bypasses that interval. An unavailable or incompatible release leaves the saved catalog usable. Checks fetch metadata only.
+- AMP reads `Models/Default/manifest.json` under app data, starting with a bundled catalog when needed. Checking a catalog fetches metadata only. An unavailable or incompatible release leaves the last working catalog usable.
+- By default, AMP checks the Default catalog and published model add-ons every time you open **Transcription**. Under **Settings → MIDI Transcription → Model catalog refresh interval**, you can also choose every 10 minutes, hourly, daily, weekly or **Manual only**. If the interval expires while the page is open, AMP waits until your next visit.
+- Each catalog starts its own wait after a successful check. If a check fails, AMP retries that catalog the next time you open **Transcription**, unless you selected **Manual only**. Use **Models → Refresh now** to check immediately with any setting.
 - Before installing model weights, AMP checks their length and SHA-256. It keeps revisions referenced by unfinished transcriptions. A matching file copied under its original catalog filename is verified in the background and stays user-managed. AMP never deletes those files.
 
 ### Local model add-ons
@@ -104,7 +112,7 @@ Open **Transcription → Models → Add Custom**. A local add-on works independe
 
 - **Choose file** links a standalone MuScriptor v1 GGUF or a JSON manifest. **Choose folder** opens its `manifest.json`. File entries name weights alongside the manifest. AMP checks compatibility, size and the declared SHA-256. A standalone GGUF gets a fingerprint on first use. Other architectures need a compatible local provider.
 - **Local API** connects to a program you start and trust. Enter a loopback address such as `http://127.0.0.1:8765`. AMP reads the service manifest. A local manifest can also list a service. Select its model and confirm the displayed address to connect. A changed address needs fresh approval. AMP never executes a command from a manifest.
-- AMP looks for JSON manifests and GGUF files in `Models` and add-on folders one level below it. Use **Settings → Locations → Transcription Models → Open Models Folder**. Each time you open **Transcription**, AMP rescans files and checks approved services independently of the daily Default release check. **Refresh now** also retries unavailable sources. No audio is sent during discovery. When you choose **Transcribe** or **Continue** for a local service, AMP sends normalized mono audio and job settings to that program. It receives no file paths or song library.
+- AMP looks for JSON manifests and GGUF files in `Models` and add-on folders one level below it. Use **Settings → Locations → Transcription Models → Open Models Folder**. Each time you open **Transcription**, AMP rescans files and checks approved services regardless of the catalog refresh interval. **Refresh now** also retries unavailable sources. No audio is sent during discovery. When you choose **Transcribe** or **Continue** for a local service, AMP sends normalized mono audio and job settings to that program. It receives no file paths or song library.
 - **Remove** unlinks the add-on and all its entries. It leaves the original files, completed reviews and the provider process intact. Link a removed file again with Add Custom. Resolve unfinished recoverable transcriptions before removing their add-on. Only a managed download has a trash action. Available model attribution appears under **About → Licenses → AI Models**.
 - A service can supply progressive notes or return a complete score. Pause, Stop, restart and instrument targeting are separate capabilities. After a restart, a compatible draft waits for **Continue**. Reopen it with the same recording, provider and model revision. A live-only preview may remain playable after an error even when the model cannot continue. A service manages its own CPU and GPU. AMP keeps the job connected while you switch views or minimize the window.
 
@@ -119,7 +127,7 @@ Use **Transcription → Models → Add Custom** and enter the public HTTPS URL o
 - **On this device** runs locally. The download button retrieves the selected GGUF. AMP checks the byte count, SHA-256 and MuScriptor format before installing it under `Models/Published` in a separate folder for each source. The trash button removes a managed installation. An unfinished transcription keeps the revision it needs.
 - **Hosted** shows the service host. Choosing **Transcribe** opens a confirmation with the recording, model, publisher, HTTPS destination and any supplied privacy and retention terms. Closing the dialog or choosing Cancel leaves the audio on your device. AMP asks again for every new upload. Recheck the destination when a catalog changes. Terms describe the publisher’s practices.
 - **Upload & Transcribe** sends transcription settings and the selected audio track as 16 kHz mono samples. File paths, video, other audio tracks and other drafts stay on your device. Local CPU and GPU settings do not control a hosted service. The service determines which controls and instrument choices are available.
-- **Manage sources** shows the saved catalog and any update error. Use **Retry** to recheck one source or **Refresh now** for all sources. Each approved catalog gets its own daily refresh check when you open **Transcription**. AMP checks provider availability on every visit, even when the catalog is cached. A missing or invalid release leaves the last working catalog available. Discovery and download requests never upload audio.
+- **Manage sources** shows the saved catalog and any update error. Use **Retry** to recheck one source or **Refresh now** for all sources. AMP checks provider availability on every visit, even when the catalog is cached. Discovery and download requests never upload audio.
 - Removing an approved source stops its checks and hides its models. It preserves downloaded files and completed results. Remove unwanted downloads before unlinking the source. An unfinished job must be resolved or explicitly discarded before unlinking. Model licenses and notices appear under **About → Licenses → AI Models**.
 
 #### After an interruption
@@ -136,7 +144,7 @@ The companion `amp-model-template` repository includes `examples/hosted.json` an
 
 | Symptom | What to check |
 | --- | --- |
-| Models shows a saved catalog | Open **Models → Refresh now** when connected. Installed local models and completed versions work without a catalog update. |
+| Models shows a saved catalog | Reopen **Transcription** when connected, or select **Models → Refresh now** to retry immediately. In **Manual only** mode, use **Refresh now**. Installed models and completed versions remain available. |
 | **Download & Transcribe** appears | AMP needs the selected revision. Select an installed model for offline work. A local API still needs its program running. |
 | Missing or incompatible transcription worker | Reinstall AMP or extract the entire portable ZIP to a new folder. Keep `amp-muscriptor.exe` beside the Windows app. A GGUF download cannot repair a missing worker. In development, run `pnpm build:transcriber`. |
 | Original audio unavailable | Choose **Locate File** and point to the same recording. A different file starts a separate draft. Completed versions can still play as MIDI. |
