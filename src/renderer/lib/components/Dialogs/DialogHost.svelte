@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
   import { uiStore } from '../../state/uiStore.svelte';
   import { easedDialogResize } from '../../actions/easedDialogResize';
   import { dialogBackdrop, dialogScaleIn, dialogScaleOut } from '../../utils/transitions';
@@ -47,7 +48,7 @@
   >
     <div
       class="dialog-box dialog-{uiStore.activeDialog}"
-      use:easedDialogResize={['fileIssues', 'sourceAccount', 'sourceHealth'].includes(uiStore.activeDialog ?? '')}
+      {@attach fromAction(easedDialogResize, () => ['fileIssues', 'sourceAccount', 'sourceHealth'].includes(uiStore.activeDialog ?? ''))}
       style={uiStore.dialogData?.dialogMaxWidth ? `max-width: ${uiStore.dialogData.dialogMaxWidth}px;` : undefined}
       in:dialogScaleIn|global
       out:dialogScaleOut|global

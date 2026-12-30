@@ -21,7 +21,7 @@
   });
 </script>
 
-<div class="rolling-counter {className}" class:accent>
+<div class={['rolling-counter', className, { accent }]}>
   {#key value}
     <span
       class="counter-digit"

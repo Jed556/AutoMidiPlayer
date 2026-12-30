@@ -589,10 +589,9 @@
   });
 </script>
 
-<div class="scrubber-bar" class:compact={!!preview} bind:this={scrubberContainer} onwheel={handleScrubberWheel}>
+<div class={['scrubber-bar', { compact: !!preview }]} bind:this={scrubberContainer} onwheel={handleScrubberWheel}>
   <div
-    class="canvas-wrap"
-    class:dragging={isDraggingViewport}
+    class={['canvas-wrap', { dragging: isDraggingViewport }]}
     bind:this={canvasWrap}
     onmousedown={handleCanvasMouseDown}
     onmousemove={handleCanvasMouseMove}
@@ -605,8 +604,7 @@
   <div class="zoom-controls-wrapper">
     <!-- Lock to Playhead Button -->
     <button
-      class="tool-btn lock-btn"
-      class:is-locked={isLockedToPlayhead}
+      class={['tool-btn lock-btn', { 'is-locked': isLockedToPlayhead }]}
       aria-pressed={isLockedToPlayhead}
       onclick={() => { isLockedToPlayhead = !isLockedToPlayhead; }}
       title={isLockedToPlayhead

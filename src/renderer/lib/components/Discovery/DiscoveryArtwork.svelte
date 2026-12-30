@@ -64,15 +64,14 @@
 </script>
 
 <div
-  class="artwork"
-  class:instant
+  class={['artwork', { instant }]}
   data-shape={dataShape}
   style:width={`${size}px`}
   style:height={`${size}px`}
   style:border-radius={`${radius}px`}
   aria-hidden="true"
 >
-  <span class="placeholder" class:hidden={loaded}>
+  <span class={['placeholder', { hidden: loaded }]}>
     <FluentIcon name="MusicNote2" size={iconSize} />
   </span>
   {#if src}
@@ -82,7 +81,7 @@
       alt=""
       decoding="async"
       draggable="false"
-      class:loaded
+      class={{ loaded }}
       onload={() => loaded = true}
       onerror={handleError}
     />

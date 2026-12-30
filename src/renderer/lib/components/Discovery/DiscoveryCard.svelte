@@ -51,7 +51,7 @@
   }
 </script>
 
-<article bind:this={card} class:selected class:flipping>
+<article bind:this={card} class={{ selected, flipping }}>
   <svg class="outline" aria-hidden="true"><rect x="1" y="1" pathLength="1" /></svg>
   <div class="face">
     <div class="card-head">
@@ -74,8 +74,8 @@
       <div class="stats">
         <button class="select" onclick={onselect} aria-label={[item.title, source.name, t('discover.details')].join(' · ')} aria-pressed={selected}>
           {#each variants.slice(0, variants.length > 2 ? 1 : 2) as variant (variant.source.id)}
-            {@const provider = variant.source}
-            <span class="source-icon" class:chosen={variants.length === 2 && provider.id === source.id}
+            {const provider = $derived(variant.source)}
+            <span class={['source-icon', { chosen: variants.length === 2 && provider.id === source.id }]}
               data-shape="source-icon" title={provider.name}>
               <DiscoverySourceIcon sourceId={provider.id} icon={provider.icon} size={16}
                 fallback={provider.verified ? 'ShieldCheckmark' : 'GlobeSearch'} />
@@ -102,7 +102,7 @@
       </button>
     {/if}
     {#if source.endpoints.preview && item.canPreview}
-      <button class="preview" class:active data-shape="preview" aria-label={previewLabel + ' · ' + item.title}
+      <button class={['preview', { active }]} data-shape="preview" aria-label={previewLabel + ' · ' + item.title}
         title={previewLabel} onclick={onpreview}><PlayPauseIcon playing={active} size={16} /></button>
     {/if}
   </div>

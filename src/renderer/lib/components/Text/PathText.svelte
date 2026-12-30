@@ -43,7 +43,7 @@
   });
 </script>
 
-<span bind:this={element} use:tooltip={path} aria-label={path}>{displayPath || path}</span>
+<span bind:this={element} {@attach tooltip(() => path)} aria-label={path}>{displayPath || path}</span>
 
 <style>
   span { display: block; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }

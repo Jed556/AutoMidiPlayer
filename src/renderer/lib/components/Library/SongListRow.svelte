@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
   import type { MidiFile } from '$shared/types/midi';
   import { t } from '../../i18n';
   import { popupScaleIn, popupScaleOut } from '../../utils/transitions';
@@ -85,14 +86,14 @@
   }
 
   function positionRowMenu(node: HTMLElement) {
-    const mounted = portal(node, document.body);
+    const unmount = portal(node);
     applyRowMenuLayout(node);
     const onResize = () => applyRowMenuLayout(node);
     window.addEventListener('resize', onResize);
     return {
       destroy() {
         window.removeEventListener('resize', onResize);
-        mounted.destroy();
+        unmount();
       }
     };
   }
@@ -114,15 +115,16 @@
 </script>
 
 <div
-  class="table-row"
+  class={['table-row', {
+    selected: isSelected,
+    current: isCurrentSong,
+    'drop-before': showDropBefore,
+    'drop-after': showDropAfter,
+    'is-drag-origin': isOrigin,
+    'is-playing-row': isActivelyPlaying,
+    'is-autoplay-row': isAutoplay
+  }]}
   data-vis-idx={visIndex}
-  class:selected={isSelected}
-  class:current={isCurrentSong}
-  class:drop-before={showDropBefore}
-  class:drop-after={showDropAfter}
-  class:is-drag-origin={isOrigin}
-  class:is-playing-row={isActivelyPlaying}
-  class:is-autoplay-row={isAutoplay}
   {onclick}
   {onpointerdown}
   {oncontextmenu}
@@ -154,7 +156,7 @@
           <EqualizerControl isPlaying={true} size={14} />
         </span>
       {:else}
-        <span class="index-display" class:accent={isCurrentSong}>
+        <span class={['index-display', { accent: isCurrentSong }]}>
           {displayIndex}
         </span>
       {/if}
@@ -179,7 +181,7 @@
       {/if}
     </div>
     <div class="title-artist-stack">
-      <span class="song-title" class:accent={isCurrentSong}>
+      <span class={['song-title', { accent: isCurrentSong }]}>
         <OverflowText text={song.title} hoverTarget=".table-row" showTooltip="overflow" followCursor={false} />
       </span>
       <span class="song-artist">
@@ -223,8 +225,7 @@
     <button
       bind:this={menuBtnEl}
       type="button"
-      class="menu-btn"
-      class:visible={isMenuOpen}
+      class={['menu-btn', { visible: isMenuOpen }]}
       onclick={onmenuclick}
       ondblclick={(e) => { e.stopPropagation(); e.preventDefault(); }}
       title={t('songs.moreOptions')}
@@ -237,7 +238,7 @@
         class="row-context-menu"
         role="menu"
         tabindex="-1"
-        use:positionRowMenu
+        {@attach fromAction(positionRowMenu)}
         in:rowMenuIn
         out:rowMenuOut
         onclick={(e) => e.stopPropagation()}

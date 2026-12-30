@@ -129,7 +129,7 @@
       type="button"
       class="key-page-nav theme-ghost-button"
       disabled={locked || (!wraps && currentPage !== null && effectivePage <= 0)}
-      use:tooltip={t('instrument.keyPagePreviousKey', { key: prevKey.toUpperCase() })}
+      {@attach tooltip(() => t('instrument.keyPagePreviousKey', { key: prevKey.toUpperCase() }))}
       onclick={() => stepPage(-1)}
     >
       <kbd class="key-page-cap">{prevKey.toUpperCase()}</kbd>
@@ -139,17 +139,16 @@
 
   <div class="key-page-tabs" role="tablist" aria-label={t('instrument.keyPages')}>
     {#each pages as page, index (page.id)}
-      {@const slot = pageSlots[index]}
-      {@const directKey = keyPages.mode !== 'relative' ? keyPages.directKeys?.[slot] : undefined}
-      {@const selected = currentPage === index}
+      {const slot = $derived(pageSlots[index])}
+      {const directKey = $derived(keyPages.mode !== 'relative' ? keyPages.directKeys?.[slot] : undefined)}
+      {const selected = $derived(currentPage === index)}
       <button
         type="button"
         role="tab"
-        class="key-page-tab"
-        class:active={selected}
+        class={['key-page-tab', { active: selected }]}
         aria-selected={selected}
         disabled={locked}
-        use:tooltip={t('instrument.keyPageSyncHint')}
+        {@attach tooltip(() => t('instrument.keyPageSyncHint'))}
         onclick={() => selectPage(index, false)}
       >
         {#if directKey}
@@ -169,7 +168,7 @@
       type="button"
       class="key-page-nav theme-ghost-button"
       disabled={locked || (!wraps && currentPage !== null && effectivePage >= pages.length - 1)}
-      use:tooltip={t('instrument.keyPageNextKey', { key: nextKey.toUpperCase() })}
+      {@attach tooltip(() => t('instrument.keyPageNextKey', { key: nextKey.toUpperCase() }))}
       onclick={() => stepPage(1)}
     >
       <span>{t('instrument.keyPageNext')}</span>
@@ -180,7 +179,7 @@
       type="button"
       class="key-page-nav theme-ghost-button"
       disabled={locked || pages.length <= 1}
-      use:tooltip={t('instrument.keyPageCycleKey', { key: cycleKey.toUpperCase() })}
+      {@attach tooltip(() => t('instrument.keyPageCycleKey', { key: cycleKey.toUpperCase() }))}
       onclick={() => stepPage(1)}
     >
       <span>{t('instrument.keyPageCycle')}</span>

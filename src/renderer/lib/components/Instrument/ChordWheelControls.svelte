@@ -671,15 +671,13 @@
       {#each wedges as wedge (wedge.index)}
         <path
           d={wedge.path}
-          class="wheel-wedge-bg"
-          class:empty={!wedge.name}
+          class={['wheel-wedge-bg', { empty: !wedge.name }]}
         />
       {/each}
 
       <!-- Smoothly Gliding Flat Accent Highlight Wedge -->
       <g
-        class="wheel-highlight-rotor"
-        class:hidden={targetRadialSlot === null}
+        class={['wheel-highlight-rotor', { hidden: targetRadialSlot === null }]}
         style:transform="rotate({highlightAngle}deg)"
       >
         <path
@@ -695,9 +693,10 @@
       <!-- Interactive Wedge Hit Targets & Labels (stay upright above rotor) -->
       {#each wedges as wedge (wedge.index)}
         <g
-          class="wheel-wedge-interactive"
-          class:active={targetRadialSlot === wedge.index}
-          class:disabled={!wedge.name}
+          class={['wheel-wedge-interactive', {
+            active: targetRadialSlot === wedge.index,
+            disabled: !wedge.name
+          }]}
           role="button"
           tabindex={wedge.name ? 0 : -1}
           aria-disabled={!wedge.name}
@@ -716,9 +715,10 @@
             <text
               x={wedge.labelX}
               y={wedge.labelY}
-              class="wheel-wedge-label"
-              class:long={wedge.name.length >= 4}
-              class:active={targetRadialSlot === wedge.index}
+              class={['wheel-wedge-label', {
+                long: wedge.name.length >= 4,
+                active: targetRadialSlot === wedge.index
+              }]}
               text-anchor="middle"
               dominant-baseline="central"
             >
@@ -764,9 +764,7 @@
         <g clip-path={`url(#${svgId}-soundhole-clip)`}>
           {#each hubStrings as str (str.index)}
             <g
-              class="wheel-string-group"
-              class:active={str.active}
-              class:muted={str.muted}
+              class={['wheel-string-group', { active: str.active, muted: str.muted }]}
               role="button"
               tabindex={str.muted ? -1 : 0}
               aria-disabled={str.muted}
@@ -789,25 +787,19 @@
               y1={str.y}
               x2={str.x2}
               y2={str.y}
-              class="wheel-string-line"
-              class:active={str.active}
-              class:muted={str.muted}
+              class={['wheel-string-line', { active: str.active, muted: str.muted }]}
             />
             <circle
               cx="0"
               cy={str.y}
               r="5.6"
-              class="wheel-string-badge"
-              class:active={str.active}
-              class:muted={str.muted}
+              class={['wheel-string-badge', { active: str.active, muted: str.muted }]}
             />
             <text
               x="0"
               y={str.y}
               dy="0.35em"
-              class="wheel-string-num"
-              class:active={str.active}
-              class:muted={str.muted}
+              class={['wheel-string-num', { active: str.active, muted: str.muted }]}
               text-anchor="middle"
             >
               {str.label}
@@ -827,7 +819,7 @@
         type="button"
         class="wheel-page-btn prev theme-ghost-button"
         disabled={locked}
-        use:tooltip={t('instrument.chordWheelPreviousKey', { key: wheel.pageKeys[0].toUpperCase() })}
+        {@attach tooltip(() => t('instrument.chordWheelPreviousKey', { key: wheel.pageKeys[0].toUpperCase() }))}
         onclick={() => setPage((page - 1 + wheel.pageCount) % wheel.pageCount, false)}
       >
         <kbd class="wheel-keycap">{wheel.pageKeys[0].toUpperCase()}</kbd>
@@ -839,12 +831,11 @@
           <button
             type="button"
             role="tab"
-            class="wheel-page-dot"
-            class:active={page === dotIndex}
+            class={['wheel-page-dot', { active: page === dotIndex }]}
             aria-selected={page === dotIndex}
             aria-label={t('instrument.chordWheelPage', { page: dotIndex + 1, count: wheel.pageCount })}
             disabled={locked}
-            use:tooltip={t('instrument.chordWheelPage', { page: dotIndex + 1, count: wheel.pageCount })}
+            {@attach tooltip(() => t('instrument.chordWheelPage', { page: dotIndex + 1, count: wheel.pageCount }))}
             onclick={() => setPage(dotIndex, false)}
           >
             <span class="dot-core"></span>
@@ -856,7 +847,7 @@
         type="button"
         class="wheel-page-btn next theme-ghost-button"
         disabled={locked}
-        use:tooltip={t('instrument.chordWheelNextKey', { key: wheel.pageKeys[1].toUpperCase() })}
+        {@attach tooltip(() => t('instrument.chordWheelNextKey', { key: wheel.pageKeys[1].toUpperCase() }))}
         onclick={() => setPage((page + 1) % wheel.pageCount, false)}
       >
         <span>{t('instrument.chordWheelNext')}</span>
@@ -873,7 +864,7 @@
           type="button"
           class="wheel-page-btn wheel-timbre-btn theme-ghost-button"
           disabled={locked}
-          use:tooltip={t('instrument.guitarSyncModeHint')}
+          {@attach tooltip(() => t('instrument.guitarSyncModeHint'))}
           onclick={toggleMode}
         >
           {#if wheel.modeKey}
@@ -908,7 +899,7 @@
           type="button"
           class="wheel-page-btn wheel-timbre-btn theme-ghost-button"
           disabled={locked}
-          use:tooltip={timbreButtonTooltip}
+          {@attach tooltip(() => timbreButtonTooltip)}
           onclick={toggleTimbre}
         >
           <kbd class="wheel-keycap">{timbreKeyLabel}</kbd>
@@ -927,7 +918,7 @@
         />
       </div>
       <div class="wheel-sync">
-        <span use:tooltip={timbreSyncTooltip}>{t('instrument.guitarSyncTimbre')}</span>
+        <span {@attach tooltip(() => timbreSyncTooltip)}>{t('instrument.guitarSyncTimbre')}</span>
         <Dropdown
           variant="ghost"
           animateWidth
@@ -948,7 +939,7 @@
         type="button"
         class="wheel-strum-btn theme-ghost-button"
         aria-label={strumUpLabel}
-        use:tooltip={strumUpLabel}
+        {@attach tooltip(() => strumUpLabel)}
         onclick={() => strumStrings('up')}
       >
         <span class="wheel-keycap wheel-strum-cap" aria-hidden="true">
@@ -962,7 +953,7 @@
         type="button"
         class="wheel-strum-btn theme-ghost-button"
         aria-label={strumDownLabel}
-        use:tooltip={strumDownLabel}
+        {@attach tooltip(() => strumDownLabel)}
         onclick={() => strumStrings('down')}
         oncontextmenu={(e) => {
           e.preventDefault();

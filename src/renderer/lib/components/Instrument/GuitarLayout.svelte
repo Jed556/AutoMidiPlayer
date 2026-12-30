@@ -142,9 +142,11 @@
       aria-label={t("instrument.chordWheelAvailableChords")}
     >
       {#each instrument.chords?.slice(0, accessibleChords) ?? [] as item, index}<span
-          class:active={performing
-            ? highlightedChords.has(index)
-            : previewHighlights.includes(item.name)}>{item.name}</span
+          class={{
+            active: performing
+              ? highlightedChords.has(index)
+              : previewHighlights.includes(item.name)
+          }}>{item.name}</span
         >{/each}
     </div>
   {/if}
@@ -161,8 +163,7 @@
     >
       <span class="string-header">{t("instrument.guitarString")}</span>
       {#each Array.from({ length: count + 1 }, (_, fret) => fret) as fret}<span
-          class="fret-number"
-          class:marked={[3, 5, 7, 9, 12, 15, 17, 19, 21, 24].includes(fret)}
+          class={['fret-number', { marked: [3, 5, 7, 9, 12, 15, 17, 19, 21, 24].includes(fret) }]}
           >{fret}</span
         >{/each}
       {#each tuning as open, string}
@@ -171,9 +172,7 @@
         >
         {#each Array.from({ length: count + 1 }, (_, fret) => fret) as fret}
           <span
-            class="fret-cell"
-            class:nut={fret === 0}
-            class:active={activeCells.has(`${string}/${fret}`)}
+            class={['fret-cell', { nut: fret === 0, active: activeCells.has(`${string}/${fret}`) }]}
             title={`${noteName(open + fret)} · ${t("instrument.guitarFret", { fret })}`}
           >
             {#if activeCells.has(`${string}/${fret}`)}<span class="finger"

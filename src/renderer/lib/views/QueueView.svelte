@@ -184,7 +184,7 @@
     }}
   >
     {#snippet emptyContent()}
-      {@const filteredOut = search.active && (playbackStore.queue.length > 0 || playbackStore.autoplayQueue.length > 0)}
+      {const filteredOut = $derived(search.active && (playbackStore.queue.length > 0 || playbackStore.autoplayQueue.length > 0))}
       <ViewEmptyState icon="MusicNote2" title={t(filteredOut ? 'discover.noResults' : 'queue.emptyTitle')}
         description={t(filteredOut ? 'queue.filterHint' : 'queue.emptyHint')} />
     {/snippet}

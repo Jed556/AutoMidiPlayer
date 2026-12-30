@@ -24,8 +24,12 @@
   }
 </script>
 
-<div class="instrument-layout" class:sky={layoutStyle === 'sky'} class:genshin={layoutStyle === 'genshin'}
-  class:heartopia={layoutStyle === 'heartopia'} class:drums={layoutStyle === 'drums'}
+<div class={['instrument-layout', {
+  sky: layoutStyle === 'sky',
+  genshin: layoutStyle === 'genshin',
+  heartopia: layoutStyle === 'heartopia',
+  drums: layoutStyle === 'drums'
+}]}
   style:--columns={columns} style:--heartopia-columns={heartopiaColumns} style:--heartopia-width={`${heartopiaWidth}px`}>
   {#each rows as row, rowIndex}
     <div class="instrument-row-group">
@@ -35,8 +39,10 @@
     <div class="instrument-row">
       {#each row as key}
         {#if key}
-          <button type="button" class="instrument-key" class:sharp={key.sharp}
-            class:active={activePitches.has(key.pitch)} onclick={() => onplay(key.pitch)}
+          <button type="button" class={['instrument-key', {
+            sharp: key.sharp,
+            active: activePitches.has(key.pitch)
+          }]} onclick={() => onplay(key.pitch)}
             aria-label={`${key.note}${key.label ? ` (${bindingLabel(key.label)})` : ''}`} title={key.note}>
             {#if layoutStyle === 'sky'}
               <span class="key-binding">{bindingLabel(key.label)}</span>

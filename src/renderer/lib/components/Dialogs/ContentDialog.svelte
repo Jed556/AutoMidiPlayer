@@ -56,7 +56,7 @@
   const closeVisible = $derived(showCloseButton ?? (hideFooter || !footer));
 </script>
 
-<div class="content-dialog {className}" class:large-dialog={size === 'large'}>
+<div class={['content-dialog', className, { 'large-dialog': size === 'large' }]}>
   <div class="dialog-header">
     <div class="title-wrap">
       {#if showBackButton && onBack}

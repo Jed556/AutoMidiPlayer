@@ -1,4 +1,3 @@
-import type { Action } from 'svelte/action';
 import { onDestroy } from 'svelte';
 import { createFrameResizeObserver } from '../utils/frameResizeObserver';
 import { notificationCenter, type ToastPositionOffset } from '../ui/notificationCenter.svelte';
@@ -17,28 +16,23 @@ export interface ToastOffsetActionOptions extends ToastPositionOffset {
   extraMargin?: number;
 }
 
-/**
- * Svelte action to set a custom toast position offset based on a DOM element
- * (e.g. `<div class="inst-bottom-bar" use:toastOffset>`).
- * Automatically adjusts if the element resizes, and resets the offset when destroyed.
- */
-export const toastOffset: Action<HTMLElement, ToastOffsetActionOptions | undefined> = (node, options) => {
+/** Keep toasts above the attached element until it unmounts. */
+export function toastOffset(node: HTMLElement, options?: ToastOffsetActionOptions) {
   const id = `toast-action-${Math.random().toString(36).slice(2, 8)}`;
-  let currentOptions = options;
 
   function computeAndApply() {
-    const isAuto = currentOptions?.auto ?? (currentOptions?.bottom === undefined);
+    const isAuto = options?.auto ?? (options?.bottom === undefined);
     if (isAuto) {
       const measuredHeight = node.offsetHeight ||
         (typeof window !== 'undefined' ? parseFloat(window.getComputedStyle(node).minHeight) || 0 : 0);
-      const extra = currentOptions?.extraMargin || 0;
+      const extra = options?.extraMargin || 0;
       const offset: ToastPositionOffset = {
-        ...currentOptions,
+        ...options,
         bottom: (measuredHeight > 0 ? measuredHeight : 52) + extra
       };
       notificationCenter.setToastOffset(offset, id);
     } else {
-      notificationCenter.setToastOffset(currentOptions || {}, id);
+      notificationCenter.setToastOffset(options || {}, id);
     }
   }
 
@@ -52,17 +46,11 @@ export const toastOffset: Action<HTMLElement, ToastOffsetActionOptions | undefin
     ro.observe(node);
   }
 
-  return {
-    update(newOptions) {
-      currentOptions = newOptions;
-      computeAndApply();
-    },
-    destroy() {
-      ro?.disconnect();
-      notificationCenter.resetToastOffset(id);
-    }
+  return () => {
+    ro?.disconnect();
+    notificationCenter.resetToastOffset(id);
   };
-};
+}
 
 /**
  * Helper to set custom toast position offset for the lifetime of a component.

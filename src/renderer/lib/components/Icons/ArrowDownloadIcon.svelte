@@ -10,6 +10,7 @@
 
 <script lang="ts">
   import { prefersReducedMotion } from 'svelte/motion';
+  import { fromAction } from 'svelte/attachments';
   import { animationStore } from '../../state/animationStore.svelte';
   import { downloadMotion } from './downloadMotion';
 
@@ -32,7 +33,7 @@
 
 <!-- Same paths and stroke timing as the download button on AMP's website. -->
 <svg
-  use:downloadMotion={{ hovered, trigger, reduced }}
+  {@attach fromAction(downloadMotion, () => ({ hovered, trigger, reduced }))}
   width={size} height={size} viewBox="0 0 24 24"
   class="fluent-system-icon download-icon {className}" {style} style:--drop={duration + 's'}
   fill="none" stroke="currentColor" stroke-width={filled ? 2.5 : 2}

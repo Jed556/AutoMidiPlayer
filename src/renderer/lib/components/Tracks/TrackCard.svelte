@@ -92,11 +92,10 @@
   </GradientSweep>
 {/snippet}
 
-<div class="track-item" class:muted={isMuted} use:measureTrack={() => first}>
+<div class={['track-item', { muted: isMuted }]} {@attach node => measureTrack(node, () => first)}>
 
   <div
-    class="track-card"
-    class:active-glow={isTrackSounding}
+    class={['track-card', { 'active-glow': isTrackSounding }]}
     role="button"
     tabindex="0"
     aria-expanded={isExpanded}
@@ -109,9 +108,7 @@
 
       <div class="track-identity">
         <button
-          class="fluent-switch"
-          class:checked={!isMuted}
-          class:interacted
+          class={['fluent-switch', { checked: !isMuted, interacted }]}
           onclick={(e) => {
             e.stopPropagation();
             onmute(trackIndex, !isMuted);
@@ -171,10 +168,9 @@
 </div>
 
 {#snippet details()}
-  {@const { timing, pitch } = trackDetails(track, playbackStore.durationSeconds)}
+  {const { timing, pitch } = $derived(trackDetails(track, playbackStore.durationSeconds))}
   <div
-    class="accordion-track"
-    class:expanded={isExpanded && open > 0}
+    class={['accordion-track', { expanded: isExpanded && open > 0 }]}
     inert={!isExpanded}
     style:grid-template-rows={`${open}fr`}
   >

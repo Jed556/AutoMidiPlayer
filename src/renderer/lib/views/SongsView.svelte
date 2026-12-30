@@ -328,8 +328,7 @@
         </div>
       {/if}
       <div
-        class="hero-artwork-layer hero-artwork-curr"
-        class:artwork-sweep-in={previousPlaylist !== null}
+        class={['hero-artwork-layer hero-artwork-curr', { 'artwork-sweep-in': previousPlaylist !== null }]}
         style="background: {playlist.gradient};"
       >
         <FluentIcon class="playlist-cover-icon" name={playlist.icon} filled={true} />
@@ -343,14 +342,14 @@
           {@render playlistDetails(previousPlaylist)}
         </div>
       {/if}
-      <div class="hero-info-layer hero-info-curr" class:artwork-sweep-in={previousPlaylist !== null}>
+      <div class={['hero-info-layer hero-info-curr', { 'artwork-sweep-in': previousPlaylist !== null }]}>
         {@render playlistDetails(playlist)}
       </div>
     </div>
   </div>
 
   <!-- Action Bar: icon-only playback, search & filter buttons -->
-  <div class="action-bar" class:sort-menu-open={sortMenuOpen || sortMenuExiting}>
+  <div class={['action-bar', { 'sort-menu-open': sortMenuOpen || sortMenuExiting }]}>
     <div class="action-left">
       <button
         type="button"
@@ -375,8 +374,7 @@
         class="sticky-title-sweep"
       >
         <span
-          class="sticky-playlist-title"
-          class:is-scrolled={isScrolled}
+          class={['sticky-playlist-title', { 'is-scrolled': isScrolled }]}
           role="button"
           tabindex="0"
           onclick={scrollToTop}
@@ -393,7 +391,7 @@
     </div>
 
     <!-- Right: Custom Playlist Actions, Ghost Import, Ghost Refresh, Ghost Search, Ghost Filter -->
-    <div class="action-right" class:expand-right={animationStore.searchExpansionDirection === 'right'}>
+    <div class={['action-right', { 'expand-right': animationStore.searchExpansionDirection === 'right' }]}>
       {#if isCustomPlaylist && currentPlaylist}
         <button
           type="button"

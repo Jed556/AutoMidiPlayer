@@ -331,15 +331,16 @@
       </div>
       <ol class="step-progress" aria-label={t('onboarding.progress')}>
         {#each allPages as pageKey (pageKey)}
-          {@const isSkipped = isPageSkipped(pageKey)}
-          {@const activeIndex = pages.indexOf(pageKey)}
+          {const isSkipped = $derived(isPageSkipped(pageKey))}
+          {const activeIndex = $derived(pages.indexOf(pageKey))}
           <li
-            class="step-progress-item"
-            class:shrunk={isSkipped}
-            class:completed={!isSkipped && activeIndex < effectiveStep}
-            class:active={!isSkipped && activeIndex === effectiveStep}
-            class:unreached={!isSkipped && activeIndex > effectiveStep}
-            class:clickable={!isSkipped && activeIndex < effectiveStep && !busy && !animating}
+            class={['step-progress-item', {
+              shrunk: isSkipped,
+              completed: !isSkipped && activeIndex < effectiveStep,
+              active: !isSkipped && activeIndex === effectiveStep,
+              unreached: !isSkipped && activeIndex > effectiveStep,
+              clickable: !isSkipped && activeIndex < effectiveStep && !busy && !animating
+            }]}
             aria-current={!isSkipped && activeIndex === effectiveStep ? 'step' : undefined}
             aria-hidden={isSkipped ? 'true' : undefined}
           >
@@ -370,8 +371,7 @@
   <div class="setup-layout">
     <div class="setup-content">
       <div
-        class="step-viewport"
-        class:is-animating={animating}
+        class={['step-viewport', { 'is-animating': animating }]}
         bind:this={stepViewport}
         inert={animating}
       >
@@ -400,8 +400,7 @@
             <div class="migration-options" role="radiogroup" aria-label={t('onboarding.migrationTitle')}>
               <button
                 type="button"
-                class="migration-card"
-                class:selected={migrationChoice === 'migrate'}
+                class={['migration-card', { selected: migrationChoice === 'migrate' }]}
                 onclick={() => {
                   migrationChoice = 'migrate';
                   if (legacyStatus.midiFolder && !draft.midiFolder) {
@@ -438,8 +437,7 @@
 
               <button
                 type="button"
-                class="migration-card"
-                class:selected={migrationChoice === 'fresh'}
+                class={['migration-card', { selected: migrationChoice === 'fresh' }]}
                 onclick={() => {
                   migrationChoice = 'fresh';
                 }}
@@ -538,7 +536,7 @@
               {#if isLegacyDetected}
                 <div>
                   <dt>{t('onboarding.migrationModeLabel')}</dt>
-                  <dd class="migration-mode-badge" class:is-migrate={migrationChoice === 'migrate'}>
+                  <dd class={['migration-mode-badge', { 'is-migrate': migrationChoice === 'migrate' }]}>
                     {migrationChoice === 'migrate' ? t('onboarding.migrationModeMigrated') : t('onboarding.migrationModeFresh')}
                     {#if migrationChoice === 'migrate' && legacyStatus.songCount > 0}
                       · {t('onboarding.foundSongs', { count: legacyStatus.songCount })}
@@ -577,7 +575,7 @@
           <FluentIcon name="ChevronLeft" size={16} />
           {t('onboarding.previous')}
         </Button>
-        <div class="skip-availability" class:available={canSkip} inert={!canSkip} aria-hidden={!canSkip}>
+        <div class={['skip-availability', { available: canSkip }]} inert={!canSkip} aria-hidden={!canSkip}>
           <Button
             variant="secondary"
             class="skip-btn"

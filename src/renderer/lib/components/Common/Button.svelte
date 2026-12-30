@@ -60,7 +60,7 @@
 
 <button
   type="button"
-  use:tooltip={title || undefined}
+  {@attach tooltip(() => title || undefined)}
   {disabled}
   {id}
   {role}
@@ -70,9 +70,14 @@
   aria-controls={ariaControls}
   aria-activedescendant={ariaActiveDescendant}
   aria-pressed={pressed}
-  class="fluent-btn variant-{variant} color-{colorMode} size-{effectiveSize} {active ? 'is-active' : ''} {customClass}"
-  class:theme-ghost-button={variant === 'ghost' || variant === 'ghost-dimmed'}
-  class:ghost-dimmed={variant === 'ghost-dimmed'}
+  class={[
+    'fluent-btn', `variant-${variant}`, `color-${colorMode}`, `size-${effectiveSize}`, customClass,
+    {
+      'is-active': active,
+      'theme-ghost-button': variant === 'ghost' || variant === 'ghost-dimmed',
+      'ghost-dimmed': variant === 'ghost-dimmed'
+    }
+  ]}
   {onclick}
   {onkeydown}
   onpointerenter={() => hovered = true}

@@ -109,7 +109,7 @@
   class="playlist-dialog"
   onClose={() => uiStore.closeDialog()}
 >
-  <div class="playlist-form" class:no-motion={animationStore.isOff}>
+  <div class={['playlist-form', { 'no-motion': animationStore.isOff }]}>
     <div class="preview-card">
       <div class="preview-art" style="background: {selectedTheme.gradient};">
         <!-- Mount artwork in its final state so playback and theme icons don't animate on selection. -->
@@ -167,11 +167,10 @@
       <div class="section-label">{t('playlists.iconLabel')}</div>
       <div class="icon-grid" role="radiogroup" aria-label={t('playlists.iconLabel')}>
         {#each PLAYLIST_ICONS as iconName (iconName)}
-          {@const active = selectedIcon === iconName}
+          {const active = $derived(selectedIcon === iconName)}
           <button
             type="button"
-            class="icon-choice"
-            class:active
+            class={['icon-choice', { active }]}
             title={iconName}
             aria-label={iconName}
             aria-checked={active}

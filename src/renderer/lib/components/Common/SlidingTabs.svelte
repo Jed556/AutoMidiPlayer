@@ -52,15 +52,15 @@
   }
 </script>
 
-<div class="sliding-tabs" class:divider={divider && variant === 'underline'} class:pill={variant === 'pill'}
+<div class={['sliding-tabs', { divider: divider && variant === 'underline', pill: variant === 'pill' }]}
   role="tablist" aria-label={label}
   style:--tab-index={activeIndex} style:--tab-count={tabs.length}>
   {#each tabs as tab, index (tab.id)}
-    <button type="button" class="tab-btn" class:active={value === tab.id}
+    <button type="button" class={['tab-btn', { active: value === tab.id }]}
       id={idPrefix ? `${idPrefix}-${tab.id}` : undefined}
       role="tab" aria-selected={value === tab.id} aria-controls={panelId}
       aria-label={tab.count !== undefined ? `${tab.label} (${tab.count})` : tab.label}
-      tabindex={value === tab.id ? 0 : -1} use:tooltip={variant === 'pill' ? tab.title : (tab.title ?? tab.label)} {disabled}
+      tabindex={value === tab.id ? 0 : -1} {@attach tooltip(() => variant === 'pill' ? tab.title : (tab.title ?? tab.label))} {disabled}
       onclick={() => onselect(tab.id)} onkeydown={event => handleKeydown(event, index)}>
       {#if tab.icon}<FluentIcon name={tab.icon} size={14} />{/if}
       <span class="tab-label">{tab.label}{#if tab.count !== undefined}<span class="tab-count">{tab.count}</span>{/if}</span>

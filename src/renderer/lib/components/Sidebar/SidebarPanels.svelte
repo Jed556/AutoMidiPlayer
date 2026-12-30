@@ -54,7 +54,7 @@
   });
 </script>
 
-<div class="panel-viewport" bind:this={viewport} class:sliding={first !== last}>
+<div class={['panel-viewport', { sliding: first !== last }]} bind:this={viewport}>
   <div class="panel-strip" bind:this={strip} style:--tab-index={index}>
     {#each tabs as tab, i (tab.id)}
       <div class="panel" inert={i !== index}>

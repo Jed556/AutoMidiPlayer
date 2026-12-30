@@ -146,7 +146,7 @@
     {#if prefs.gameFocus === 'throttle'}
       <div class="control" data-search-options={optionText(speedOptions)}>
         <WrappingText text={t('converter.speed')} />
-        <div class:auto-speed={prefs.backgroundSpeed === null}>
+        <div class={{ 'auto-speed': prefs.backgroundSpeed === null }}>
           <Dropdown width="100%" portalMenu ariaLabel={t('converter.speed')}
             value={prefs.backgroundSpeed === null ? 'auto' : 'manual'}
             options={speedOptions}

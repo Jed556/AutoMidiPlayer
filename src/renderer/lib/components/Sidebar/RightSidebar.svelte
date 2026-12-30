@@ -9,11 +9,11 @@
   const toggleLabel = $derived(t(collapsed ? 'studio.expandSidebar' : 'studio.collapseSidebar'));
 </script>
 
-<aside class="right-sidebar" class:collapsed class:unavailable={!available} inert={!available} aria-label={label}>
+<aside class={['right-sidebar', { collapsed, unavailable: !available }]} inert={!available} aria-label={label}>
   <button class="sidebar-gutter" data-tooltip-position="right" onclick={ontoggle}
     title={toggleLabel} aria-label={toggleLabel} aria-expanded={!collapsed}>
     <span class="gutter-line top"></span>
-    <span class="gutter-chevron" class:collapsed aria-hidden="true"><FluentIcon name="ChevronRight" size={13} /></span>
+    <span class={['gutter-chevron', { collapsed }]} aria-hidden="true"><FluentIcon name="ChevronRight" size={13} /></span>
     <span class="gutter-line bottom"></span>
   </button>
   <div class="sidebar-container">

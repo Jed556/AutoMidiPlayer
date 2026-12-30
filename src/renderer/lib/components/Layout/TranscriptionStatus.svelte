@@ -32,14 +32,13 @@
   {#if status}
     <button
       type="button"
-      class="transcription-status theme-ghost-button"
-      class:color-danger={status.interrupted}
+      class={['transcription-status theme-ghost-button', { 'color-danger': status.interrupted }]}
       disabled={!current}
-      use:tooltip={current ? { text: detail, position: 'bottom', followCursor: false } : null}
+      {@attach tooltip(() => current ? { text: detail, position: 'bottom', followCursor: false } : null)}
       aria-label={t('converter.convert') + ' · ' + detail}
       onclick={() => converterStore.openTranscription()}
     >
-      <span class="status-content" class:working={current?.working}>
+      <span class={['status-content', { working: current?.working }]}>
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
           <circle cx="8" cy="8" r="6" opacity="0.28" />
           <circle class="arc" cx="8" cy="8" r="6" pathLength="100" transform="rotate(-90 8 8)"

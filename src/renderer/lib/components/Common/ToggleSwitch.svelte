@@ -33,11 +33,10 @@
   }
 </script>
 
-<div class="toggle-container {disabled ? 'is-disabled' : ''}" class:switch-right={position === 'right'} use:tooltip={title || undefined}>
+<div class={['toggle-container', { 'is-disabled': disabled, 'switch-right': position === 'right' }]} {@attach tooltip(() => title || undefined)}>
   <button
     type="button"
-    class="switch-pill {checked ? 'is-checked' : ''}"
-    class:interacted={hasInteracted}
+    class={['switch-pill', { 'is-checked': checked, interacted: hasInteracted }]}
     disabled={disabled}
     onclick={toggle}
     role="switch"

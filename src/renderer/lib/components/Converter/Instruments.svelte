@@ -58,7 +58,7 @@
   }
 </script>
 
-<div class="sidebar-tabs" class:available>
+<div class={['sidebar-tabs', { available }]}>
   <div class="selector" inert={!available}>
     <div class="clip">
       <SlidingTabs {tabs} label={t('converter.targets')} value={panel} onselect={id => panel = id} />

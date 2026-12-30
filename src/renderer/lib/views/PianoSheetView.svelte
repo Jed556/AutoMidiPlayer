@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { Tween, prefersReducedMotion } from 'svelte/motion';
   import { cubicOut } from 'svelte/easing';
+  import { fromAction } from 'svelte/attachments';
   import { animationStore } from '../state/animationStore.svelte';
   import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
   import { playbackStore } from '../state/playbackStore.svelte';
@@ -172,7 +173,7 @@
 <svelte:window onkeydown={handleSheetKey} />
 
 <div class="piano-sheet-view">
-  <div class="top-controls-wrap" class:ready bind:clientWidth={toolbarWidth}
+  <div class={['top-controls-wrap', { ready }]} bind:clientWidth={toolbarWidth}
     style:--wrap={wrap.current} style:--expansion={cubicOut(wrap.current)}>
     <div class="format-controls divided" bind:offsetWidth={formatWidth}>
       <label class="control-field">
@@ -205,8 +206,8 @@
       </div>
     </div>
 
-    <div class="step-window" class:compact={toolbar.compact}>
-      <div class="step-controls-row" class:lower={positions.onLowerRow}
+    <div class={['step-window', { compact: toolbar.compact }]}>
+      <div class={['step-controls-row', { lower: positions.onLowerRow }]}
         style:transform={`translateX(${positions.onLowerRow ? positions.lower : positions.upper}px)`}>
         <div class="split-size-group divided" bind:offsetWidth={splitWidth}
           role="group" aria-label={t('sheet.splitSize')} title={t('sheet.splitSizeTooltip')}>
@@ -246,7 +247,7 @@
         </div>
       </div>
       {#if wrap.current > 0 && wrap.current < 1}
-        <div class="step-controls-row" inert aria-hidden="true" use:mirrorControls class:lower={!positions.onLowerRow}
+        <div class={['step-controls-row', { lower: !positions.onLowerRow }]} inert aria-hidden="true" {@attach fromAction(mirrorControls)}
           style:transform={`translateX(${positions.onLowerRow ? positions.upper : positions.lower}px)`}></div>
       {/if}
     </div>

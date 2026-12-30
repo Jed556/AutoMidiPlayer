@@ -29,7 +29,7 @@
 
 <div class="sources">
   {#each converter.catalog?.sources ?? [] as item (item.source)}
-    {@const busy = item.inUse || converter.operation?.modelId.startsWith(item.source + ':')}
+    {const busy = $derived(item.inUse || converter.operation?.modelId.startsWith(item.source + ':'))}
     <section>
       <div class="source">
         <div>

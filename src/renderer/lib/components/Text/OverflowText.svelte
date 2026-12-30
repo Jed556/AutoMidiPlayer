@@ -50,10 +50,7 @@
 </script>
 
 <span
-  class="overflow-text"
-  class:overflowing
-  class:running
-  class:loop={hoverBehavior === 'loop'}
+  class={['overflow-text', { overflowing, running, loop: hoverBehavior === 'loop' }]}
   bind:this={viewport}
   bind:contentRect={null, (rect: DOMRectReadOnly) => viewportWidth = rect.width}
   title={showTooltip && !tooltipDisabled ? text : undefined}

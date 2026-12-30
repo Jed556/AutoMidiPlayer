@@ -139,19 +139,24 @@
   }
 
   // Keep the snapshot at its original width so shrinking the frame never reflows the content.
-  function sourcePreview(node: HTMLElement, index: number) {
-    const current = drag!;
+  function sourcePreview(node: HTMLElement) {
+    const current = drag;
+    if (!current) return;
     const copy = current.row.cloneNode(true) as HTMLElement;
     // Measure natural text even if we cloned the row in the middle of a wrap.
     const labels = copy.querySelectorAll('.identity > strong, .identity > small');
     for (const label of labels) label.replaceChildren(label.textContent ?? '');
     const rank = copy.querySelector<HTMLElement>('.rank')!;
-    const update = (position: number) => { rank.textContent = String(position + 1).padStart(2, '0'); };
-    update(index);
+    $effect(() => {
+      rank.textContent = String(current.to + 1).padStart(2, '0');
+    });
     node.appendChild(copy);
     current.compactWidth = previewWidth(copy, labels);
     document.body.classList.add('source-dragging');
-    return { update, destroy() { document.body.classList.remove('source-dragging'); } };
+    return () => {
+      copy.remove();
+      document.body.classList.remove('source-dragging');
+    };
   }
   const availablePresets = $derived(
     MIDI_SOURCE_PRESETS.filter((s) => !installed.some((entry) => entry.id === s.id))
@@ -395,7 +400,7 @@
       }}
     >
       {#snippet itemSnippet(opt)}
-        {@const preset = opt.source as DiscoverySource}
+        {const preset = $derived(opt.source as DiscoverySource)}
         <div class="preset-option">
           <DiscoverySourceIcon
             sourceId={preset.id}
@@ -423,26 +428,27 @@
   {#if !installed.length}
     <p transition:sourceRowReveal><WrappingText text={t('settings.noInstalledMidiSources')} /></p>
   {/if}
-  <ul bind:this={list} aria-label={t('settings.midiSources')} class:is-dragging={!!drag}
+  <ul bind:this={list} aria-label={t('settings.midiSources')} class={{ 'is-dragging': !!drag }}
     style:--source-motion={drag ? `${drag.motion}ms` : undefined}>
   {#each installed as entry, index (entry.id)}
-    {@const position = drag ? sourceDisplayIndex(index, drag.from, drag.to) : index}
-    {@const { name, icon, auth, available, official, manifestUrl } = midiSourceDetails(entry)}
-    {@const connection = connectionChecks.get(entry.id)}
-    {@const warning = connection?.warning}
-    {@const serverError = healthErrors.get(entry.id) ?? connection?.serverError}
-    {@const sourceUrl = displayUrl(manifestUrl)}
-    {@const healthTitle = t('sourceHealth.check', { name })}
-    {@const openHealth = () => uiStore.openDialog('sourceHealth', {
+    {const position = $derived(drag ? sourceDisplayIndex(index, drag.from, drag.to) : index)}
+    {const { name, icon, auth, available, official, manifestUrl } = $derived(midiSourceDetails(entry))}
+    {const connection = $derived(connectionChecks.get(entry.id))}
+    {const warning = $derived(connection?.warning)}
+    {const serverError = $derived(healthErrors.get(entry.id) ?? connection?.serverError)}
+    {const sourceUrl = $derived(displayUrl(manifestUrl))}
+    {const healthTitle = $derived(t('sourceHealth.check', { name }))}
+    {const openHealth = () => uiStore.openDialog('sourceHealth', {
       id: entry.id, name, origin: sourceUrl && new URL(sourceUrl).origin,
       load: (interactive = false) => readHealth(entry.id, interactive)
     })}
-    {@const isCopied = copiedSourceId === entry.id}
+    {const isCopied = $derived(copiedSourceId === entry.id)}
     <li
-      class="source-item"
-      class:dragging={drag?.from === index}
+      class={['source-item', {
+        dragging: drag?.from === index,
+        highlighted: highlightedSourceId === entry.id
+      }]}
       style:transform={drag && drag.from !== index ? `translateY(${(position - index) * drag.height}px)` : undefined}
-      class:highlighted={highlightedSourceId === entry.id}
       data-source-id={entry.id}
       transition:sourceRowReveal
     >
@@ -485,7 +491,7 @@
                 type="button"
                 class="source-link"
                 onclick={() => void openSourceUrl(sourceUrl)}
-                use:tooltip={t('settings.openSourceUrl')}
+                {@attach tooltip(() => t('settings.openSourceUrl'))}
               >
                 <OverflowText text={sourceUrl} hoverBehavior="bounce" hoverTarget=".source-link" showTooltip={false} />
               </button>
@@ -499,12 +505,12 @@
           {/if}
           {#if available}
             <div class="source-tags" bind:clientWidth={tagWidths[entry.id]}>
-              <small class="trust" use:tooltip={t(official ? 'settings.officialSource' : 'discover.customSource')}>
+              <small class="trust" {@attach tooltip(() => t(official ? 'settings.officialSource' : 'discover.customSource'))}>
                 <FluentIcon name={official ? 'ShieldTask16' : 'AddSquare24'} size={13} />
                 <span class="tag-label">{t(official ? 'settings.sourceOfficial' : 'settings.sourceCustom')}</span>
               </small>
               {#if official && entry.enabled && localFallbacks.has(entry.id)}
-                <small class="trust local" transition:revealFromLeft use:tooltip={t('sourceHealth.localFallback')}>
+                <small class="trust local" transition:revealFromLeft {@attach tooltip(() => t('sourceHealth.localFallback'))}>
                   <FluentIcon name="DesktopSignal20" size={13} />
                   <span class="tag-label">{t('settings.sourceLocal')}</span>
                 </small>
@@ -512,13 +518,13 @@
               {#if entry.enabled && pendingVerification.has(entry.id)}
                 <button type="button" class="trust verification" transition:revealFromLeft
                   aria-haspopup="dialog" aria-label="{t('sourceHealth.verificationRequired')} · {healthTitle}"
-                  use:tooltip={healthTitle} onclick={openHealth}>
+                  {@attach tooltip(() => healthTitle)} onclick={openHealth}>
                   <img src="./icons/Cloudflare.svg" alt="" width="20" height="10" />
                   <span class="tag-label">{t('sourceHealth.verificationRequired')}</span>
                 </button>
               {/if}
               {#if warning}
-                <small class="trust compatibility" use:tooltip={t('settings.' + warning + 'Hint')}>
+                <small class="trust compatibility" {@attach tooltip(() => t('settings.' + warning + 'Hint'))}>
                   <FluentIcon name="Warning" size={13} />
                   <span class="tag-label">{t('settings.' + warning)}</span>
                 </small>
@@ -526,14 +532,16 @@
               {#if serverError}
                 <button type="button" class="trust server-error" transition:revealFromLeft
                   aria-haspopup="dialog" aria-label="HTTP {serverError} · {healthTitle}"
-                  use:tooltip={t('sourceHealth.serverError', { name, code: serverError })} onclick={openHealth}>
+                  {@attach tooltip(() => t('sourceHealth.serverError', { name, code: serverError }))} onclick={openHealth}>
                   <FluentIcon name="ErrorCircle" size={13} />
                   <span class="tag-label" role="status">HTTP {serverError}</span>
                 </button>
               {/if}
             </div>
           {/if}
-          <div class="source-actions" class:raised={available && tagWidths[entry.id] >= nameWidths[entry.id]}>
+          <div class={['source-actions', {
+            raised: available && tagWidths[entry.id] >= nameWidths[entry.id]
+          }]}>
             <Button variant="ghost" size="icon" icon="HeartPulse" iconSize={16} disabled={!available}
               title={healthTitle} onclick={openHealth} />
             <SourceConnection {name} sourceId={entry.id} url={manifestUrl}
@@ -555,8 +563,10 @@
   {/each}
   </ul>
   {#if drag}
-    <div use:portal use:sourcePreview={drag.to} class="source-preview" class:dropping={drag.dropping}
-      class:compact={drag.compactWidth !== undefined && !drag.dropping}
+    <div {@attach portal} {@attach sourcePreview} class={['source-preview', {
+      dropping: drag.dropping,
+      compact: drag.compactWidth !== undefined && !drag.dropping
+    }]}
       inert aria-hidden="true" style:--source-motion={`${drag.motion}ms`}
       style:--row-width={`${drag.width}px`} style:--compact-width={`${drag.compactWidth ?? drag.width}px`}
       style:transform={`translate3d(${drag.x}px, ${drag.y}px, 0)`}></div>

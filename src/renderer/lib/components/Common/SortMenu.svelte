@@ -46,7 +46,7 @@
 
 <svelte:window onclick={() => open = false} />
 <div class="filter-wrap" onfocusout={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) open = false; }}>
-  <button type="button" class="ghost-filter-btn theme-ghost-button" class:is-active={open} bind:this={trigger}
+  <button type="button" class={['ghost-filter-btn theme-ghost-button', { 'is-active': open }]} bind:this={trigger}
     onclick={toggle} {title} aria-label={title + ' · ' + label} aria-haspopup="menu" aria-expanded={open}>
     <span class="filter-label">{label}</span><FluentIcon name="List" size={12} />
   </button>
@@ -56,7 +56,7 @@
       onintrostart={() => exiting = false} onoutrostart={() => exiting = true} onoutroend={() => exiting = false}>
       <div class="sort-menu-header">{title}</div>
       {#each options as opt (opt.value)}
-        <button type="button" role="menuitemradio" aria-checked={value === opt.value} class="sort-menu-option" class:selected={value === opt.value}
+        <button type="button" role="menuitemradio" aria-checked={value === opt.value} class={['sort-menu-option', { selected: value === opt.value }]}
           onclick={() => { onselect(opt.value); close(); }}>
           <span>{opt.label}</span>
           {#if value === opt.value}<FluentIcon name="Checkmark" size={14} class="check-icon" />{/if}
@@ -65,7 +65,7 @@
       {#if direction && ondirection}
         <div class="sort-menu-divider" role="separator"></div>
         {#each ['asc', 'desc'] as order}
-          <button type="button" role="menuitemradio" aria-checked={direction === order} class="sort-menu-option" class:selected={direction === order}
+          <button type="button" role="menuitemradio" aria-checked={direction === order} class={['sort-menu-option', { selected: direction === order }]}
             onclick={() => { ondirection?.(order === 'asc' ? 'asc' : 'desc'); close(); }}>
             <span>{t(order === 'asc' ? 'songs.sortAscending' : 'songs.sortDescending')}</span>
             {#if direction === order}<FluentIcon name="Checkmark" size={14} class="check-icon" />{/if}

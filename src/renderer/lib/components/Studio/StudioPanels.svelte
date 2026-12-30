@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import WrappingText from '../Text/WrappingText.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
@@ -106,21 +107,22 @@
         {#if playbackStore.activeSong}
           <VirtualTrackList viewer={viewers.tracks} {rows} step={height + gap}>
             {#snippet children(i)}
-              {@const track = rows[i].track}
-              {@const trackIndex = track.index}
-              {@const trackName = track.name || t('tracks.trackNum', { num: trackIndex + 1 })}
-              {@const trackColor = track.color || getTrackColor(trackIndex, rows.length, 'var(--accent)')}
-              {@const volume = playbackStore.getTrackLevel(track)}
-              {@const isMuted = volume === 0}
-              {@const isSolo = playbackStore.soloTrackIndex === trackIndex}
-              {@const isPlaying = playbackStore.activeTrackIds.has(trackIndex) && !isMuted}
+              {const track = $derived(rows[i].track)}
+              {const trackIndex = $derived(track.index)}
+              {const trackName = $derived(track.name || t('tracks.trackNum', { num: trackIndex + 1 }))}
+              {const trackColor = $derived(track.color || getTrackColor(trackIndex, rows.length, 'var(--accent)'))}
+              {const volume = $derived(playbackStore.getTrackLevel(track))}
+              {const isMuted = $derived(volume === 0)}
+              {const isSolo = $derived(playbackStore.soloTrackIndex === trackIndex)}
+              {const isPlaying = $derived(playbackStore.activeTrackIds.has(trackIndex) && !isMuted)}
               <div
-                class="track-item"
-                use:releasePreview={trackIndex}
+                class={['track-item', {
+                  muted: isMuted,
+                  playing: isPlaying,
+                  highlighted: (hoveredTrackIndex ?? selectedTrackIndex) === trackIndex
+                }]}
+                {@attach fromAction(releasePreview, () => trackIndex)}
                 style:height={`${height}px`}
-                class:muted={isMuted}
-                class:playing={isPlaying}
-                class:highlighted={(hoveredTrackIndex ?? selectedTrackIndex) === trackIndex}
                 style="--track-color: {trackColor}"
                 role="group"
                 aria-label={trackName}
@@ -144,8 +146,7 @@
 
                 <div class="track-controls">
                   <button
-                    class="track-action-btn mute-btn"
-                    class:active={!isMuted}
+                    class={['track-action-btn mute-btn', { active: !isMuted }]}
                     aria-label={isMuted ? t('studio.unmute') : t('studio.mute')}
                     aria-pressed={isMuted}
                     onclick={() => playbackStore.setTrackMuted(trackIndex, !isMuted)}
@@ -155,8 +156,7 @@
                   </button>
 
                   <button
-                    class="track-action-btn solo-btn"
-                    class:active={isSolo}
+                    class={['track-action-btn solo-btn', { active: isSolo }]}
                     onclick={() => playbackStore.toggleTrackSolo(trackIndex)}
                     aria-label={t('studio.solo')}
                     aria-pressed={isSolo}
@@ -313,8 +313,7 @@
                   <div class="markers-sidebar-list">
                     {#each playbackStore.activeSong.keyMarkers as marker (marker.id)}
                       <div
-                        class="marker-sidebar-item"
-                        class:is-active={marker.id === playbackStore.selectedMarkerId}
+                        class={['marker-sidebar-item', { 'is-active': marker.id === playbackStore.selectedMarkerId }]}
                       >
                         <button class="marker-item-info" onclick={() => {
                           playbackStore.toggleMarker(marker);

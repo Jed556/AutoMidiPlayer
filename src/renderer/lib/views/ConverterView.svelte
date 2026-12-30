@@ -227,7 +227,7 @@
           <h2>{t('nav.converter')}</h2>
         {/if}
         {#if operation && !operation.draftId}
-          {@const status = [converter.operationLabel, converter.operationPercent].filter(Boolean).join(' ')}
+          {const status = $derived([converter.operationLabel, converter.operationPercent].filter(Boolean).join(' '))}
           <span class="background-job" role="status" title={status}>{status}</span>
         {/if}
         {#if canLocate}
@@ -294,7 +294,7 @@
                   onclick={() => converter.control('stop')} />
               {/if}
               {#if operation.canPause}
-                {@const action = manual ? t('converter.continue') : t('converter.pause')}
+                {const action = $derived(manual ? t('converter.continue') : t('converter.pause'))}
                 <Button class="responsive-action" variant="ghost" colorMode="accent"
                   icon={manual ? 'Play' : 'Pause'} title={action} ariaLabel={action}
                   disabled={busy || !operation.attempt} onclick={() => converter.control(manual ? 'continue' : 'pause')}>

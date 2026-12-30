@@ -10,6 +10,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
+  import { fromAction } from 'svelte/attachments';
   import { animationStore } from '../../state/animationStore.svelte';
   import { iconButton } from './iconButton';
   import { paperFlight } from './deleteMotion';
@@ -97,7 +98,7 @@
 <svg
   xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width={size} height={size}
   class="fluent-system-icon {className}" {style}
-  use:iconButton={{ hover: value => inside = value, click: toss, trigger }}
+  {@attach fromAction(iconButton, () => ({ hover: value => inside = value, click: toss, trigger }))}
   out:finishToss|global
   role="img" aria-hidden={title ? undefined : 'true'} fill="currentColor"
 >
@@ -119,7 +120,7 @@
         d="M4.8 7.8H19.2L18.45 19Q18.3 21.2 16 21.2H8Q5.7 21.2 5.55 19Z M9.7 11H14.3" />
     {/if}
   </g>
-  <g bind:this={lid} class="lid" class:open={active && !closed && !reduced}>
+  <g bind:this={lid} class={['lid', { open: active && !closed && !reduced }]}>
     {#if filled}
       <path d="M3 6a2.6 2.6 0 0 1 2.6-2.6h2.8A2.4 2.4 0 0 1 10.8 1h2.4a2.4 2.4 0 0 1 2.4 2.4h2.8A2.6 2.6 0 0 1 21 6Z" />
     {:else}

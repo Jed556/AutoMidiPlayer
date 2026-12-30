@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { compileModule } from 'svelte/compiler';
 import * as svelte from 'svelte/internal/client';
+import { elementByClass } from './svelte-harness.mjs';
 import { tooltipRevealFrames } from '../src/renderer/lib/utils/textSweep.ts';
 
 let harnessId = 0;
@@ -41,8 +42,9 @@ async function harness(t) {
   const { tooltipManager: manager } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
   globalThis[key] = { tooltipManager: manager };
   const action = stripTypeScriptTypes(readFileSync(new URL('../src/renderer/lib/actions/tooltip.ts', import.meta.url), 'utf8'))
+    .replace("'svelte/attachments'", JSON.stringify(import.meta.resolve('svelte/attachments')))
     .replace(/import \{[^}]+\} from '..\/ui\/tooltipManager.svelte';/, `const { tooltipManager } = globalThis.${key};`);
-  const { tooltip } = await import(`data:text/javascript;base64,${Buffer.from(action).toString('base64')}`);
+  const { tooltipAction: tooltip } = await import(`data:text/javascript;base64,${Buffer.from(action).toString('base64')}`);
   delete globalThis[key];
   manager.initGlobal();
   t.after(() => {
@@ -299,7 +301,7 @@ test('player and song list anchor tooltips only to the title or artist that over
   const row = readFileSync(new URL('../src/renderer/lib/components/Library/SongListRow.svelte', import.meta.url), 'utf8');
   const source = readFileSync(new URL('../src/renderer/lib/components/Playback/SongInfoControl.svelte', import.meta.url), 'utf8');
   for (const [component, name] of [[row, 'song-title'], [row, 'song-artist'], [source, 'title-text'], [source, 'artist-text']]) {
-    const field = component.split(`class="${name}"`)[1].split('/>')[0];
+    const field = elementByClass(component, name);
     assert.doesNotMatch(field, /\btitle=/);
     assert.match(field, /<OverflowText\b[^>]*showTooltip="overflow"[^>]*followCursor=\{false\}/);
   }

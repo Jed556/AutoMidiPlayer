@@ -66,12 +66,11 @@
 
 <div class="track-list" style:height={`${offsets[rows.length]}px`}>
   {#each mounted as i (rows[i].track.index)}
-    {@const height = offsets[i + 1] - offsets[i]}
-    {@const full = step + panelHeight * (expansion[i] ?? 0)}
-    {@const sliding = rows[i].empty && reveal.current < 1}
+    {const height = $derived(offsets[i + 1] - offsets[i])}
+    {const full = $derived(step + panelHeight * (expansion[i] ?? 0))}
+    {const sliding = $derived(rows[i].empty && reveal.current < 1)}
     <div
-      class="track-slot"
-      class:sliding
+      class={['track-slot', { sliding }]}
       inert={rows[i].empty && !uiStore.showEmptyTracks}
       style:top={`${offsets[i]}px`}
       style:height={`${height}px`}

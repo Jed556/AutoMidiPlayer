@@ -17,6 +17,7 @@
 <script lang="ts">
   import { Tween, prefersReducedMotion } from 'svelte/motion';
   import { cubicOut, sineInOut } from 'svelte/easing';
+  import { fromAction } from 'svelte/attachments';
   import { animationStore } from '../../state/animationStore.svelte';
   import { iconButton } from './iconButton';
   import { folderBack, folderBackMaskHeight, folderCover, folderLink, folderLinkPulse } from './folderMotion';
@@ -63,7 +64,7 @@
 <svg
   xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width={size} height={size}
   class="fluent-system-icon {className}" {style}
-  use:iconButton={{ hover: value => inside = value, click: linked ? pulseLink : undefined, trigger }}
+  {@attach fromAction(iconButton, () => ({ hover: value => inside = value, click: linked ? pulseLink : undefined, trigger }))}
   role="img" aria-hidden={title ? undefined : 'true'}
   stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"
   fill={filled ? 'currentColor' : 'none'}

@@ -133,8 +133,7 @@
   <!-- Count badge when collapsed and multiple toasts exist -->
   {#if toasts.length > 1}
     <div
-      class="stack-badge"
-      class:hidden={isHovered}
+      class={['stack-badge', { hidden: isHovered }]}
       style:bottom="{badgeBottomOffset}px"
     >
       <span>{toasts.length}</span>
@@ -142,10 +141,9 @@
   {/if}
 
   <div
-    class="snackbar-deck"
+    class={['snackbar-deck', { expanded: isHovered }]}
     role="group"
     aria-label="Notifications"
-    class:expanded={isHovered}
     style:height="{deckHeight}px"
     style:pointer-events="{toasts.length === 0 ? 'none' : 'auto'}"
     onmouseenter={() => {
@@ -158,23 +156,22 @@
     }}
   >
     {#each reversedToasts as toast, i (toast.id)}
-      {@const levelsBehind = i}
-      {@const translateY = isHovered
+      {const levelsBehind = $derived(i)}
+      {const translateY = $derived(isHovered
         ? -expandedOffsets[i]
-        : -(Math.min(levelsBehind, 3) * 10)}
-      {@const scale = isHovered
+        : -(Math.min(levelsBehind, 3) * 10))}
+      {const scale = $derived(isHovered
         ? 1.0
-        : Math.max(0.85, 1.0 - (0.05 * levelsBehind))}
-      {@const opacity = isHovered
+        : Math.max(0.85, 1.0 - (0.05 * levelsBehind)))}
+      {const opacity = $derived(isHovered
         ? 1.0
-        : (levelsBehind > 3 ? 0 : Math.max(0.4, 1.0 - (0.15 * levelsBehind)))}
-      {@const pointerEvents = (isHovered || levelsBehind === 0) ? 'auto' : 'none'}
-      {@const zIndex = 100 - levelsBehind}
+        : (levelsBehind > 3 ? 0 : Math.max(0.4, 1.0 - (0.15 * levelsBehind))))}
+      {const pointerEvents = $derived((isHovered || levelsBehind === 0) ? 'auto' : 'none')}
+      {const zIndex = $derived(100 - levelsBehind)}
 
       <div
-        class="snackbar-card {toast.type || 'info'}"
+        class={['snackbar-card', toast.type || 'info', { 'top-card': levelsBehind === 0 }]}
         id={toast.id}
-        class:top-card={levelsBehind === 0}
         bind:clientHeight={cardHeights[toast.id]}
         out:toastExit
         style:transform="translateY({translateY}px) scale({scale})"

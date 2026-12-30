@@ -51,7 +51,7 @@
   });
 </script>
 
-<div class="startup-controls" use:portal={splash} data-tauri-drag-region>
+<div class="startup-controls" {@attach node => portal(node, splash)} data-tauri-drag-region>
   <header class="titlebar" data-tauri-drag-region>
     <div class="titlebar-drag" data-tauri-drag-region></div>
     <WindowControls />

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { loadUiPreferences, saveUiPreferences } from '../../backend/preferences.js';
   import { onDestroy, onMount, tick, type Snippet } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
   import { playbackStore, type AutoplayQueueItem } from '../../state/playbackStore.svelte';
   import { libraryStore, LIKED_SONGS_PLAYLIST_ID, type PlaylistInfo } from '../../state/libraryStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
@@ -435,14 +436,14 @@
   }
 
   function positionContextMenu(node: HTMLElement, anchor: { x: number; y: number }) {
-    const mounted = portal(node, document.body);
+    const unmount = portal(node);
     applyContextMenuLayout(node, anchor);
     return {
       update(nextAnchor: { x: number; y: number }) {
         applyContextMenuLayout(node, nextAnchor);
       },
       destroy() {
-        mounted.destroy();
+        unmount();
       }
     };
   }
@@ -518,7 +519,7 @@
   }
 
   function positionPlaylistSubmenu(node: HTMLElement, anchorEl: HTMLElement) {
-    const mounted = portal(node, document.body);
+    const unmount = portal(node);
     let currentAnchor = anchorEl;
     let currentParentMenu = currentAnchor.closest('.row-context-menu') as HTMLElement | null;
 
@@ -564,7 +565,7 @@
         observer.disconnect();
         currentParentMenu?.removeEventListener('introend', updatePosition);
         window.removeEventListener('resize', updatePosition);
-        mounted.destroy();
+        unmount();
       }
     };
   }
@@ -1315,14 +1316,14 @@
 <svelte:window onclick={closeMenu} onkeydown={handleKeyDown} onscroll={closeMenu} />
 
 {#snippet songMenu(song: MidiFile, index: number, autoplayItem: AutoplayQueueItem | null, floating: boolean)}
-  {@const section = autoplayItem ? 'autoplay' : 'queue'}
-  {@const playing = playbackStore.isPlaying && (autoplayItem
+  {const section = $derived(autoplayItem ? 'autoplay' : 'queue')}
+  {const playing = $derived(playbackStore.isPlaying && (autoplayItem
     ? activeSection === 'autoplay' && activeAutoplayUid === autoplayItem.uid
-    : activeSection !== 'autoplay' && playbackStore.activeSong?.id === song.id)}
-  {@const targets = getActionSongs(song, section, autoplayItem?.uid)}
-  {@const liked = targets.length > 0 && targets.every(item => libraryStore.isSongLiked(item.id))}
-  {@const count = floating && isMultiSelect ? selectedIds.length + selectedAutoplayUids.length : 0}
-  {@const submenuOpen = playlistSubmenuState?.song.id === song.id}
+    : activeSection !== 'autoplay' && playbackStore.activeSong?.id === song.id))}
+  {const targets = $derived(getActionSongs(song, section, autoplayItem?.uid))}
+  {const liked = $derived(targets.length > 0 && targets.every(item => libraryStore.isSongLiked(item.id)))}
+  {const count = $derived(floating && isMultiSelect ? selectedIds.length + selectedAutoplayUids.length : 0)}
+  {const submenuOpen = $derived(playlistSubmenuState?.song.id === song.id)}
 
   <button class="context-item" onclick={() => {
     if (autoplayItem) onplayautoplay?.(autoplayItem);
@@ -1346,8 +1347,7 @@
   </button>
   <button
     type="button"
-    class="context-item submenu-trigger"
-    class:is-active={submenuOpen}
+    class={['context-item submenu-trigger', { 'is-active': submenuOpen }]}
     aria-haspopup="menu"
     aria-expanded={submenuOpen}
     onmouseenter={(e) => openPlaylistSubmenu(e.currentTarget, song)}
@@ -1405,18 +1405,19 @@
 
 <div
   bind:this={containerEl}
-  class="song-list-container"
-  class:columns-ready={columnsReady}
-  class:embedded={embedInScroll}
-  class:is-resizing={!!resize}
-  class:is-dragging={isDragging || isDropping}
-  class:is-dropping={isDropping}
-  class:is-committing={isDragCommitting}
-  class:hide-transpose={!columns.visible.has('transpose')}
-  class:hide-bpm={!columns.visible.has('bpm')}
-  class:hide-key={!columns.visible.has('key')}
-  class:hide-date={!columns.visible.has('date')}
-  class:hide-album={!columns.visible.has('album')}
+  class={['song-list-container', {
+    'columns-ready': columnsReady,
+    embedded: embedInScroll,
+    'is-resizing': !!resize,
+    'is-dragging': isDragging || isDropping,
+    'is-dropping': isDropping,
+    'is-committing': isDragCommitting,
+    'hide-transpose': !columns.visible.has('transpose'),
+    'hide-bpm': !columns.visible.has('bpm'),
+    'hide-key': !columns.visible.has('key'),
+    'hide-date': !columns.visible.has('date'),
+    'hide-album': !columns.visible.has('album')
+  }]}
   bind:clientWidth={containerWidth}
   style="
     --col-album-w: {columnWidths.album}px;
@@ -1427,11 +1428,11 @@
   "
 >
   <!-- Column Headers matching Spotify layout with hover dividers -->
-  <div class="table-header" class:is-resizing={!!resize}>
+  <div class={['table-header', { 'is-resizing': !!resize }]}>
     <div class="col-num">{t('songs.colNum')}</div>
 
     {#each songColumns as { id, label } (id)}
-      {@const next = columns.next.get(id)}
+      {const next = $derived(columns.next.get(id))}
       <div class="col-{id}">
         <span class="header-col-label"><OverflowText text={t(label)} /></span>
         {#if next}
@@ -1444,7 +1445,7 @@
             ondblclick={resetColumnWidth}
             title="Drag to resize column (Double-click to reset)"
           >
-            <div class="divider-line" class:active={resize?.left === id}></div>
+            <div class={['divider-line', { active: resize?.left === id }]}></div>
           </button>
         {/if}
       </div>
@@ -1476,14 +1477,14 @@
 
       <!-- Render visible queued rows -->
       {#each visibleSongs as song, relIdx (song.id)}
-        {@const absoluteIdx = startIndex + relIdx}
-        {@const isCurrentSong = activeSection === 'autoplay' ? false : playbackStore.activeSong?.id === song.id}
-        {@const isSelected = selectedIdSet.has(song.id) || selectedId === song.id}
-        {@const isOrigin = isDragging && draggedIndex === absoluteIdx}
-        {@const visIdx = isDragging && draggedIndex !== null ? (absoluteIdx < draggedIndex ? absoluteIdx : absoluteIdx - 1) : absoluteIdx}
-        {@const showDropBefore = isDragging && !isOrigin && targetSlot === visIdx && targetSlot < songs.length - 1}
-        {@const showDropAfter = isDragging && !isOrigin && visIdx === songs.length - 2 && targetSlot === songs.length - 1}
-        {@const isInlineMenuOpen = activeMenuSection === 'queue' && activeMenuId === song.id && !contextMenuPos}
+        {const absoluteIdx = $derived(startIndex + relIdx)}
+        {const isCurrentSong = $derived(activeSection === 'autoplay' ? false : playbackStore.activeSong?.id === song.id)}
+        {const isSelected = $derived(selectedIdSet.has(song.id) || selectedId === song.id)}
+        {const isOrigin = $derived(isDragging && draggedIndex === absoluteIdx)}
+        {const visIdx = $derived(isDragging && draggedIndex !== null ? (absoluteIdx < draggedIndex ? absoluteIdx : absoluteIdx - 1) : absoluteIdx)}
+        {const showDropBefore = $derived(isDragging && !isOrigin && targetSlot === visIdx && targetSlot < songs.length - 1)}
+        {const showDropAfter = $derived(isDragging && !isOrigin && visIdx === songs.length - 2 && targetSlot === songs.length - 1)}
+        {const isInlineMenuOpen = $derived(activeMenuSection === 'queue' && activeMenuId === song.id && !contextMenuPos)}
 
         <SongListRow
           {song}
@@ -1526,10 +1527,10 @@
 
       <!-- Render visible Autoplay rows -->
       {#each visibleAutoplayItems as item, relIdx (item.uid)}
-        {@const apAbsoluteIdx = apStartIndex + relIdx}
-        {@const isCurrentSong = activeSection === 'autoplay' && activeAutoplayUid === item.uid}
-        {@const isSelected = selectedAutoplayUidSet.has(item.uid)}
-        {@const isInlineMenuOpen = activeMenuSection === 'autoplay' && activeMenuId === item.uid && !contextMenuPos}
+        {const apAbsoluteIdx = $derived(apStartIndex + relIdx)}
+        {const isCurrentSong = $derived(activeSection === 'autoplay' && activeAutoplayUid === item.uid)}
+        {const isSelected = $derived(selectedAutoplayUidSet.has(item.uid))}
+        {const isInlineMenuOpen = $derived(activeMenuSection === 'autoplay' && activeMenuId === item.uid && !contextMenuPos)}
 
         <SongListRow
           song={item.song}
@@ -1585,7 +1586,7 @@
       fadeHeight={32}
       fadeRampDistance={28}
     >
-      <div bind:this={tableBodyEl} class="table-body-inner" class:fill-empty={showCustomEmpty}>
+      <div bind:this={tableBodyEl} class={['table-body-inner', { 'fill-empty': showCustomEmpty }]}>
         {@render virtualizedRows()}
       </div>
     </CustomScrollViewer>
@@ -1594,8 +1595,7 @@
   <!-- Floating Drag Preview Card (held by cursor, no duplicate in list) -->
   {#if isDragging && draggedSong}
     <div
-      class="drag-preview-card"
-      class:is-dropping={isDropping}
+      class={['drag-preview-card', { 'is-dropping': isDropping }]}
       style="
         left: {isDropping ? dropTargetPos.x : (dragPos.x - dragOffset.x)}px;
         top: {isDropping ? dropTargetPos.y : (dragPos.y - dragOffset.y)}px;
@@ -1662,7 +1662,7 @@
       style={getInitialContextMenuStyle(menu.pos)}
       role="menu"
       tabindex="-1"
-      use:positionContextMenu={menu.pos}
+      {@attach fromAction(positionContextMenu, () => menu.pos)}
       in:contextMenuIn
       out:contextMenuOut
       onclick={(e) => e.stopPropagation()}
@@ -1674,14 +1674,14 @@
 
   <!-- Portaled Add-to-Playlist Submenu -->
   {#each playlistSubmenuState ? [playlistSubmenuState] : [] as submenu (submenu.key)}
-    {@const targetSongs = getActionSongs(submenu.song)}
+    {const targetSongs = $derived(getActionSongs(submenu.song))}
     <div
       class="row-context-menu floating playlist-submenu"
       style={getInitialSubmenuStyle(submenu.triggerRect)}
       role="menu"
       tabindex="-1"
       aria-label={t('songs.addToPlaylist')}
-      use:positionPlaylistSubmenu={submenu.anchorEl}
+      {@attach fromAction(positionPlaylistSubmenu, () => submenu.anchorEl)}
       in:contextMenuIn
       out:playlistSubmenuOut
       onmouseenter={cancelPlaylistSubmenuClose}
@@ -1722,11 +1722,10 @@
         {#if libraryStore.customPlaylists.length > 0}
           <div class="submenu-divider" role="separator"></div>
           {#each libraryStore.customPlaylists as playlist (playlist.id)}
-            {@const allInPlaylist = targetSongs.length > 0 && targetSongs.every(song => libraryStore.isSongInPlaylist(playlist.id, song.id))}
+            {const allInPlaylist = $derived(targetSongs.length > 0 && targetSongs.every(song => libraryStore.isSongInPlaylist(playlist.id, song.id)))}
             <button
               type="button"
-              class="context-item playlist-submenu-item"
-              class:is-selected={allInPlaylist}
+              class={['context-item playlist-submenu-item', { 'is-selected': allInPlaylist }]}
               role="menuitemcheckbox"
               aria-checked={allInPlaylist}
               onclick={() => void handleToggleCustomPlaylistAction(playlist, submenu.song)}

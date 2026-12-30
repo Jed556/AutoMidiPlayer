@@ -149,7 +149,7 @@
     >
       <VirtualTrackList {viewer} {rows} {step} {panelHeight} expansion={expansion.current}>
         {#snippet children(i, first)}
-          {@const row = rows[i]}
+          {const row = $derived(rows[i])}
           <TrackCard {row} {first} {summary} {measureTrack}
             isExpanded={expandedTrackIds.has(row.track.index)} open={expansion.current[i] ?? 0}
             interacted={interactedTrackIds.has(row.track.index)}

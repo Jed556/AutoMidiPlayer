@@ -106,9 +106,9 @@
     {/if}
     <dl>
       {#each song.details as detail}
-        {@const field = filterField(detail.label)}
-        {@const value = formatted(detail.label, detail.value)}
-        {@const avatar = detail.avatar ? avatars[detail.avatar] : undefined}
+        {const field = $derived(filterField(detail.label))}
+        {const value = $derived(formatted(detail.label, detail.value))}
+        {const avatar = $derived(detail.avatar ? avatars[detail.avatar] : undefined)}
         <div class="detail-row">
           <dt data-shape="label"><OverflowText text={detail.label} hoverTarget=".detail-row" /></dt>
           <dd data-shape="value">

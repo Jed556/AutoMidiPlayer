@@ -182,6 +182,7 @@
 </script>
 
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { portal } from '../../actions/portal';
   import { animationStore } from '../../state/animationStore.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
@@ -1100,13 +1101,14 @@
 
 <div
   bind:this={sliderRootElement}
-  class="amp-slider-root {className}"
-  class:is-seekbar={variant === 'seekbar'}
-  class:is-disabled={disabled}
-  class:has-steps-row={showStepsRow}
-  class:is-vertical={vertical}
-  class:labels-before={primaryBefore}
-  class:labels-staggered={staggerLabels && oppositeLabels.size > 0}
+  class={['amp-slider-root', className, {
+    'is-seekbar': variant === 'seekbar',
+    'is-disabled': disabled,
+    'has-steps-row': showStepsRow,
+    'is-vertical': vertical,
+    'labels-before': primaryBefore,
+    'labels-staggered': staggerLabels && oppositeLabels.size > 0
+  }]}
   {title}
   {id}
   style="--slider-duration: {(!hasMeasured || (!effectiveEaseOnDrag && isDragging)) ? 0 : activeAnimDurationMs}ms; --slider-label-before-space: {labelSpace.before}px; --slider-label-after-space: {labelSpace.after}px; {style}"
@@ -1116,10 +1118,11 @@
   <div class="slider-main-row">
     <!-- Interactive Track & Thumb Area -->
     <div
-      class="slider-interactive-area"
-      class:is-pointer-down={isPointerDown}
-      class:is-dragging={isDragging}
-      class:is-hovered={isHovered}
+      class={['slider-interactive-area', {
+        'is-pointer-down': isPointerDown,
+        'is-dragging': isDragging,
+        'is-hovered': isHovered
+      }]}
       role="slider"
       tabindex={disabled ? -1 : 0}
       aria-label={ariaLabel || title || undefined}
@@ -1141,15 +1144,14 @@
       <div class="slider-hit-area"></div>
 
       <!-- Main Track Groove -->
-      <div class="slider-track" style="--slider-thumb-position: {progressPercent}%;" bind:this={trackElement} use:measureTrack>
+      <div class="slider-track" style="--slider-thumb-position: {progressPercent}%;" bind:this={trackElement} {@attach fromAction(measureTrack)}>
         <div class="slider-rail">
           <!-- Area Boundary Divider Notches -->
           {#if shouldShowAreaDividers && areaBoundaries.length > 0}
             <div class="area-dividers-layer">
               {#each areaBoundaries as boundary}
                 <div
-                  class="area-divider"
-                  class:is-reached={value >= boundary}
+                  class={['area-divider', { 'is-reached': value >= boundary }]}
                   style={vertical ? `bottom: ${getPercent(boundary)}%;` : `left: ${getPercent(boundary)}%;`}
                 ></div>
               {/each}
@@ -1160,12 +1162,10 @@
           {#if showTickPips}
             <div class="step-markers-layer">
               {#each normalizedSteps as s (s.value)}
-                {@const pipPercent = getPercent(s.value)}
-                {@const isFilled = s.value <= value}
+                {const pipPercent = $derived(getPercent(s.value))}
+                {const isFilled = $derived(s.value <= value)}
                 <div
-                  class="step-pip"
-                  class:is-filled={isFilled}
-                  class:is-active={isStepActive(s.value)}
+                  class={['step-pip', { 'is-filled': isFilled, 'is-active': isStepActive(s.value) }]}
                   style={vertical ? `bottom: ${pipPercent}%;` : `left: ${pipPercent}%;`}
                 ></div>
               {/each}
@@ -1199,10 +1199,8 @@
       <!-- Floating Drag & Hover Tooltip Popup (portaled to document.body with max z-index to escape container overflow) -->
       {#if showTooltip && !disabled}
         <div
-          use:portal
-          class="slider-tooltip"
-          class:is-visible={isTooltipVisible}
-          class:is-flipped={isFlippedBelow}
+          {@attach portal}
+          class={['slider-tooltip', { 'is-visible': isTooltipVisible, 'is-flipped': isFlippedBelow }]}
           style="top: {fixedTooltipTop}px; left: {fixedTooltipLeft}px;"
           bind:this={tooltipElement}
           bind:clientWidth={tooltipWidth}
@@ -1222,17 +1220,18 @@
   {#if showStepsRow}
     <div class="slider-steps-track">
       {#each normalizedSteps as s, i (s.value)}
-        {@const stepPercent = getPercent(s.value)}
-        {@const isActive = isStepActive(s.value)}
+        {const stepPercent = $derived(getPercent(s.value))}
+        {const isActive = $derived(isStepActive(s.value))}
         <button
           type="button"
-          class="step-item"
-          use:measureLabel={i}
-          class:label-before={primaryBefore !== oppositeLabels.has(i)}
-          class:is-active={isActive}
-          class:is-first={i === 0}
-          class:is-last={i === normalizedSteps.length - 1}
-          class:align-edges={alignLabels !== 'center'}
+          class={['step-item', {
+            'label-before': primaryBefore !== oppositeLabels.has(i),
+            'is-active': isActive,
+            'is-first': i === 0,
+            'is-last': i === normalizedSteps.length - 1,
+            'align-edges': alignLabels !== 'center'
+          }]}
+          {@attach fromAction(measureLabel, () => i)}
           style={vertical ? `bottom: ${stepPercent}%;` : `left: ${stepPercent}%;`}
           onclick={() => selectStep(s.value)}
           title={s.title || s.label}

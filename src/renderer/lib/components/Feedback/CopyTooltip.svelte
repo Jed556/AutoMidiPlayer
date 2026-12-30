@@ -56,13 +56,13 @@
 <div
   class="amp-copy-tooltip {className}"
   onclick={handleClick}
-  use:tooltip={{
+  {@attach tooltip(() => ({
     text: isCopied ? copiedLabel : label,
     position,
     delay: isCopied ? 0 : delay,
     arrow,
     variant
-  }}
+  }))}
 >
   {@render children?.()}
 </div>

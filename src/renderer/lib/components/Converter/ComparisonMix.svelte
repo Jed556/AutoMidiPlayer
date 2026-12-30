@@ -19,9 +19,9 @@
 </script>
 
 {#snippet endpoint(song: boolean)}
-  {@const value = song ? 0 : 100}
-  {@const pressed = player.available && mix === value}
-  {@const label = t(song ? 'converter.audio' : 'converter.midi')}
+  {const value = $derived(song ? 0 : 100)}
+  {const pressed = $derived(player.available && mix === value)}
+  {const label = $derived(t(song ? 'converter.audio' : 'converter.midi'))}
   <Button variant="ghost" size="sm" class={song ? 'source' : 'synth'} disabled={!canMix}
     {pressed} ariaLabel={label}
     title={t(song ? 'converter.listenOriginal' : 'converter.listenMidi')} onclick={() => player.setMix(value)}>

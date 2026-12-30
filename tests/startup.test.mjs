@@ -199,7 +199,7 @@ test('one pulsing logo survives the handoff from the HTML splash to app controls
   assert.match(html, /#splash-logo\s*\{[^}]*animation: boot-pulse 1800ms [^;]+ infinite;/);
   assert.match(html, /prefers-reduced-motion: reduce[^{]*\{\s*#splash-logo\s*\{\s*animation: none;/);
   assert.match(html, /#boot-screen\[hidden\] \{ display: none;/);
-  assert.match(component, /use:portal=\{splash\}/);
+  assert.match(component, /\{@attach node => portal\(node, splash\)\}/);
   assert.doesNotMatch(read('bootstrap.ts'), /\.decode\(|\.remove\(/);
   assert.doesNotMatch(component, /@keyframes .*pulse/);
 });

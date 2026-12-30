@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { parseMarkdown } from '../../utils/markdownParser';
   import { api } from '../../backend/index.js';
 
@@ -34,7 +35,7 @@
 
 <div
   class="markdown-reader {className}"
-  use:interceptLinks
+  {@attach fromAction(interceptLinks)}
 >
   {@html htmlContent}
 </div>

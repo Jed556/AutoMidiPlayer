@@ -148,8 +148,7 @@
       <!-- Autoplay -->
       <button
         type="button"
-        class="ctrl-btn icon-only autoplay-btn"
-        class:active={autoplay}
+        class={['ctrl-btn icon-only autoplay-btn', { active: autoplay }]}
         onclick={toggleAutoplay}
         disabled={inTranscription || playbackStore.isAutoplayDisabledByLoop}
         aria-label={autoplayLabel}
@@ -161,8 +160,7 @@
 
       <!-- Shuffle -->
       <button
-        class="ctrl-btn icon-only"
-        class:active={shuffled}
+        class={['ctrl-btn icon-only', { active: shuffled }]}
         onclick={toggleShuffle}
         disabled={inTranscription || (playbackStore.queue.length <= 1 && !autoplay)}
         aria-pressed={shuffled}
@@ -187,9 +185,7 @@
     <!-- Center Play/Pause Circle Button -->
     <div class="play-main-wrap">
       <button
-        class="play-main-btn"
-        class:transcription={inTranscription}
-        class:playing={playing}
+        class={['play-main-btn', { transcription: inTranscription, playing }]}
         onclick={togglePlay}
         disabled={mainPreview ? !mainPreview.available : !playbackStore.hasPlayableSong}
         title={playing ? t('player.pause') : t('player.play')}
@@ -200,8 +196,7 @@
       {#if discoverBubble || transcriptionBubble}
         <button
           type="button"
-          class="preview-bubble-btn"
-          class:playing={bubblePlaying}
+          class={['preview-bubble-btn', { playing: bubblePlaying }]}
           onclick={() => transcriptionBubble ? transport.togglePlay() : discoveryPreviewStore.togglePlayPause()}
           title={bubbleLabel}
           aria-label={bubbleLabel}
@@ -232,8 +227,7 @@
 
       <!-- Loop Mode -->
       <button
-        class="ctrl-btn icon-only"
-        class:active={looping}
+        class={['ctrl-btn icon-only', { active: looping }]}
         onclick={cycleLoopMode}
         aria-label={loopLabel}
         aria-pressed={inTranscription ? looping : undefined}
@@ -244,8 +238,7 @@
 
       <!-- Listen Mode toggle using Headphones icon -->
       <button
-        class="ctrl-btn icon-only listen-btn"
-        class:active={listening}
+        class={['ctrl-btn icon-only listen-btn', { active: listening }]}
         disabled={inTranscription || playbackStore.listenModeLocked}
         aria-pressed={listening}
         aria-label={t('player.listenMode')}

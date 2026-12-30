@@ -276,13 +276,16 @@
 {/snippet}
 
 <div class="song-info-control">
-  <div class="cover-box" class:progress={coverProgress !== null} class:completed={activeBadge === 'converter.transcribed'}
+  <div class={['cover-box', {
+    progress: coverProgress !== null,
+    completed: activeBadge === 'converter.transcribed'
+  }]}
     role={coverProgress !== null ? 'progressbar' : undefined}
     aria-label={coverProgress !== null ? t(holdingCompletion ? 'converter.transcribed' : 'converter.transcribing') : undefined}
     aria-valuenow={coverProgress !== null ? Math.floor(coverProgress) : undefined}
     style:--cover-progress="{coverProgress ?? 0}%">
     <div class="cover-content">
-      <div class="note-icon-wrap" class:hidden={!!readyCoverUrl}>
+      <div class={['note-icon-wrap', { hidden: !!readyCoverUrl }]}>
         <FluentIcon name="MusicNote2" size={24} filled={true} />
       </div>
       {#each readyCoverUrl ? [readyCoverUrl] : [] as src (src)}
@@ -297,7 +300,7 @@
     </div>
   </div>
 
-  <div class="info-stack" class:has-badge={!!activeBadge}>
+  <div class={['info-stack', { 'has-badge': !!activeBadge }]}>
     <div class="text-sweep-host">
       {#key displayTitle}
         <div class="text-sweep-layer" transition:textSweep>
@@ -346,7 +349,7 @@
     </div>
     <div class="preview-badge-slot" aria-hidden={!activeBadge}>
       <div class="preview-badge-mask">
-        <div class="preview-badge" class:interrupted={badge === 'converter.pending'}>
+        <div class={['preview-badge', { interrupted: badge === 'converter.pending' }]}>
           {#if badge === 'discover.previewing'}
             <FluentIcon name="GlobeSearch" size={10} />
           {:else}

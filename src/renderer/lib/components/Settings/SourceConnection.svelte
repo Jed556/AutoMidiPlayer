@@ -46,7 +46,7 @@
   }
 </script>
 
-<span class="connection" class:enabled class:working={changing || (checking && !hasCheck)} aria-busy={checking || changing}>
+<span class={['connection', { enabled, working: changing || (checking && !hasCheck) }]} aria-busy={checking || changing}>
   <Button variant="ghost" size="icon" pressed={enabled} disabled={disabled || changing}
     ariaLabel={label} title={feedback}
     onclick={toggle}>

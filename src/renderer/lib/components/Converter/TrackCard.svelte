@@ -34,13 +34,16 @@
 </script>
 
 {#if state}
-  {@const volume = converter.mixLevels[i]}
-  {@const silencedBySolo = converter.hasSolo && !state.solo}
-  {@const muted = state.muted || state.volume === 0}
-  {@const percent = Math.round(volume * 100)}
-  {@const muteLabel = t(muted ? 'converter.unmute' : 'converter.mute', { name })}
-  <div class="track" class:selected={highlight === i} class:quiet={!volume}
-    class:playing={volume > 0 && preview.activeTrackIds.has(i)}
+  {const volume = $derived(converter.mixLevels[i])}
+  {const silencedBySolo = $derived(converter.hasSolo && !state.solo)}
+  {const muted = $derived(state.muted || state.volume === 0)}
+  {const percent = $derived(Math.round(volume * 100))}
+  {const muteLabel = $derived(t(muted ? 'converter.unmute' : 'converter.mute', { name }))}
+  <div class={['track', {
+    selected: highlight === i,
+    quiet: !volume,
+    playing: volume > 0 && preview.activeTrackIds.has(i)
+  }]}
     style:--part-color={track.color}>
     <div class="actions">
       <button class="part theme-ghost-button" aria-pressed={highlight === i}

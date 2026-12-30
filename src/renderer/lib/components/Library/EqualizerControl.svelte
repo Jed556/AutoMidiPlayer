@@ -19,8 +19,7 @@
 </script>
 
 <div
-  class="equalizer-control {customClass}"
-  class:is-playing={isPlaying}
+  class={['equalizer-control', customClass, { 'is-playing': isPlaying }]}
   style="--eq-size: {resolvedSize}px;"
   aria-label="Equalizer indicator"
 >

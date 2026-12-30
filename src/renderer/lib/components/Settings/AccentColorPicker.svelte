@@ -260,7 +260,7 @@
     </div>
     <div role="tabpanel" id="accent-fields" aria-labelledby={`accent-tab-${format}`} class="fields">
       {#each fields as value, i}
-        <label class:invalid>
+        <label class={{ invalid }}>
           {#if format !== 'hex'}<span>{format[i].toUpperCase()}</span>{/if}
           <input type="text" inputmode={format === 'hex' ? 'text' : 'numeric'} {value} spellcheck="false"
             aria-label={channelNames[format][i]} aria-invalid={invalid} autocomplete="off"

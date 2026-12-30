@@ -35,11 +35,9 @@ export function createDropdownState() {
       const elements = layers.get(owner) ?? new Set<HTMLElement>();
       layers.set(owner, elements);
       elements.add(node);
-      return {
-        destroy() {
-          elements.delete(node);
-          if (!elements.size) layers.delete(owner);
-        }
+      return () => {
+        elements.delete(node);
+        if (!elements.size) layers.delete(owner);
       };
     },
     outro(node: Element) {

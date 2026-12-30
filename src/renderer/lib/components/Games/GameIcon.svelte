@@ -127,10 +127,11 @@
 </script>
 
 <div
-  class="game-icon-container {className}"
-  class:running={isRunningResolved}
-  class:grayscale-inactive={shouldGrayscale}
-  class:no-grayscale={!shouldGrayscale}
+  class={['game-icon-container', className, {
+    running: isRunningResolved,
+    'grayscale-inactive': shouldGrayscale,
+    'no-grayscale': !shouldGrayscale
+  }]}
   style:width={sizeStyle}
   style:height={sizeStyle}
   style:border-radius={radiusStyle}
@@ -139,26 +140,24 @@
     <div class="game-icon-layer game-icon-prev artwork-sweep-out" aria-hidden="true">
       {#if previousGame.src}
         <img
-          class="game-icon-img"
-          class:running={previousGame.running}
+          class={['game-icon-img', { running: previousGame.running }]}
           style:object-fit={objectFit}
           src={previousGame.src}
           alt={previousGame.name}
           draggable="false"
         />
       {:else}
-        <div class="game-icon-placeholder" class:running={previousGame.running}>
+        <div class={['game-icon-placeholder', { running: previousGame.running }]}>
           <FluentIcon name="Games" size={placeholderSize} />
         </div>
       {/if}
     </div>
   {/if}
 
-  <div class="game-icon-layer game-icon-curr" class:artwork-sweep-in={previousGame !== null}>
+  <div class={['game-icon-layer game-icon-curr', { 'artwork-sweep-in': previousGame !== null }]}>
     {#if !currentHasError && !currentIsMissing && currentSrc}
       <img
-        class="game-icon-img"
-        class:running={isRunningResolved}
+        class={['game-icon-img', { running: isRunningResolved }]}
         style:object-fit={objectFit}
         src={currentSrc}
         alt={currentDisplayName}
@@ -166,7 +165,7 @@
         onerror={() => { currentHasError = true; }}
       />
     {:else}
-      <div class="game-icon-placeholder" class:running={isRunningResolved}>
+      <div class={['game-icon-placeholder', { running: isRunningResolved }]}>
         <FluentIcon name="Games" size={placeholderSize} />
       </div>
     {/if}

@@ -47,14 +47,14 @@
     <div class="review-grid">
       <CustomScrollViewer class="config-list-viewer" contentClass="config-file-list" overlayScrollbar={true} padding="0 12px 0 0" fadeHeight={16}>
         {#each conflicts as conflict (conflict.id)}
-          <button type="button" class="config-file" class:selected={selected?.id === conflict.id}
+          <button type="button" class={['config-file', { selected: selected?.id === conflict.id }]}
             aria-pressed={selected?.id === conflict.id}
-            use:tooltip={conflict.duplicate ? [conflict.duplicate.keep.path, ...conflict.duplicate.olderFiles.map(file => file.path)].join(' · ') : conflict.path}
+            {@attach tooltip(() => conflict.duplicate ? [conflict.duplicate.keep.path, ...conflict.duplicate.olderFiles.map(file => file.path)].join(' · ') : conflict.path)}
             disabled={locked}
             onclick={() => { selectedId = conflict.id; }}>
             <span class="file-name">{conflict.duplicate ? conflict.duplicate.configId : conflict.path.split('/').at(-1)}</span>
             <span class="file-kind">{t(conflict.duplicate ? 'defaultConfigs.duplicateId' : `defaultConfigs.${conflict.kind}`)}</span>
-            <span class="file-choice" class:replace={replacements.has(conflict.id)}>
+            <span class={['file-choice', { replace: replacements.has(conflict.id) }]}>
               {t(replacements.has(conflict.id) ? 'defaultConfigs.replace' : conflict.duplicate ? 'defaultConfigs.keepBoth' : 'defaultConfigs.keep')}
             </span>
           </button>

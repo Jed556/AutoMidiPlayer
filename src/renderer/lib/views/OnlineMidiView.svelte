@@ -264,7 +264,7 @@
       const height = gridHeight;
       const canAnimate = paging && !recent && effectiveSort === defaultDiscoverySort &&
         !reflowing && columns === lastColumns && viewportHeight === lastViewport;
-      node.classList.toggle('paging', canAnimate);
+      node.toggleAttribute('data-paging', canAnimate);
       node.style.height = height + 'px';
       lastColumns = columns;
       lastViewport = viewportHeight;
@@ -714,8 +714,8 @@
   });
 </script>
 
-<div class="discovery-layout" bind:this={host} bind:clientWidth={hostWidth} class:sliding>
-<section class="discovery" class:has-sidebar={!!selectedKey} bind:clientHeight={viewportHeight}
+<div class={['discovery-layout', { sliding }]} bind:this={host} bind:clientWidth={hostWidth}>
+<section class={['discovery', { 'has-sidebar': !!selectedKey }]} bind:clientHeight={viewportHeight}
   style:margin-right={sliding ? null : panelWidth + 'px'}>
   <CustomScrollViewer overlayScrollbar bind:scrollContainer={scrollPane} contentClass="discovery-viewport"
     ariaLabel={t('nav.discover')} onscroll={handleScroll}
@@ -739,15 +739,13 @@
       {/if}
     </div>
   </header>
-  <div class="content" style:--gutter={gutter(sliding ? hostWidth : contentWidth) + 'px'}
-    class:empty-content={!total && (recent || !loading)}>
-    <div class="toolbar" bind:this={toolbar} bind:offsetHeight={toolbarHeight}
-      class:fade-top={total > 0 && scrollTop + toolbarHeight > gridTop}>
+  <div class={['content', { 'empty-content': !total && (recent || !loading) }]} style:--gutter={gutter(sliding ? hostWidth : contentWidth) + 'px'}>
+    <div class={['toolbar', { 'fade-top': total > 0 && scrollTop + toolbarHeight > gridTop }]} bind:this={toolbar} bind:offsetHeight={toolbarHeight}>
       <div class="tabs" role="group" aria-label={t('nav.discover')}>
-        <button class:selected={!recent} aria-pressed={!recent} onclick={() => switchTab(false)}
+        <button class={{ selected: !recent }} aria-pressed={!recent} onclick={() => switchTab(false)}
           >{t('discover.browse')}</button
         >
-        <button class:selected={recent} aria-pressed={recent} onclick={() => switchTab(true)}
+        <button class={{ selected: recent }} aria-pressed={recent} onclick={() => switchTab(true)}
           >{t('discover.recent')}</button
         >
       </div>
@@ -777,30 +775,29 @@
     {/if}
     <div class="results">
       {#if total && gridWidth}
-        <div class="spacer" use:sizeGrid aria-busy={!recent && loading}
-          class:fade-bottom={scrollTop + viewportHeight < gridTop + gridHeight}>
+        <div class={['spacer', { 'fade-bottom': scrollTop + viewportHeight < gridTop + gridHeight }]}
+          {@attach sizeGrid} aria-busy={!recent && loading}>
           {#if !reflowing && rows > viewportRows + overscanRows}
             <DiscoveryGridPlaceholder count={total} {columns} width={gridWidth} {cardHeight} {gap} />
           {/if}
-          <div class="grid" class:wrapping class:resizing style:top={wrapping ? windowTop + 'px' : null} style:--gap={gap + 'px'}
+          <div class={['grid', { wrapping, resizing }]} style:top={wrapping ? windowTop + 'px' : null} style:--gap={gap + 'px'}
             style:height={wrapping ? windowHeight + 'px' : null}
             style:--discovery-card-height={cardHeight + 'px'}>
             <div class="row-window" style:top={wrapping ? -windowTop + 'px' : null}
               style:width={stripWidth}>
               {#each cells as { index, slot } (slot)}
-                {@const group = visible[index]}
-                {@const item = group && currentItem(group)}
-                {@const row = Math.floor(index / columns)}
-                {@const inView = slide ? slide.live.has(index) : row >= firstVisibleRow && row < endVisibleRow}
-                {@const parked = slide ? !inView : row < paintFirst || row >= paintEnd}
-                <div class="cell" data-discovery-song={group?.key}
-                  use:animateCard={() => ({ index, key: group?.key, path: slide?.live.get(index) })}
-                  class:parked class:in-view={inView}
+                {const group = $derived(visible[index])}
+                {const item = $derived(group && currentItem(group))}
+                {const row = $derived(Math.floor(index / columns))}
+                {const inView = $derived(slide ? slide.live.has(index) : row >= firstVisibleRow && row < endVisibleRow)}
+                {const parked = $derived(slide ? !inView : row < paintFirst || row >= paintEnd)}
+                <div class={['cell', { parked, 'in-view': inView }]} data-discovery-song={group?.key}
+                  {@attach node => animateCard(node, () => ({ index, key: group?.key, path: slide?.live.get(index) }))}
                   style:transform={parked || slide ? null : cardTransform(row, index % columns)}>
                   <DiscoveryReveal pending={!item} {index}>
                     {#if item}
-                      {@const variants = group.variants}
-                      {@const next = variants[(variants.indexOf(item) + 1) % variants.length]}
+                      {const variants = $derived(group.variants)}
+                      {const next = $derived(variants[(variants.indexOf(item) + 1) % variants.length])}
                       <DiscoveryCard {item} source={item.source} selected={selectedKey === item.key && !uiStore.discoverySidebarCollapsed}
                         {variants} nextSource={next.source} onswitch={() => switchSource(group, next)}
                         active={discoveryPreviewStore.isPlaying && discoveryPreviewStore.sourceId === item.source.id && discoveryPreviewStore.item?.id === item.id}
@@ -813,8 +810,8 @@
                 </div>
               {/each}
               {#each slide?.copies ?? [] as { index, frames }}
-                {@const item = visible[index]}
-                <div class="cell" inert aria-hidden="true" use:animateCard={() => ({ index, key: item?.key, path: frames })}>
+                {const item = $derived(visible[index])}
+                <div class="cell" inert aria-hidden="true" {@attach node => animateCard(node, () => ({ index, key: item?.key, path: frames }))}>
                   {#if item}
                     <div></div>
                   {:else}
@@ -982,7 +979,7 @@
   .spacer::after { bottom: 0; margin-top: auto; background: linear-gradient(to top, var(--bg-primary), transparent); }
   .spacer.fade-bottom::after { visibility: visible; }
   @media (prefers-reduced-motion: no-preference) {
-    .spacer:global(.paging) { transition: height var(--transition-normal); }
+    .spacer:global([data-paging]) { transition: height var(--transition-normal); }
   }
   .grid { position: absolute; inset-inline: 0; top: 0; z-index: 0; }
   .grid.wrapping::before, .grid.wrapping::after {

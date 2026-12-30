@@ -38,7 +38,7 @@
   }
 </script>
 
-<div class="palette" class:large>
+<div class={['palette', { large }]}>
   {#each ACCENT_COLORS as color (color.value)}
     <ColorSwatch color={color.value} label={color.name} selected={!custom && selected === color.value}
       onclick={() => select(color.value, false)} />

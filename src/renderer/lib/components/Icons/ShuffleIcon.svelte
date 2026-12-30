@@ -336,8 +336,7 @@
   viewBox="0 0 16 16"
   width={size}
   height={size}
-  class="fluent-system-icon shuffle-icon {customClass}"
-  class:active
+  class={['fluent-system-icon shuffle-icon', customClass, { active }]}
   {style}
   fill="none"
   stroke="currentColor"

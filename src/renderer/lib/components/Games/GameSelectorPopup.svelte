@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { uiStore } from '../../state/uiStore.svelte';
   import { gameStore } from '../../state/gameStore.svelte';
   import { dialogBackdrop, popupScaleIn, popupScaleOut } from '../../utils/transitions';
@@ -82,9 +83,8 @@
 
 {#if uiStore.gameSelectorOpen}
   <div
-    class="popup-backdrop"
-    class:anchored={!!uiStore.gameSelectorAnchor}
-    use:positionPopup={uiStore.gameSelectorAnchor}
+    class={['popup-backdrop', { anchored: !!uiStore.gameSelectorAnchor }]}
+    {@attach fromAction(positionPopup, () => uiStore.gameSelectorAnchor)}
     transition:dialogBackdrop
     onclick={handleBackdrop}
     role="presentation"
@@ -112,13 +112,12 @@
 
       <CustomScrollViewer padding="4px 8px 8px 8px" gap="2px" fadeHeight={36}>
         {#each filteredGames as game (game.id)}
-          {@const isSelected = gameStore.activeGame?.id === game.id}
-          {@const instrument = gameStore.getGameInstrument(game)}
-          {@const layout = gameStore.getGameLayout(game, instrument)}
-          {@const mappingLabel = `${instrument?.name || 'No Instruments'} · ${layout?.name || 'No Layouts'}`}
+          {const isSelected = $derived(gameStore.activeGame?.id === game.id)}
+          {const instrument = $derived(gameStore.getGameInstrument(game))}
+          {const layout = $derived(gameStore.getGameLayout(game, instrument))}
+          {const mappingLabel = $derived(`${instrument?.name || 'No Instruments'} · ${layout?.name || 'No Layouts'}`)}
           <div
-            class="game-card"
-            class:selected={isSelected}
+            class={['game-card', { selected: isSelected }]}
             onclick={() => selectGame(game.id)}
             onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectGame(game.id); } }}
             role="button"
@@ -129,8 +128,7 @@
                 <img
                   src={game.iconUrl || `images/games/${game.imageFileName || 'Genshin_Impact.png'}`}
                   alt={game.displayName || game.name}
-                  class="game-thumbnail"
-                  class:running={game.isRunning}
+                  class={['game-thumbnail', { running: game.isRunning }]}
                   onerror={(e) => handleImageError(game.id, e, game.imageFileName)}
                 />
               {:else}

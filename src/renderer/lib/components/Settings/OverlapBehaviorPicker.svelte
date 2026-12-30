@@ -164,14 +164,16 @@
     <span id={`${id}-label`} class="label">{@render label(t('settings.overlapBehavior'))}</span>
   </div>
   <p class="description"><WrappingText text={t('settings.overlapBehaviorDesc')} /></p>
-  <div bind:this={container} class="options" class:paused={!visible || !documentVisible}
-    class:static={animationStore.isOff} role="radiogroup" aria-labelledby={`${id}-label`}>
+  <div bind:this={container} class={['options', {
+    paused: !visible || !documentVisible,
+    static: animationStore.isOff
+  }]} role="radiogroup" aria-labelledby={`${id}-label`}>
     {#each options as option}
-      {@const retrigger = option === 'retrigger'}
+      {const retrigger = $derived(option === 'retrigger')}
       <button type="button" role="radio" aria-checked={value === option}
         aria-labelledby={`${id}-${option}-title`} aria-describedby={`${id}-${option}-desc`}
         tabindex={value === option ? 0 : -1} data-option={option}
-        class="option" class:selected={value === option} class:retrigger
+        class={['option', { selected: value === option, retrigger }]}
         onclick={() => { if (option !== value) onchange(option); }} onkeydown={(event) => onKeydown(event, option)}>
         <span class="preview" aria-hidden="true">
           <svg class="roll" viewBox="0 0 320 140" fill="none">
@@ -191,7 +193,7 @@
               <g clip-path={`url(#${id}-${option}-clip)`}>
               <g class="notes">
                 {#each notes as note, index}
-                  <rect class="note" class:long-note={index === 0} class:overlap-note={index > 0}
+                  <rect class={['note', { 'long-note': index === 0, 'overlap-note': index > 0 }]}
                     x={note.x} y={51 + index * 11} width={note.width} height="9" rx="3" />
                 {/each}
               </g>
@@ -216,7 +218,7 @@
             </g>
           </svg>
           <span class="preview-status">
-            <span class="active-label" class:visible={value === option}>
+            <span class={['active-label', { visible: value === option }]}>
               <FluentIcon name="Checkmark" size={12} />{@render label(t('settings.overlapActive'))}
             </span>
             <span class="press-count">{@render label(t(retrigger ? 'settings.overlapThreePresses' : 'settings.overlapOnePress'))}</span>

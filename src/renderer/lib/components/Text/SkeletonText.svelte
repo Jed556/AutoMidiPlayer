@@ -29,7 +29,7 @@
 </script>
 
 <span class="skeleton-text" aria-busy={loading || undefined}>
-  <span class="value" class:loading aria-hidden={loading || undefined}>{@render children()}</span>
+  <span class={['value', { loading }]} aria-hidden={loading || undefined}>{@render children()}</span>
   {#if loading}
     <span class="bar" aria-hidden="true" style:width out:reveal></span>
   {/if}

@@ -92,16 +92,19 @@
 </script>
 
 {#snippet line(content: DiffLine | null, tone: 'equal' | 'removed' | 'added', sourceLabel: string)}
-  <div class="diff-cell" class:removed={tone === 'removed' && content !== null}
-    class:added={tone === 'added' && content !== null} class:empty={content === null}>
+  <div class={['diff-cell', {
+    removed: tone === 'removed' && content !== null,
+    added: tone === 'added' && content !== null,
+    empty: content === null
+  }]}>
     <span class="line-number" aria-hidden="true">{content?.lineNumber ?? ''}</span>
     <span class="line-sign" aria-hidden="true">{content && tone !== 'equal' ? tone === 'added' ? '+' : '−' : ''}</span>
     {#if content}<span class="sr-only">{sourceLabel}, {t(`jsonDiff.${tone}Line`, { line: content.lineNumber })}: </span>{/if}
-    <code>{#if content}{#each content.parts as part}<span class:inline-change={part.changed}>{part.text}</span>{/each}{/if}</code>
+    <code>{#if content}{#each content.parts as part}<span class={{ 'inline-change': part.changed }}>{part.text}</span>{/each}{/if}</code>
   </div>
 {/snippet}
 
-<section class="json-diff" class:fill={fillHeight} bind:this={container} aria-label={t('jsonDiff.comparison')}>
+<section class={['json-diff', { fill: fillHeight }]} bind:this={container} aria-label={t('jsonDiff.comparison')}>
   <div class="diff-toolbar">
     <div class="diff-toolbar-left">
       {#if showChoiceTabs}
@@ -119,9 +122,9 @@
       {/if}
       <div class="diff-counts">
         {#if diff.changeStarts.length}
-          <span class="added-count" use:tooltip={t('jsonDiff.addedLines', { count: diff.added })}>+{diff.added}</span>
-          <span class="removed-count" use:tooltip={t('jsonDiff.removedLines', { count: diff.removed })}>−{diff.removed}</span>
-          <span use:tooltip={t('jsonDiff.modifiedLines', { count: diff.modified })}>~{diff.modified}</span>
+          <span class="added-count" {@attach tooltip(() => t('jsonDiff.addedLines', { count: diff.added }))}>+{diff.added}</span>
+          <span class="removed-count" {@attach tooltip(() => t('jsonDiff.removedLines', { count: diff.removed }))}>−{diff.removed}</span>
+          <span {@attach tooltip(() => t('jsonDiff.modifiedLines', { count: diff.modified }))}>~{diff.modified}</span>
         {:else}<span>{t('jsonDiff.noChanges')}</span>{/if}
       </div>
     </div>
@@ -136,13 +139,13 @@
     </div>
   </div>
   {#if diff.invalidLeft || diff.invalidRight}<p class="invalid-json" role="status">{t('jsonDiff.invalidJson')}</p>{/if}
-  <div class="diff-labels" class:unified={narrow} use:tooltip={t('jsonDiff.formattedLines')}>
+  <div class={['diff-labels', { unified: narrow }]} {@attach tooltip(() => t('jsonDiff.formattedLines'))}>
     {#if narrow}<span>{beforeLabel} / {afterLabel}</span>
     {:else}<span>{beforeLabel}</span><span>{afterLabel}</span>{/if}
   </div>
   <CustomScrollViewer class="json-diff-viewport" style={fillHeight ? undefined : `height: ${height}; flex: none;`}
     overlayScrollbar={true} bind:scrollContainer={viewport} tabIndex={0} ariaLabel={t('jsonDiff.comparison')} padding="6px 0" fadeHeight={12}>
-    <div class="diff-rows" class:unified={narrow}>
+    <div class={['diff-rows', { unified: narrow }]}>
       {#each diff.rows as row, index}
         <div class="diff-row" data-diff-row={index}>
           {#if narrow}

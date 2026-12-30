@@ -31,7 +31,7 @@
 {/snippet}
 
 {#snippet gear(teeth: number, reverse: boolean)}
-  <g class="gear" class:reverse style:--teeth={teeth} stroke="currentColor">
+  <g class={['gear', { reverse }]} style:--teeth={teeth} stroke="currentColor">
     <circle r="11.5" fill="none" stroke-width="8"/>
     {#each Array(teeth) as _, i}
       <path transform="rotate({360 * i / teeth})" d="M-3.4 -14 -1.8 -20.5 H1.8 L3.4 -14Z"
@@ -41,7 +41,7 @@
   </g>
 {/snippet}
 
-<svg class="audio-mark" class:paused viewBox="0 0 400 112" aria-hidden="true" focusable="false">
+<svg class={['audio-mark', { paused }]} viewBox="0 0 400 112" aria-hidden="true" focusable="false">
   <g transform="translate(0 56)">
     <g class="song">
       {#each notes as note}

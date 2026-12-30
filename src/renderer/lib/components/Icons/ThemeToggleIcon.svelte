@@ -378,9 +378,8 @@
 </script>
 
 <span
-  class="theme-toggle-icon {customClass}"
+  class={['theme-toggle-icon', customClass, { 'is-dark': targetDark }]}
   data-theme-reveal-live
-  class:is-dark={targetDark}
   style="--icon-size: {size}px; {style}"
   role="img"
   aria-hidden={title ? undefined : 'true'}

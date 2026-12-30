@@ -1,6 +1,7 @@
 <script lang="ts">
   import { DEFAULT_UI_PREFERENCES } from '../../../../shared/defaults/settings';
   import { onMount, onDestroy, untrack } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
   import { scrollPositionStore } from '../../state/scrollPositionStore';
   import { manualViewportPosition } from '../../utils/scrollPositions';
   import { uiStore } from '../../state/uiStore.svelte';
@@ -1356,11 +1357,12 @@
 <!-- Pointer handlers hit-test the canvas; keyboard shortcuts are registered on window. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
-  class="canvas-container"
-  class:is-panning={isMiddlePanning}
-  class:is-space-grab={isSpacePressed && !isMiddlePanning}
-  class:is-marker-hover={hoveredMarker !== null || isDraggingMarker}
-  class:is-marker-dragging={isDraggingMarker}
+  class={['canvas-container', {
+    'is-panning': isMiddlePanning,
+    'is-space-grab': isSpacePressed && !isMiddlePanning,
+    'is-marker-hover': hoveredMarker !== null || isDraggingMarker,
+    'is-marker-dragging': isDraggingMarker
+  }]}
   bind:this={canvasContainer}
   onwheel={handleWheel}
   onmousedown={handleMouseDown}
@@ -1379,7 +1381,7 @@
   <canvas bind:this={canvas} class="roll-canvas"></canvas>
   <canvas bind:this={overlayCanvas} class="overlay-canvas" aria-hidden="true"></canvas>
   {#if effectsEnabled}
-    <canvas use:mountStrikeEffects class="strike-canvas" aria-hidden="true"></canvas>
+    <canvas {@attach fromAction(mountStrikeEffects)} class="strike-canvas" aria-hidden="true"></canvas>
   {/if}
 
   {#if hoveredNote}

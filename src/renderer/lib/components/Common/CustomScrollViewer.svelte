@@ -271,8 +271,7 @@
   <!-- Scrollable Viewport with Pure Alpha Gradient Fade -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex (Scrollable regions may opt into keyboard focus.) -->
   <div
-    class="scroll-content {contentClass}"
-    class:hide-scrollbar={!showScrollbar || overlayScrollbar}
+    class={['scroll-content', contentClass, { 'hide-scrollbar': !showScrollbar || overlayScrollbar }]}
     id={viewportId}
     bind:this={internalScrollEl}
     role="region"

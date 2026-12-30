@@ -23,8 +23,8 @@
 
 <div class="hold-notes-control">
   <ToggleSwitch label={showLabel ? t('settings.holdNotes') : ''} {checked} {onchange} />
-  <div class="threshold-field" class:disabled={disableThresholdWhenUnchecked && !checked}>
-    <label for={inputId} use:tooltip={t('settings.tapThresholdTooltip')}>
+  <div class={['threshold-field', { disabled: disableThresholdWhenUnchecked && !checked }]}>
+    <label for={inputId} {@attach tooltip(() => t('settings.tapThresholdTooltip'))}>
       {#if animateThresholdLabel}
         <WrappingText text={t('settings.tapThreshold')} />
       {:else}
@@ -46,14 +46,14 @@
         }}
         onblur={(event) => { event.currentTarget.value = String(thresholdMs); }}
         aria-describedby={`${inputId}-help`}
-        use:tooltip={t('settings.tapThresholdTooltip')}
+        {@attach tooltip(() => t('settings.tapThresholdTooltip'))}
       />
       <span class="threshold-unit">ms</span>
       <span
         class="threshold-help"
         role="img"
         aria-label={t('settings.tapThresholdSuggestion')}
-        use:tooltip={{ text: t('settings.tapThresholdSuggestion'), position: 'top', followCursor: false, maxWidth: '280px' }}
+        {@attach tooltip(() => ({ text: t('settings.tapThresholdSuggestion'), position: 'top', followCursor: false, maxWidth: '280px' }))}
       >
         <FluentIcon name="QuestionCircle" size={14} />
       </span>

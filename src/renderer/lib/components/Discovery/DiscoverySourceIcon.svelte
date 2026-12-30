@@ -93,28 +93,25 @@
 </script>
 
 <span
-  class:icon-frame={framed}
-  class:icon-wrap={!framed}
-  class:instant
+  class={{ 'icon-frame': framed, 'icon-wrap': !framed, instant }}
   style:width={`${size}px`}
   style:height={`${size}px`}
   style:border-radius={`${radius}px`}
   aria-hidden="true"
 >
-  <span class="placeholder" class:hidden={loaded}>
+  <span class={['placeholder', { hidden: loaded }]}>
     <FluentIcon name={fallback} size={framed ? Math.round(size * 0.56) : size} />
   </span>
   {#if src}
     <img
       bind:this={imgEl}
-      class:inline-icon={!framed}
+      class={{ 'inline-icon': !framed, loaded }}
       {src}
       alt=""
       width={size}
       height={size}
       decoding="async"
       draggable="false"
-      class:loaded
       onload={handleLoad}
       onerror={handleError}
     />

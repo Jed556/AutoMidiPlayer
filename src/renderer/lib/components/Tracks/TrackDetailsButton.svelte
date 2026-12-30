@@ -11,7 +11,7 @@
 </script>
 
 <Button variant="ghost" size="icon" {onclick} title={label} ariaLabel={label}>
-  <span class="chevron-rotator" class:rotated={expanded}>
+  <span class={['chevron-rotator', { rotated: expanded }]}>
     <FluentIcon name="ChevronDown" {size} />
   </span>
 </Button>

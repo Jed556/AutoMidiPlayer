@@ -542,8 +542,7 @@
 </script>
 
 <span
-  class="loop-icon {customClass}"
-  class:active={isEffectivelyActive}
+  class={['loop-icon', customClass, { active: isEffectivelyActive }]}
   style="--icon-size: {size}px; {style}"
   role="img"
   aria-hidden={title ? undefined : 'true'}

@@ -132,7 +132,7 @@
   let hasBinding = $derived(Boolean(binding?.key));
 </script>
 
-<div class="key-edit-row" class:is-editing={isEditing} class:fixed={!!fixedKeys}>
+<div class={['key-edit-row', { 'is-editing': isEditing, fixed: !!fixedKeys }]}>
   <div class="key-label" title={label}>{label}</div>
 
   <div class="key-chips-wrapper">
@@ -142,7 +142,7 @@
           {#if index > 0}<span class="chip-separator">/</span>{/if}
           {#each keys as key, i}
             {#if i > 0}<span class="chip-separator">+</span>{/if}
-            <span class="key-chip" class:primary-key={i === keys.length - 1}>{key}</span>
+            <span class={['key-chip', { 'primary-key': i === keys.length - 1 }]}>{key}</span>
           {/each}
         </div>
       {/each}

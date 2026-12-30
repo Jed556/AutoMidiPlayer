@@ -1,5 +1,6 @@
 <script lang="ts" generics="T extends string | number | null">
   import { tick } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
   import { createDropdownState } from '../../ui/dropdownState.svelte';
   import { popupScaleIn } from '../../utils/transitions';
   import Button from './Button.svelte';
@@ -149,23 +150,23 @@
     ariaExpanded={open} ariaControls={menuId} ariaActiveDescendant={open ? `${menuId}-${highlighted}` : undefined}
     onclick={toggle} onkeydown={handleKeydown}>
     <span class="picker-value">
-      <span class:offset={selected?.detail}>{selected?.label ?? label}</span>
+      <span class={{ offset: selected?.detail }}>{selected?.label ?? label}</span>
       {#if selected?.detail}<span>{selected.detail}</span>{/if}
     </span>
-    <span class="picker-chevron" class:open><FluentIcon name="ChevronDown" size={12} /></span>
+    <span class={['picker-chevron', { open }]}><FluentIcon name="ChevronDown" size={12} /></span>
   </Button>
 </div>
 
 {#if open}
-  <div class="picker-menu" id={menuId} bind:this={menu} popover="manual" use:showPopup use:dropdown.layer
+  <div class="picker-menu" id={menuId} bind:this={menu} popover="manual" {@attach fromAction(showPopup)} {@attach dropdown.layer}
     role="listbox" aria-label={label} tabindex="-1" onkeydown={handleKeydown}
     in:enterPopup out:exitPopup>
     <CustomScrollViewer class="picker-scroll" bind:scrollContainer padding="4px" gap="1px" fadeHeight={20} fadeRampDistance={18}>
       {#each options as option, index (option.value)}
         <button type="button" id={`${menuId}-${index}`} role="option" tabindex="-1" aria-selected={option.value === value} disabled={option.disabled}
-          class="picker-option" class:has-detail={option.detail} class:highlighted={highlighted === index}
+          class={['picker-option', { 'has-detail': option.detail, highlighted: highlighted === index }]}
           onpointermove={() => { highlighted = index; }} onclick={() => select(index)}>
-          <span class:offset={option.detail}>{option.label}</span>
+          <span class={{ offset: option.detail }}>{option.label}</span>
           {#if option.detail}<span>{option.detail}</span>{/if}
         </button>
       {/each}

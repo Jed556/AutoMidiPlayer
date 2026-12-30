@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import type { MidiFile } from '$shared/types/midi';
   import { searchOverflow } from '../../actions/searchOverflow';
   import { portal } from '../../actions/portal';
@@ -127,14 +128,14 @@
   }
 
   function positionPlaylistMenu(node: HTMLElement, anchor: { x: number; y: number }) {
-    const mounted = portal(node, document.body);
+    const unmount = portal(node);
     applyPlaylistMenuLayout(node, anchor);
     return {
       update(nextAnchor: { x: number; y: number }) {
         applyPlaylistMenuLayout(node, nextAnchor);
       },
       destroy() {
-        mounted.destroy();
+        unmount();
       }
     };
   }
@@ -171,7 +172,7 @@
 </script>
 
 {#snippet queueBadge(iconSize = 0)}
-  <svg class="queue-badge" class:compact={iconSize > 0} width={badgeWidth} height="16" aria-hidden="true">
+  <svg class={['queue-badge', { compact: iconSize > 0 }]} width={badgeWidth} height="16" aria-hidden="true">
     <defs>
       <mask id="{id}-count">
         <rect width={badgeWidth} height="16" fill="white" />
@@ -192,8 +193,9 @@
 {#snippet newPlaylistButton()}
   <button
     type="button"
-    class="new-playlist-button"
-    class:selected={uiStore.activeDialog === 'playlist' && uiStore.dialogData?.mode === 'create'}
+    class={['new-playlist-button', {
+      selected: uiStore.activeDialog === 'playlist' && uiStore.dialogData?.mode === 'create'
+    }]}
     aria-label={t('playlists.newPlaylist')}
     title={t('playlists.newPlaylist')}
     data-tooltip-position="right"
@@ -210,12 +212,13 @@
 />
 
 <aside
-  class="nav-drawer"
-  class:compressed={uiStore.libraryMode === 'compressed'}
-  class:expanded={uiStore.libraryMode !== 'compressed'}
-  class:two-column={uiStore.libraryMode === 'two-column'}
-  class:three-column={uiStore.libraryMode === 'three-column'}
-  class:is-resizing={isResizing}
+  class={['nav-drawer', {
+    compressed: uiStore.libraryMode === 'compressed',
+    expanded: uiStore.libraryMode !== 'compressed',
+    'two-column': uiStore.libraryMode === 'two-column',
+    'three-column': uiStore.libraryMode === 'three-column',
+    'is-resizing': isResizing
+  }]}
   style="width: {uiStore.libraryWidth}px;"
   style:--page-count={navItems.length}
   style:--page-rows={Math.ceil(navItems.length / 2)}
@@ -232,27 +235,26 @@
         contentStyle="align-items: center; padding: 4px 0 0;"
       >
         {#each navItems as item (item.id)}
-          {@const isActive = (uiStore.activeTab || '').toLowerCase() === item.id}
-          {@const label = t(item.labelKey)}
-          {@const hasCount = item.badge && queueCount > 0}
-          {@const iconSize = isActive ? 28 : 24}
+          {const isActive = $derived((uiStore.activeTab || '').toLowerCase() === item.id)}
+          {const label = $derived(t(item.labelKey))}
+          {const hasCount = $derived(item.badge && queueCount > 0)}
+          {const iconSize = $derived(isActive ? 28 : 24)}
           <button
-            class="nav-item"
-            class:active={isActive}
+            class={['nav-item', { active: isActive }]}
             aria-current={isActive ? 'page' : undefined}
             onclick={() => selectTab(item.id)}
             aria-label={hasCount ? `${label} (${queueCount})` : label}
           >
             <div class="item-inner">
-              <div class="icon-wrap" class:active={isActive}>
+              <div class={['icon-wrap', { active: isActive }]}>
                 <span class="icon-art" style:mask={hasCount ? `url(#${id}-icon)` : undefined}>
                   <FluentIcon name={item.icon} size={iconSize} filled={isActive} />
                 </span>
                 {#if hasCount}{@render queueBadge(iconSize)}{/if}
               </div>
 
-              <div class="content-grid" class:collapsed={isActive}>
-                <span class="nav-label" class:long={label.length > 10}>
+              <div class={['content-grid', { collapsed: isActive }]}>
+                <span class={['nav-label', { long: label.length > 10 }]}>
                   {label}
                 </span>
               </div>
@@ -273,11 +275,10 @@
         onscroll={closePlaylistMenu}
       >
         {#each libraryStore.playlists as playlist (playlist.id)}
-          {@const isSelected = libraryStore.selectedPlaylistId === playlist.id && uiStore.activeTab === 'songs'}
+          {const isSelected = $derived(libraryStore.selectedPlaylistId === playlist.id && uiStore.activeTab === 'songs')}
           <button
             type="button"
-            class="compressed-playlist-item"
-            class:selected={isSelected}
+            class={['compressed-playlist-item', { selected: isSelected }]}
             data-playlist-id={playlist.id}
             onclick={() => selectPlaylist(playlist)}
             ondblclick={(e) => playPlaylist(e, playlist)}
@@ -301,20 +302,19 @@
       <GameSelectorButton variant="collapsed" />
 
       <button
-        class="nav-item"
-        class:active={isSettingsActive}
+        class={['nav-item', { active: isSettingsActive }]}
         onclick={() => selectTab('settings')}
         aria-label={t('nav.settings')}
       >
         <div class="item-inner">
-          <div class="icon-wrap" class:active={isSettingsActive}>
+          <div class={['icon-wrap', { active: isSettingsActive }]}>
             <FluentIcon
               name="Settings"
               size={isSettingsActive ? 28 : 24}
               filled={isSettingsActive}
             />
           </div>
-          <div class="content-grid" class:collapsed={isSettingsActive}>
+          <div class={['content-grid', { collapsed: isSettingsActive }]}>
             <span class="nav-label">{t('nav.settings')}</span>
           </div>
         </div>
@@ -348,18 +348,20 @@
     -->
     <div class="nav-pages-wrapper">
       <CustomScrollViewer bind:scrollContainer={pageList} persistenceKey={`navigation:${uiStore.libraryMode}`} showScrollbar={false} fadeHeight={16}>
-        <nav class="nav-pages-section" class:two-column={uiStore.libraryMode === 'two-column'} class:three-column={uiStore.libraryMode === 'three-column'} aria-label="Main Navigation" data-tooltip-disabled="true">
+        <nav class={['nav-pages-section', {
+          'two-column': uiStore.libraryMode === 'two-column',
+          'three-column': uiStore.libraryMode === 'three-column'
+        }]} aria-label="Main Navigation" data-tooltip-disabled="true">
           {#each navItems as item (item.id)}
-            {@const isActive = (uiStore.activeTab || '').toLowerCase() === item.id}
-            {@const label = t(item.labelKey)}
+            {const isActive = $derived((uiStore.activeTab || '').toLowerCase() === item.id)}
+            {const label = $derived(t(item.labelKey))}
             <button
-              class="nav-page-row"
-              class:active={isActive}
+              class={['nav-page-row', { active: isActive }]}
               aria-current={isActive ? 'page' : undefined}
               aria-label={item.badge && queueCount > 0 ? `${label} (${queueCount})` : undefined}
               onclick={() => selectTab(item.id)}
             >
-              <div class="page-row-icon" class:active={isActive}>
+              <div class={['page-row-icon', { active: isActive }]}>
                 <FluentIcon
                   name={item.icon}
                   size={uiStore.libraryMode === 'three-column' ? 18 : 20}
@@ -382,7 +384,7 @@
           type="text"
           placeholder="Search playlists..."
           bind:value={searchQuery}
-          use:searchOverflow={{ value: searchQuery, placeholder: 'Search playlists...' }}
+          {@attach fromAction(searchOverflow, () => ({ value: searchQuery, placeholder: 'Search playlists...' }))}
           class="library-search-input"
         />
         {#if searchQuery}
@@ -404,10 +406,9 @@
       >
         <div class="cards-grid {uiStore.libraryMode}" data-tooltip-disabled="true">
           {#each filteredPlaylists as playlist (playlist.id)}
-            {@const isSelected = libraryStore.selectedPlaylistId === playlist.id && uiStore.activeTab === 'songs'}
+            {const isSelected = $derived(libraryStore.selectedPlaylistId === playlist.id && uiStore.activeTab === 'songs')}
             <div
-              class="playlist-card"
-              class:selected={isSelected}
+              class={['playlist-card', { selected: isSelected }]}
               data-playlist-id={playlist.id}
               role="button"
               tabindex="0"
@@ -433,7 +434,7 @@
 
               <!-- Card Metadata -->
               <div class="card-meta">
-                <div class="card-title" class:active-text={isSelected}>{playlist.title}</div>
+                <div class={['card-title', { 'active-text': isSelected }]}>{playlist.title}</div>
                 <div class="card-sub">{playlist.subtitle}</div>
               </div>
             </div>
@@ -449,11 +450,10 @@
 
       <!-- Settings Row -->
       <button
-        class="nav-page-row"
-        class:active={isSettingsActive}
+        class={['nav-page-row', { active: isSettingsActive }]}
         onclick={() => selectTab('settings')}
       >
-        <div class="page-row-icon" class:active={isSettingsActive}>
+        <div class={['page-row-icon', { active: isSettingsActive }]}>
           <FluentIcon
             name="Settings"
             size={uiStore.libraryMode === 'three-column' ? 18 : 20}
@@ -472,7 +472,7 @@
     style={getInitialPlaylistMenuStyle(menu.pos)}
     role="menu"
     tabindex="-1"
-    use:positionPlaylistMenu={menu.pos}
+    {@attach fromAction(positionPlaylistMenu, () => menu.pos)}
     in:playlistMenuIn
     out:playlistMenuOut
     onclick={(e) => e.stopPropagation()}

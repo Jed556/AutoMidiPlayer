@@ -22,7 +22,7 @@
   }: Props = $props();
 </script>
 
-<div class="section-card" class:compact>
+<div class={['section-card', { compact }]}>
   {#if title || action || description}
     <div class="section-header">
       <div class="header-left">
@@ -31,7 +31,7 @@
             {#if typeof icon === 'string'}
               <FluentIcon name={icon} size={18} />
             {:else}
-              {@const Icon = icon}
+              {const Icon = $derived(icon)}
               <Icon size={18} />
             {/if}
           </div>

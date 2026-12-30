@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { on } from 'svelte/events';
+  import { fromAction } from 'svelte/attachments';
   import { FrameTween } from '../../utils/frameTween';
   import { themeStore } from '../../state/themeStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
@@ -342,7 +343,7 @@
 <div class="sheet-output" bind:this={host} style:font-size={`${fontSize}px`}>
   <canvas class="sheet-base" bind:this={baseCanvas} aria-hidden="true"></canvas>
   <canvas class="sheet-glow" bind:this={glowCanvas} aria-hidden="true"></canvas>
-  <textarea class="sheet-native" bind:this={input} use:persistScroll={`sheet:${playbackStore.activeSong?.id ?? 'none'}`} value={text} readonly aria-label={label} spellcheck="false" wrap="soft"></textarea>
+  <textarea class="sheet-native" bind:this={input} {@attach fromAction(persistScroll, () => `sheet:${playbackStore.activeSong?.id ?? 'none'}`)} value={text} readonly aria-label={label} spellcheck="false" wrap="soft"></textarea>
 </div>
 
 <style>

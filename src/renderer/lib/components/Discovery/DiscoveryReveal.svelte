@@ -84,12 +84,12 @@
   });
 </script>
 
-<div class="slot" class:revealing={showing && !pending} bind:this={host}>
+<div class={['slot', { revealing: showing && !pending }]} bind:this={host}>
   {#if !pending}
     <div class="content" bind:this={content} inert={showing}>{@render children()}</div>
   {/if}
   {#if pending || showing}
-    <div class="skeleton" class:card={!details} bind:this={skeleton} aria-hidden="true">
+    <div class={['skeleton', { card: !details }]} bind:this={skeleton} aria-hidden="true">
       {#if details}
         {#each [0, 1, 2] as _}
           <div class="pair"><i data-shape="label"></i><i data-shape="value"></i></div>

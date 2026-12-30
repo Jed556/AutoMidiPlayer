@@ -53,7 +53,7 @@
   {#if request.content}
     <div class="dialog-custom-content">
       {#if typeof request.content === 'function'}
-        {@const CustomComponent = request.content}
+        {const CustomComponent = $derived(request.content)}
         <CustomComponent />
       {:else}
         {request.content}

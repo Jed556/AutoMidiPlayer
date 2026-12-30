@@ -199,8 +199,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   bind:this={wrapper}
-  class="marker-action-popup"
-  class:is-above={placement === 'above'}
+  class={['marker-action-popup', { 'is-above': placement === 'above' }]}
   style="left: {x}px; {placement === 'above' ? `bottom: calc(100% + ${Math.abs(y)}px);` : `top: ${y}px;`}"
   onpointerdown={(e) => e.stopPropagation()}
   onmousedown={(e) => e.stopPropagation()}

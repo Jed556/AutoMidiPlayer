@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
+  import { fromAction } from 'svelte/attachments';
   import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { converterStore } from '../../state/converterStore.svelte';
@@ -378,7 +379,7 @@
     <div class="volume-slider-container">
       {@render volumeSlider()}
     </div>
-    <span class="volume-pct-label" class:is-overshoot={playbackStore.volume > 1}>{Math.round(playbackStore.volume * 100)}%</span>
+    <span class={['volume-pct-label', { 'is-overshoot': playbackStore.volume > 1 }]}>{Math.round(playbackStore.volume * 100)}%</span>
   </div>
 {/snippet}
 
@@ -389,7 +390,7 @@
   }
 }} />
 
-<div class="audio-settings-control" class:compact={isCompact} data-tooltip-disabled={isAnyMenuOpen ? 'true' : undefined}>
+<div class={['audio-settings-control', { compact: isCompact }]} data-tooltip-disabled={isAnyMenuOpen ? 'true' : undefined}>
   <GradientSweep visible={inTranscription} collapseMargin="right" marginAmount="var(--control-gap)"
     reducedMotion={prefersReducedMotion.current}>
     <div inert={!inTranscription}>
@@ -403,7 +404,7 @@
       <!-- Pedal Status Button -->
       <div
         class="pedal-anchor"
-        use:tooltip={playbackStore.supportsPedals
+        {@attach tooltip(() => playbackStore.supportsPedals
           ? {
               contentType: 'pedals',
               position: 'top',
@@ -413,13 +414,11 @@
           : {
               position: 'top',
               text: t('instrument.noPedalSupport') || 'Selected instrument does not support pedals.'
-            }}
+            })}
       >
         <button
           type="button"
-          class="pedal-btn"
-          class:pedals-on={pedalsActive}
-          class:pedals-off={!pedalsActive}
+          class={['pedal-btn', { 'pedals-on': pedalsActive, 'pedals-off': !pedalsActive }]}
           onclick={handlePedalClick}
           aria-label={playbackStore.supportsPedals ? t('player.pedalsTooltip') : (t('instrument.noPedalSupport') || 'Selected instrument does not support pedals.')}
           aria-pressed={pedalsActive}
@@ -438,30 +437,26 @@
       <!-- Key Dropdown -->
       <div class="selector-dropdown">
         <button
-          class="pill-btn"
-          class:compact={isCompact}
-          class:active={isKeyActive}
-          class:open={keyMenuOpen}
+          class={['pill-btn', { compact: isCompact, active: isKeyActive, open: keyMenuOpen }]}
           data-tooltip-disabled={keyMenuOpen || isAnyMenuOpen ? 'true' : undefined}
           onclick={(e) => { e.stopPropagation(); tooltipManager.hide(); checkAvailableSpace(e); keyDropdown.isOpen = !keyMenuOpen; }}
           title={keyMenuOpen || isAnyMenuOpen ? undefined : `${t('player.keyOffsetTooltip')} (${currentKeyNote})`}
         >
           <FluentIcon name="MusicNote1" size={18} class="btn-icon" />
-          <span class="btn-text" use:smoothWidth={{ text: currentKeyNote, compact: isCompact }}>{currentKeyNote}</span>
+          <span class="btn-text" {@attach fromAction(smoothWidth, () => ({ text: currentKeyNote, compact: isCompact }))}>{currentKeyNote}</span>
         </button>
 
         {#if adjustment}
           <span class="key-adjustment" title={adjustment.tooltip} aria-label={adjustment.tooltip}>
             <FluentIcon name={adjustment.marker ? 'Location' : 'Checkmark'} filled={Boolean(adjustment.marker)} size={10} />
-            <span class="btn-text adjustment-text" use:smoothWidth={{ text: adjustment.value, compact: isCompact }}>{adjustment.value}</span>
+            <span class="btn-text adjustment-text" {@attach fromAction(smoothWidth, () => ({ text: adjustment.value, compact: isCompact }))}>{adjustment.value}</span>
           </span>
         {/if}
 
         {#if keyMenuOpen}
           <div
-            class="dropdown-popup key-popup"
-            use:keyDropdown.layer
-            class:open-downward={openDownward}
+            class={['dropdown-popup key-popup', { 'open-downward': openDownward }]}
+            {@attach keyDropdown.layer}
             in:popupScaleIn
             out:keyDropdown.outro
           >
@@ -474,10 +469,9 @@
               fadeRampDistance={18}
             >
               {#each keyOffsets as item}
-                {@const isSelected = item.offset === playbackStore.keyOffset}
+                {const isSelected = $derived(item.offset === playbackStore.keyOffset)}
                 <button
-                  class="menu-item key-item"
-                  class:selected={isSelected}
+                  class={['menu-item key-item', { selected: isSelected }]}
                   onclick={() => selectKey(item.offset)}
                 >
                   <span class="offset-val">{item.offset > 0 ? `+${item.offset}` : item.offset}</span>
@@ -494,24 +488,20 @@
   <!-- Speed Dropdown -->
   <div class="selector-dropdown">
     <button
-      class="pill-btn"
-      class:compact={isCompact}
-      class:active={isSpeedActive}
-      class:open={speedMenuOpen}
+      class={['pill-btn', { compact: isCompact, active: isSpeedActive, open: speedMenuOpen }]}
       disabled={!speedTarget}
       data-tooltip-disabled={speedMenuOpen || isAnyMenuOpen ? 'true' : undefined}
       onclick={(e) => { e.stopPropagation(); tooltipManager.hide(); checkAvailableSpace(e); speedDropdown.isOpen = !speedMenuOpen; }}
       title={speedMenuOpen || isAnyMenuOpen ? undefined : `${t('player.speedTooltip')} (${speed}x)`}
     >
       <FluentIcon name="TopSpeed" {speed} size={18} class="btn-icon" />
-      <span class="btn-text" use:smoothWidth={{ text: `${speed}x`, compact: isCompact }}>{speed}x</span>
+      <span class="btn-text" {@attach fromAction(smoothWidth, () => ({ text: `${speed}x`, compact: isCompact }))}>{speed}x</span>
     </button>
 
     {#if speedMenuOpen}
       <div
-        class="dropdown-popup speed-popup"
-        use:speedDropdown.layer
-        class:open-downward={openDownward}
+        class={['dropdown-popup speed-popup', { 'open-downward': openDownward }]}
+        {@attach speedDropdown.layer}
         in:popupScaleIn
         out:speedDropdown.outro
       >
@@ -524,10 +514,9 @@
           fadeRampDistance={18}
         >
           {#each speedOptions as s}
-            {@const isSelected = s === speed}
+            {const isSelected = $derived(s === speed)}
             <button
-              class="menu-item speed-item"
-              class:selected={isSelected}
+              class={['menu-item speed-item', { selected: isSelected }]}
               onclick={() => selectSpeed(s)}
             >
               <span class="speed-val">{s.toFixed(2).replace(/\.?0+$/, '')}x</span>
@@ -544,24 +533,20 @@
       <!-- Transpose Mode Dropdown -->
       <div class="selector-dropdown">
         <button
-          class="pill-btn"
-          class:compact={isCompact}
-          class:active={isTransposeActive}
-          class:open={transposeMenuOpen}
+          class={['pill-btn', { compact: isCompact, active: isTransposeActive, open: transposeMenuOpen }]}
           disabled={gameStore.isChordPadsMode}
           data-tooltip-disabled={transposeMenuOpen || isAnyMenuOpen ? 'true' : undefined}
           onclick={(e) => { e.stopPropagation(); tooltipManager.hide(); checkAvailableSpace(e); transposeDropdown.isOpen = !transposeMenuOpen; }}
           title={transposeMenuOpen || isAnyMenuOpen ? undefined : `${t('player.transposeTooltip')} (${t('player.transpose' + playbackStore.effectiveTransposeMode)})`}
         >
           <FluentIcon name={currentTransposeIcon} size={20} class="btn-icon" />
-          <span class="btn-text" use:smoothWidth={{ text: t('player.transpose' + playbackStore.effectiveTransposeMode), compact: isCompact }}>{t('player.transpose' + playbackStore.effectiveTransposeMode)}</span>
+          <span class="btn-text" {@attach fromAction(smoothWidth, () => ({ text: t('player.transpose' + playbackStore.effectiveTransposeMode), compact: isCompact }))}>{t('player.transpose' + playbackStore.effectiveTransposeMode)}</span>
         </button>
 
         {#if transposeMenuOpen && !gameStore.isChordPadsMode}
           <div
-            class="dropdown-popup transpose-popup"
-            use:transposeDropdown.layer
-            class:open-downward={openDownward}
+            class={['dropdown-popup transpose-popup', { 'open-downward': openDownward }]}
+            {@attach transposeDropdown.layer}
             in:popupScaleIn
             out:transposeDropdown.outro
           >
@@ -574,10 +559,9 @@
               fadeRampDistance={18}
             >
               {#each transposeModes as item}
-                {@const isSelected = item.id === playbackStore.transposeMode}
+                {const isSelected = $derived(item.id === playbackStore.transposeMode)}
                 <button
-                  class="menu-item transpose-item"
-                  class:selected={isSelected}
+                  class={['menu-item transpose-item', { selected: isSelected }]}
                   onclick={() => selectTranspose(item.id)}
                 >
                   <FluentIcon name={item.icon} size={18} />
@@ -592,13 +576,14 @@
   </GradientSweep>
 
   <!-- Volume stays inline on wide panels and uses a popup on smaller panels. -->
-  <div class="selector-dropdown volume-selector" use:observePanelWidth>
+  <div class="selector-dropdown volume-selector" {@attach fromAction(observePanelWidth)}>
     <button
-      class="pill-btn volume-trigger"
-      class:compact={isCompact || isVolumeInline}
-      class:active={!isVolumeInline && playbackStore.volume > 0}
-      class:open={volumeMenuOpen}
-      class:is-overshoot={playbackStore.volume > 1}
+      class={['pill-btn volume-trigger', {
+        compact: isCompact || isVolumeInline,
+        active: !isVolumeInline && playbackStore.volume > 0,
+        open: volumeMenuOpen,
+        'is-overshoot': playbackStore.volume > 1
+      }]}
       data-tooltip-disabled={volumeMenuOpen || isAnyMenuOpen ? 'true' : undefined}
       onclick={(e) => {
         e.stopPropagation();
@@ -617,7 +602,7 @@
         size={16}
         class="btn-icon"
       />
-      <span class="btn-text" use:smoothWidth={{ text: `${Math.round(playbackStore.volume * 100)}%`, compact: isCompact || isVolumeInline }}>{Math.round(playbackStore.volume * 100)}%</span>
+      <span class="btn-text" {@attach fromAction(smoothWidth, () => ({ text: `${Math.round(playbackStore.volume * 100)}%`, compact: isCompact || isVolumeInline }))}>{Math.round(playbackStore.volume * 100)}%</span>
     </button>
 
     <GradientSweep visible={isVolumeInline} anchor="left" overflowVisibleOnComplete={false} reducedMotion={prefersReducedMotion.current}>
@@ -629,7 +614,7 @@
     {#if volumeMenuOpen}
       <div
         class="dropdown-popup volume-popup"
-        use:volumeDropdown.layer
+        {@attach volumeDropdown.layer}
         in:popupScaleIn
         out:volumeDropdown.outro
         role="presentation"

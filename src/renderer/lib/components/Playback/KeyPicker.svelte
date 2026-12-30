@@ -157,10 +157,11 @@
   {#if variant !== 'pill'}
     <button
       type="button"
-      class="dropdown-trigger"
-      class:ghost={variant === 'ghost'}
-      class:theme-ghost-button={variant === 'ghost'}
-      class:is-open={isOpen}
+      class={['dropdown-trigger', {
+        ghost: variant === 'ghost',
+        'theme-ghost-button': variant === 'ghost',
+        'is-open': isOpen
+      }]}
       aria-expanded={isOpen}
       {disabled}
       {title}
@@ -170,16 +171,14 @@
         <span class="offset-val">{currentOption.offsetDisplay}</span>
         <span class="note-val">{currentOption.note}</span>
       </div>
-      <span class="chevron-icon" class:rotated={isOpen}>
+      <span class={['chevron-icon', { rotated: isOpen }]}>
         <FluentIcon name="ChevronDown" size={12} />
       </span>
     </button>
   {:else}
     <button
       type="button"
-      class="pill-trigger"
-      class:is-open={isOpen}
-      class:active={value !== 0}
+      class={['pill-trigger', { 'is-open': isOpen, active: value !== 0 }]}
       {disabled}
       {title}
       onclick={toggle}
@@ -191,12 +190,13 @@
 
   {#if isOpen}
     <div
-      class="dropdown-popup key-popup"
-      use:dropdown.layer
-      class:open-upward={openUpward}
-      class:open-downward={!openUpward}
-      class:align-right={alignRight}
-      class:anchor-corner={effectiveScaleAnchor === 'corner'}
+      class={['dropdown-popup key-popup', {
+        'open-upward': openUpward,
+        'open-downward': !openUpward,
+        'align-right': alignRight,
+        'anchor-corner': effectiveScaleAnchor === 'corner'
+      }]}
+      {@attach dropdown.layer}
       in:popupScaleIn
       out:dropdown.outro
     >
@@ -210,11 +210,10 @@
         fadeRampDistance={18}
       >
         {#each options as item (item.offset)}
-          {@const isSelected = item.offset === value}
+          {const isSelected = $derived(item.offset === value)}
           <button
             type="button"
-            class="menu-item key-item"
-            class:selected={isSelected}
+            class={['menu-item key-item', { selected: isSelected }]}
             bind:this={itemElements[item.offset]}
             onclick={() => selectOption(item.offset)}
           >

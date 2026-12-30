@@ -3,6 +3,7 @@
   import { searchOverflow } from '../actions/searchOverflow';
   import { createSearch } from '../utils/search';
   import { onDestroy, tick, type Component } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
   import { uiStore } from '../state/uiStore.svelte';
   import { animationStore } from '../state/animationStore.svelte';
   import { notificationCenter } from '../ui/notificationCenter.svelte';
@@ -681,8 +682,7 @@
         <!-- 1:1 Square Viewer Stage -->
         <button
           type="button"
-          class="hero-icon-stage"
-          class:is-active-state={isActive}
+          class={['hero-icon-stage', { 'is-active-state': isActive }]}
           onclick={handlePlay}
           onpointerenter={() => (heroHovered = true)}
           onpointerleave={() => (heroHovered = false)}
@@ -691,7 +691,7 @@
           title={t('iconDebug.clickToAnimate')}
         >
           {#if standaloneIcon}
-            {@const StandaloneIcon = standaloneIcon}
+            {const StandaloneIcon = $derived(standaloneIcon)}
             <StandaloneIcon {...paramValues} hovered={heroHovered || heroFocused || Boolean(paramValues.hovered)}
               filled={hasFilledVariant ? isFilled : paramValues.filled}
               size={heroSize} duration={effectiveDuration} trigger={triggerCount} />
@@ -731,11 +731,12 @@
         <div class="status-readout">
           <span class="status-label">{t('iconDebug.animStatusLabel')}</span>
           <span
-            class="status-pill"
-            class:is-idle={animStatus === 'idle'}
-            class:is-animating={animStatus === 'animating'}
-            class:is-spamming={animStatus === 'spamming'}
-            class:is-looping={animStatus === 'looping'}
+            class={['status-pill', {
+              'is-idle': animStatus === 'idle',
+              'is-animating': animStatus === 'animating',
+              'is-spamming': animStatus === 'spamming',
+              'is-looping': animStatus === 'looping'
+            }]}
           >
             <span class="pulse-dot"></span>
             {#if animStatus === 'idle'}
@@ -754,8 +755,7 @@
         <div class="action-buttons-row">
           <button
             type="button"
-            class="action-btn"
-            class:primary={animStatus === 'animating'}
+            class={['action-btn', { primary: animStatus === 'animating' }]}
             onclick={handlePlay}
           >
             Play
@@ -763,8 +763,7 @@
 
           <button
             type="button"
-            class="action-btn spam"
-            class:active={animStatus === 'spamming'}
+            class={['action-btn spam', { active: animStatus === 'spamming' }]}
             onclick={runSpamTest}
           >
             Rapid
@@ -772,8 +771,7 @@
 
           <button
             type="button"
-            class="action-btn loop"
-            class:active={isLooping}
+            class={['action-btn loop', { active: isLooping }]}
             onclick={toggleLoop}
           >
             Loop
@@ -786,7 +784,7 @@
             {#each currentMetadata.params as param}
               <div class="param-control-block">
                 {#if param.type === 'toggle'}
-                  {@const curVal = isTogglePresetActive(param)}
+                  {const curVal = $derived(isTogglePresetActive(param))}
                   <label class="control-row">
                     <span class="row-label">{param.label}</span>
                     <ToggleSwitch
@@ -800,7 +798,7 @@
                     {#if param.type === 'slider'}
                       <span class="value-badge">{Number(param.id === 'speed' ? dialSpeed : (paramValues[param.id] ?? param.defaultValue)).toFixed(2)}{param.unit || ''}</span>
                     {:else if param.type === 'option'}
-                      {@const activeOpt = param.options.find(o => isOptionPresetActive(param, o))}
+                      {const activeOpt = $derived(param.options.find(o => isOptionPresetActive(param, o)))}
                       <span class="value-badge">{activeOpt ? activeOpt.label : 'Custom'}</span>
                     {/if}
                   </div>
@@ -822,8 +820,9 @@
                         {#each param.presets as p}
                           <button
                             type="button"
-                            class="preset-chip"
-                            class:selected={Math.abs((param.id === 'speed' ? dialSpeed : Number(paramValues[param.id] ?? param.defaultValue)) - p.value) < 0.01}
+                            class={['preset-chip', {
+                              selected: Math.abs((param.id === 'speed' ? dialSpeed : Number(paramValues[param.id] ?? param.defaultValue)) - p.value) < 0.01
+                            }]}
                             onclick={() => applyParamValue(param, p.value)}
                           >
                             {p.label}
@@ -833,12 +832,11 @@
                     {/if}
 
                   {:else if param.type === 'option'}
-                    <div class="segmented-bar" class:four-items={param.options.length >= 4}>
+                    <div class={['segmented-bar', { 'four-items': param.options.length >= 4 }]}>
                       {#each param.options as opt}
                         <button
                           type="button"
-                          class="segment-btn"
-                          class:active={isOptionPresetActive(param, opt)}
+                          class={['segment-btn', { active: isOptionPresetActive(param, opt) }]}
                           onclick={() => applyParamValue(param, opt.value, opt.props)}
                         >
                           {opt.label}
@@ -858,7 +856,7 @@
         <h3 class="controls-title">{t('iconDebug.variationsHeader')}</h3>
 
         <!-- Filled Variant Toggle -->
-        <label class="control-row" class:is-disabled={!hasFilledVariant}>
+        <label class={['control-row', { 'is-disabled': !hasFilledVariant }]}>
           <span class="row-label">
             {t('iconDebug.styleFilled')}
             {#if !hasFilledVariant}
@@ -895,8 +893,7 @@
             {#each [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0] as sp}
               <button
                 type="button"
-                class="preset-chip"
-                class:selected={Math.abs(playbackSpeed - sp) < 0.01}
+                class={['preset-chip', { selected: Math.abs(playbackSpeed - sp) < 0.01 }]}
                 onclick={() => (playbackSpeed = sp)}
               >
                 {sp}x
@@ -926,8 +923,7 @@
             {#each [16, 24, 32, 48, 64, 96, 128, 160, 200, 256] as sz}
               <button
                 type="button"
-                class="preset-chip"
-                class:selected={heroSize === sz}
+                class={['preset-chip', { selected: heroSize === sz }]}
                 onclick={() => (heroSize = sz)}
               >
                 {sz}
@@ -962,7 +958,7 @@
             type="text"
             placeholder={t('iconDebug.searchPlaceholder', { count: TOTAL_COUNT })}
             bind:value={searchQuery}
-            use:searchOverflow={{ value: searchQuery, placeholder: t('iconDebug.searchPlaceholder', { count: TOTAL_COUNT }) }}
+            {@attach fromAction(searchOverflow, () => ({ value: searchQuery, placeholder: t('iconDebug.searchPlaceholder', { count: TOTAL_COUNT }) }))}
             class="search-input"
           />
           {#if searchQuery}
@@ -981,8 +977,7 @@
         <div class="category-pills-row">
           <button
             type="button"
-            class="cat-pill"
-            class:active={activeCategory === 'all'}
+            class={['cat-pill', { active: activeCategory === 'all' }]}
             onclick={() => (activeCategory = 'all')}
           >
             {t('iconDebug.filterAll')}
@@ -991,8 +986,7 @@
 
           <button
             type="button"
-            class="cat-pill special-anim"
-            class:active={activeCategory === 'animated'}
+            class={['cat-pill special-anim', { active: activeCategory === 'animated' }]}
             onclick={() => (activeCategory = 'animated')}
           >
             {t('iconDebug.filterAnimated')}
@@ -1001,8 +995,7 @@
 
           <button
             type="button"
-            class="cat-pill"
-            class:active={activeCategory === 'media'}
+            class={['cat-pill', { active: activeCategory === 'media' }]}
             onclick={() => (activeCategory = 'media')}
           >
             {t('iconDebug.filterMedia')}
@@ -1011,8 +1004,7 @@
 
           <button
             type="button"
-            class="cat-pill"
-            class:active={activeCategory === 'ui'}
+            class={['cat-pill', { active: activeCategory === 'ui' }]}
             onclick={() => (activeCategory = 'ui')}
           >
             {t('iconDebug.filterUI')}
@@ -1021,8 +1013,7 @@
 
           <button
             type="button"
-            class="cat-pill"
-            class:active={activeCategory === 'filled'}
+            class={['cat-pill', { active: activeCategory === 'filled' }]}
             onclick={() => (activeCategory = 'filled')}
           >
             {t('iconDebug.filterFilled')}
@@ -1032,7 +1023,7 @@
       </div>
 
       <!-- Icon Cards Grid Scroll Container -->
-      <div class="grid-scroll-area" use:persistScroll={'icon-debug'}>
+      <div class="grid-scroll-area" {@attach fromAction(persistScroll, () => 'icon-debug')}>
         {#if filteredIcons.length === 0}
           <div class="empty-results-state">
             <FluentIcon name="Search" size={36} class="empty-icon" />
@@ -1051,13 +1042,11 @@
         {:else}
           <div class="icons-grid">
             {#each filteredIcons as iconKey (iconKey)}
-              {@const isCardAnimated = isAnimatedIcon(iconKey)}
-              {@const isCardSelected = selectedIcon === iconKey}
+              {const isCardAnimated = $derived(isAnimatedIcon(iconKey))}
+              {const isCardSelected = $derived(selectedIcon === iconKey)}
               <button
                 type="button"
-                class="icon-tile-btn"
-                class:selected={isCardSelected}
-                class:is-animated={isCardAnimated}
+                class={['icon-tile-btn', { selected: isCardSelected, 'is-animated': isCardAnimated }]}
                 onclick={() => selectIcon(iconKey)}
                 onpointerenter={() => (hoveredTile = iconKey)}
                 onpointerleave={() => (hoveredTile = null)}
@@ -1070,7 +1059,7 @@
                 {/if}
                 <div class="tile-icon-box">
                   {#if !ICONS[iconKey] && standaloneIcons[iconKey]}
-                    {@const TileIcon = standaloneIcons[iconKey].default}
+                    {const TileIcon = $derived(standaloneIcons[iconKey].default)}
                     <TileIcon size={24} hovered={hoveredTile === iconKey || focusedTile === iconKey} />
                   {:else}
                     <FluentIcon name={iconKey} filled={TITLEBAR_FILLED_ICONS.has(iconKey)} size={24} />

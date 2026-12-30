@@ -72,7 +72,7 @@
     <div class="reveal" transition:reveal>{@render heading(converter.version)}</div>
   {/if}
   {#each tracks as track, i (track.index)}
-    {@const part = converter.parts[i]}
+    {const part = $derived(converter.parts[i])}
     {#if part && review.controls[i]}
       <TrackCard {track} {part} bind:highlight />
     {/if}

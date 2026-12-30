@@ -8,7 +8,7 @@
   } = $props();
 </script>
 
-<div class="licenses-grid" class:model-grid={models}>
+<div class={['licenses-grid', { 'model-grid': models }]}>
   {#each entries as lic (`${lic.name}@${lic.version}`)}
     <button type="button" class="license-chip" onclick={() => onselect(lic)}>
       <div class="chip-top">

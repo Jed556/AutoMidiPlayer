@@ -10,6 +10,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
+  import { fromAction } from 'svelte/attachments';
   import { animationStore } from '../../state/animationStore.svelte';
   import { iconButton } from './iconButton';
 
@@ -68,7 +69,7 @@
 <svg
   xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width={size} height={size}
   class="fluent-system-icon {className}" {style} fill="currentColor"
-  use:iconButton={{ click: skip, trigger }}
+  {@attach fromAction(iconButton, () => ({ click: skip, trigger }))}
   role="img" aria-hidden={title ? undefined : 'true'}
 >
   {#if title}<title>{title}</title>{/if}

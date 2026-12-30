@@ -642,8 +642,7 @@
 
     <!-- Drag Resize Divider Handle with VS Code-style 3 dots -->
     <div
-      class="library-resizer"
-      class:is-resizing={isResizing}
+      class={['library-resizer', { 'is-resizing': isResizing }]}
       onmousedown={handleResizeStart}
       onclick={handleResizeClick}
       onkeydown={(event) => {
@@ -672,12 +671,14 @@
     <GameSelectorPopup />
 
     <!-- Active View Area with Centralized Entrance Transition -->
-    <main class="view-viewport" class:split-view={renderedView?.tab === 'studio' || renderedView?.tab === 'converter' || renderedView?.tab === 'discover'}>
+    <main class={['view-viewport', {
+      'split-view': renderedView?.tab === 'studio' || renderedView?.tab === 'converter' || renderedView?.tab === 'discover'
+    }]}>
       {#if renderedView}
         {#key renderedView.tab}
           <div class="view-container" in:viewEntrance>
             {#if renderedView.view}
-              {@const View = renderedView.view.default}
+              {const View = $derived(renderedView.view.default)}
               <View />
             {:else if renderedView.error}
               <p role="alert">{t('common.error')}: {renderedView.error}</p>

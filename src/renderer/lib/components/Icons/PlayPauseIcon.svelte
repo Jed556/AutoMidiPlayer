@@ -120,8 +120,7 @@
 </script>
 
 <span
-  class="play-pause-icon {customClass}"
-  class:playing
+  class={['play-pause-icon', customClass, { playing }]}
   style="--icon-size: {size}px; {style}"
   style:--morph-duration-left="{nativeMorph ? leftSeconds : 0}s"
   style:--morph-duration-right="{nativeMorph ? rightSeconds : 0}s"

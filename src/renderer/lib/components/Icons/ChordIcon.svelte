@@ -29,7 +29,7 @@
   const useCompact = $derived(compact ?? (size <= 20));
 </script>
 
-<span class="chord-icon {customClass}" class:filled class:active={isActive} style:width="{size}px" style:height="{size}px" aria-hidden="true">
+<span class={['chord-icon', customClass, { filled, active: isActive }]} style:width="{size}px" style:height="{size}px" aria-hidden="true">
   <span class="icon-layer outline">{@html useCompact ? compactOutlineIcon : outlineIcon}</span>
   <span class="icon-layer fill">{@html useCompact ? compactFilledIcon : filledIcon}</span>
 </span>

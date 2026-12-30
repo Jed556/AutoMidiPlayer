@@ -36,7 +36,7 @@
 
 <div
   class="amp-tooltip-trigger {className}"
-  use:tooltip={{
+  {@attach tooltip(() => ({
     text,
     position,
     delay,
@@ -47,7 +47,7 @@
     maxWidth,
     interactive,
     followCursor
-  }}
+  }))}
 >
   {@render children?.()}
 </div>

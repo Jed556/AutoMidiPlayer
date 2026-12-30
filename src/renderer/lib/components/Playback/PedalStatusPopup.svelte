@@ -59,7 +59,7 @@
         isActive={playbackStore.pedals.enabled}
       />
       <div class="status-indicator">
-        <span class="status-dot" class:active={playbackStore.pedals.enabled}></span>
+        <span class={['status-dot', { active: playbackStore.pedals.enabled }]}></span>
         <span class="status-text">{t('player.pedals') || 'Pedals'}</span>
       </div>
     </div>

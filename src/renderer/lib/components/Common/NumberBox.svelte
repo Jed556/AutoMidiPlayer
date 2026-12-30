@@ -62,7 +62,7 @@
   }
 </script>
 
-<div class="number-box" class:disabled class:has-changed={hasChanged}>
+<div class={['number-box', { disabled, 'has-changed': hasChanged }]}>
   <input
     type="number"
     class="num-input"

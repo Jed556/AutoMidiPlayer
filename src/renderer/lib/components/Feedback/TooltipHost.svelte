@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, tick, untrack } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
   import { portal } from '../../actions/portal';
   import { tooltipManager } from '../../ui/tooltipManager.svelte';
   import { animationStore } from '../../state/animationStore.svelte';
@@ -106,32 +107,40 @@
   }
 </script>
 
-<div use:portal bind:this={portalRoot} popover="manual" class="amp-tooltip-portal-root">
+<div {@attach portal} bind:this={portalRoot} popover="manual" class="amp-tooltip-portal-root">
   {#if tooltipManager.isRendered}
     <div
       bind:this={wrapper}
-      class="amp-tooltip-wrapper pos-{tooltipManager.coords.actualPosition}"
+      class={['amp-tooltip-wrapper', `pos-${tooltipManager.coords.actualPosition}`, {
+        interactive: tooltipManager.options.interactive
+      }]}
       style="top: {tooltipManager.coords.top}px; left: {tooltipManager.coords.left}px; z-index: 2147483647;"
       role="tooltip"
       aria-hidden={!tooltipManager.isVisible}
-      class:interactive={tooltipManager.options.interactive}
     >
       <div
-        class="amp-tooltip-anim"
-        class:is-visible={tooltipManager.isVisible}
-        class:pos-top={tooltipManager.coords.actualPosition === 'top'}
-        class:pos-bottom={tooltipManager.coords.actualPosition === 'bottom'}
-        class:pos-left={tooltipManager.coords.actualPosition === 'left'}
-        class:pos-right={tooltipManager.coords.actualPosition === 'right'}
+        class={['amp-tooltip-anim', {
+          'is-visible': tooltipManager.isVisible,
+          'pos-top': tooltipManager.coords.actualPosition === 'top',
+          'pos-bottom': tooltipManager.coords.actualPosition === 'bottom',
+          'pos-left': tooltipManager.coords.actualPosition === 'left',
+          'pos-right': tooltipManager.coords.actualPosition === 'right'
+        }]}
       >
         <div
-          use:registerBox
-          class="amp-tooltip-box {tooltipManager.options.variant || 'dark'} {tooltipManager.options.className || ''}"
-          class:is-pedals={tooltipManager.options.contentType === 'pedals'}
+          {@attach fromAction(registerBox)}
+          class={[
+            'amp-tooltip-box', tooltipManager.options.variant || 'dark', tooltipManager.options.className || '',
+            {
+              'is-pedals': tooltipManager.options.contentType === 'pedals'
+            }
+          ]}
           style={tooltipManager.options.maxWidth ? `--tooltip-max-width: ${tooltipManager.options.maxWidth};` : ''}
         >
           <div bind:this={surface} class="amp-tooltip-surface"></div>
-          <div bind:this={content} class="amp-tooltip-content" class:is-pedals={tooltipManager.options.contentType === 'pedals'}>
+          <div bind:this={content} class={['amp-tooltip-content', {
+            'is-pedals': tooltipManager.options.contentType === 'pedals'
+          }]}>
             {#if tooltipManager.options.contentType === 'pedals' && pedals}
               <div bind:this={label} class="amp-tooltip-pedal-card">
                 <PedalIcon
@@ -142,7 +151,7 @@
                   isActive={pedals.enabled}
                 />
                 <div class="pedal-status-indicator">
-                  <span class="status-dot" class:active={pedals.enabled}></span>
+                  <span class={['status-dot', { active: pedals.enabled }]}></span>
                   <span class="status-text">{tooltipManager.options.text || t('player.pedals') || 'Pedals'}</span>
                 </div>
               </div>

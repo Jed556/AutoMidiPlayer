@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick, untrack, type Snippet } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
   import { portal } from '../../actions/portal';
   import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
   import { popupScaleIn } from '../../utils/transitions';
@@ -102,7 +103,7 @@
   function positionMenu(node: HTMLDivElement) {
     if (!portalMenu || !dropdownRef) return;
     const target = dropdownRef.closest('[role="dialog"]') as HTMLElement | null;
-    const mounted = portal(node, target ?? document.body);
+    const unmount = portal(node, target ?? document.body);
     function position() {
       if (!dropdownRef) return;
       const rect = dropdownRef.getBoundingClientRect();
@@ -125,7 +126,7 @@
       observer.disconnect();
       window.removeEventListener('resize', position);
       document.removeEventListener('scroll', position, true);
-      mounted.destroy();
+      unmount();
     } };
   }
 
@@ -531,14 +532,11 @@
   style="width: {effectiveWidth}; {minWidth ? `min-width: ${minWidth};` : ''}"
   bind:this={dropdownRef}
   data-tooltip-disabled={!showTooltips && !tooltipText ? 'true' : undefined}
-  use:tooltip={tooltipText ? { text: tooltipText, followCursor: false, disabled: false } : undefined}
+  {@attach tooltip(() => tooltipText ? { text: tooltipText, followCursor: false, disabled: false } : undefined)}
 >
   <button
     type="button"
-    class="dropdown-trigger"
-    class:is-open={isOpen}
-    class:is-disabled={disabled}
-    class:has-changed={hasChanged}
+    class={['dropdown-trigger', { 'is-open': isOpen, 'is-disabled': disabled, 'has-changed': hasChanged }]}
     title={showTooltips ? title : undefined}
     {disabled}
     onclick={toggle}
@@ -554,8 +552,7 @@
           <FluentIcon name={selectedOption.icon} size={14} class="opt-icon" />
         {/if}
         <span
-          class="trigger-label gradient-width unmasked"
-          class:trigger-placeholder={!selectedOption}
+          class={['trigger-label gradient-width unmasked', { 'trigger-placeholder': !selectedOption }]}
           bind:this={labelWrapEl}
         >
           <span class="gradient-width-inner" bind:this={labelInnerEl}>{displayLabel}</span>
@@ -569,20 +566,21 @@
         <span class="trigger-label trigger-placeholder"><OverflowText text={placeholder} hoverTarget="button" showTooltip={showTooltips} /></span>
       {/if}
     </div>
-    <div class="chevron-icon" class:rotated={isOpen}>
+    <div class={['chevron-icon', { rotated: isOpen }]}>
       <FluentIcon name="ChevronDown" size={effectiveChevronSize} />
     </div>
   </button>
 
   {#if isOpen}
     <div
-      class="dropdown-menu"
-      class:open-upward={openUpward}
-      class:align-right={alignRight}
-      class:anchor-corner={effectiveScaleAnchor === 'corner'}
+      class={['dropdown-menu', {
+        'open-upward': openUpward,
+        'align-right': alignRight,
+        'anchor-corner': effectiveScaleAnchor === 'corner'
+      }]}
       bind:this={menuRef}
-      use:positionMenu
-      use:dropdown.layer
+      {@attach fromAction(positionMenu)}
+      {@attach dropdown.layer}
       role="listbox"
       in:popupScaleIn
       out:dropdown.outro
@@ -606,8 +604,7 @@
             >
               <button
                 type="button"
-                class="dropdown-item submenu-trigger"
-                class:is-active={hoveredSubmenu === idx}
+                class={['dropdown-item submenu-trigger', { 'is-active': hoveredSubmenu === idx }]}
                 aria-haspopup="listbox"
                 aria-expanded={hoveredSubmenu === idx}
                 onclick={(e) => {
@@ -630,14 +627,15 @@
               </button>
             </div>
           {:else}
-            {@const isSelected = String(opt.value) === String(effectiveValue)}
-            {@const isHighlighted = idx === highlightedIndex}
+            {const isSelected = $derived(String(opt.value) === String(effectiveValue))}
+            {const isHighlighted = $derived(idx === highlightedIndex)}
             <button
               type="button"
-              class="dropdown-item"
-              class:is-selected={isSelected}
-              class:is-highlighted={isHighlighted}
-              class:is-disabled={opt.disabled}
+              class={['dropdown-item', {
+                'is-selected': isSelected,
+                'is-highlighted': isHighlighted,
+                'is-disabled': opt.disabled
+              }]}
               disabled={opt.disabled}
               role="option"
               aria-selected={isSelected}
@@ -691,9 +689,9 @@
   <div
     class="dropdown-submenu-flyout"
     bind:this={flyoutRef}
-    use:portal
-    use:dropdown.layer
-    use:positionSubmenu
+    {@attach portal}
+    {@attach dropdown.layer}
+    {@attach fromAction(positionSubmenu)}
     role="listbox"
     tabindex="-1"
     aria-label={activeSubmenu.label}
@@ -706,12 +704,10 @@
       <div class="dropdown-submenu-content" bind:this={flyoutContent}>
         <div class="dropdown-submenu-list" bind:this={flyoutList}>
           {#each activeSubmenu.items as subOpt}
-            {@const isSubSelected = String(subOpt.value) === String(effectiveValue)}
+            {const isSubSelected = $derived(String(subOpt.value) === String(effectiveValue))}
             <button
               type="button"
-              class="dropdown-item"
-              class:is-selected={isSubSelected}
-              class:is-disabled={subOpt.disabled}
+              class={['dropdown-item', { 'is-selected': isSubSelected, 'is-disabled': subOpt.disabled }]}
               disabled={subOpt.disabled}
               role="option"
               aria-selected={isSubSelected}

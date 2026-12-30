@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { compileModule } from 'svelte/compiler';
+import { elementByClass } from './svelte-harness.mjs';
 import { dedupeIssuesByKind, groupDuplicateFiles } from '../src/renderer/lib/utils/fileIssueGroups.ts';
 import {
   AUDIO_EXTENSIONS,
@@ -1011,7 +1012,8 @@ test('the sticky playlist title uses the space left by search and bounces on ove
 
 test('the sticky playlist title leaves room for descenders and stays neutral on hover', () => {
   const view = readFileSync(new URL('../src/renderer/lib/views/SongsView.svelte', import.meta.url), 'utf8');
-  const title = view.match(/<span\s+class="sticky-playlist-title"[\s\S]*?<\/span>/)?.[0] ?? '';
+  const title = elementByClass(view, 'sticky-playlist-title');
+  assert.match(title, /^<span\b/);
   assert.doesNotMatch(title, /\btitle=/);
   assert.match(title, /showTooltip=\{false\}/);
   assert.doesNotMatch(view, /\.sticky-playlist-title:hover\s*\{[^}]*color:/);

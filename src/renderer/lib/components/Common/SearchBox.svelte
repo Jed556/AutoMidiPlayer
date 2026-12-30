@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
   import { searchOverflow } from '../../actions/searchOverflow';
   import { animationStore } from '../../state/animationStore.svelte';
   import { t } from '../../i18n';
@@ -51,10 +52,7 @@
 </script>
 
 <div
-  class="search-box"
-  class:expanded
-  class:has-query={value.length > 0}
-  class:no-motion={animationStore.isOff}
+  class={['search-box', { expanded, 'has-query': value.length > 0, 'no-motion': animationStore.isOff }]}
   data-direction={animationStore.searchExpansionDirection}
   style:--search-beat={`${animationStore.timing}s`}
   style:--search-expanded-width={width}
@@ -96,7 +94,7 @@
       spellcheck="false"
       bind:value
       bind:this={input}
-      use:searchOverflow={{ value, placeholder }}
+      {@attach fromAction(searchOverflow, () => ({ value, placeholder }))}
       onkeydown={(event) => {
         if (event.isComposing) return;
         if (event.key === 'Escape') {

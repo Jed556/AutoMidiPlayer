@@ -1,6 +1,7 @@
 <script lang="ts">
   import WrappingText from '../Text/WrappingText.svelte';
   import { onMount, onDestroy, tick } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
   import { portal } from '../../actions/portal';
   import { animationStore } from '../../state/animationStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
@@ -156,12 +157,14 @@
   <ToggleSwitch label={t('settings.soundFontGapFilling')} bind:checked={gapFilling}
     disabled={busy || playbackStore.soundFontBusy || !!dragging || dropping}
     onchange={value => run(() => playbackStore.applySoundFontConfiguration(undefined, value))} />
-  <div class="font-deck" class:collapsed={!playbackStore.soundFontGapFilling}>
-    <ol bind:this={list} class="font-list" class:is-dragging={!!dragging} class:is-dropping={dropping} aria-label={t('settings.soundFontPriority')}>
+  <div class={['font-deck', { collapsed: !playbackStore.soundFontGapFilling }]}>
+    <ol bind:this={list} class={['font-list', { 'is-dragging': !!dragging, 'is-dropping': dropping }]} aria-label={t('settings.soundFontPriority')}>
       {#each order as id, index (id)}
-        {@const selected = id === playbackStore.soundFontId}
-        <li data-font-id={id} class:folded={!playbackStore.soundFontGapFilling && !selected}
-          class:dragging={dragging === id} style:transform={dragging ? `translate3d(0, ${rowShift(index)}px, 0)` : undefined}
+        {const selected = $derived(id === playbackStore.soundFontId)}
+        <li data-font-id={id} class={{
+          folded: !playbackStore.soundFontGapFilling && !selected,
+          dragging: dragging === id
+        }} style:transform={dragging ? `translate3d(0, ${rowShift(index)}px, 0)` : undefined}
           inert={!playbackStore.soundFontGapFilling && !selected}>
           <div class="row-clip">
           <div class="font-card">
@@ -202,7 +205,7 @@
       {/each}
     </ol>
     {#if dragging}
-      <div use:portal use:sizePreview class="drag-preview" class:is-dropping={dropping} aria-hidden="true"
+      <div {@attach portal} {@attach fromAction(sizePreview)} class={['drag-preview', { 'is-dropping': dropping }]} aria-hidden="true"
         style:--font-motion={`${motionMs}ms`} style:width={`${dragWidth}px`} style:height={`${preview.height}px`}
         style:transform={`translate3d(${pointer.x}px, ${pointer.y}px, 0)`}>
         <span class="preview-handle"><span class="preview-grip"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

@@ -91,9 +91,7 @@
 
 <div
   bind:this={element}
-  class="storage-usage"
-  class:visible
-  class:ready={!!usage}
+  class={['storage-usage', { visible, ready: !!usage }]}
   aria-busy={loading}
   style:--storage-duration={`${animationStore.durationMs * 2.5}ms`}
 >

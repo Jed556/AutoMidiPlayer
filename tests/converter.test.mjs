@@ -6,7 +6,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { setImmediate as settle } from 'node:timers/promises';
 import { compile, compileModule } from 'svelte/compiler';
 import { proxy } from 'svelte/internal/client';
-import { loadControl } from './svelte-harness.mjs';
+import { elementByClass, loadControl } from './svelte-harness.mjs';
 import { formatTime } from '../src/renderer/lib/utils/formatTime.ts';
 import { render } from 'svelte/server';
 import { SvelteSet } from 'svelte/reactivity';
@@ -926,7 +926,8 @@ test('warning and name collision choices preserve the review and retry only the 
 test('the shared play button exposes a changing action to accessibility clients during Converter review', () => {
   const path = new URL('../src/renderer/lib/components/Playback/MainPlaybackControl.svelte', import.meta.url);
   const source = readFileSync(path, 'utf8');
-  const button = source.match(/<button\s+class="play-main-btn"[\s\S]*?>/)?.[0];
+  const button = elementByClass(source, 'play-main-btn').split('>')[0];
+  assert.match(button, /^<button\b/);
   // The global tooltip manager strips title and only copies its initial value
   // into an absent label. The button needs its own reactive accessible name.
   assert.match(button, /aria-label=\{playing \? t\('player.pause'\) : t\('player.play'\)\}/);
@@ -1568,7 +1569,7 @@ test('clicking the title status opens the active job across drafts and versions'
   assert.equal(store.operationMatchesSelection, true);
   clearTimeout(store.pollTimer);
   const nav = readFileSync(new URL('../src/renderer/lib/components/Layout/NavigationDrawer.svelte', import.meta.url), 'utf8');
-  assert.doesNotMatch(nav, /job-percent|job-progress|class:converting/);
+  assert.doesNotMatch(nav, /job-percent|job-progress|\bconverting\b/);
 });
 
 test('the bottom player swaps pedal, key and transpose for the responsive Transcription mix', async () => {

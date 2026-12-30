@@ -245,7 +245,7 @@
 </script>
 
 <ContentDialog title={t('dialogs.editTitle')} icon="Edit" class="edit-song-dialog" onClose={() => uiStore.closeDialog()}>
-  <div class="edit-fields" class:no-motion={animationStore.isOff}>
+  <div class={['edit-fields', { 'no-motion': animationStore.isOff }]}>
     <section class="edit-section" aria-labelledby="edit-song-details" style="--section-index: 0">
       <div class="section-header">
         <h3 id="edit-song-details">{t('dialogs.songDetailsSection')}</h3>
@@ -256,7 +256,7 @@
       </div>
       <div class="song-details">
         <div class="cover-editor">
-          <button type="button" class="cover-picker" class:has-cover={hasCover} aria-label={coverLabel}
+          <button type="button" class={['cover-picker', { 'has-cover': hasCover }]} aria-label={coverLabel}
             aria-busy={isChoosingCover} disabled={isSaving} onclick={chooseCover}>
             {#if hasCover}
               <img src={coverUrl} alt="" draggable="false" onerror={() => (brokenCoverUrl = coverUrl)} />
@@ -271,7 +271,7 @@
             </span>
           </button>
           {#if !removeCover && (selectedCover || savedSong.coverArtPath || savedSong.coverArtUrl)}
-            {@const label = t(selectedCover ? 'dialogs.discardCover' : 'dialogs.removeCover')}
+            {const label = $derived(t(selectedCover ? 'dialogs.discardCover' : 'dialogs.removeCover'))}
             <button type="button" class="remove-cover" title={label} aria-label={label}
               onclick={discardCover} disabled={isBusy}><FluentIcon name="Delete" size={16} /></button>
           {/if}
@@ -347,7 +347,7 @@
           onthresholdchange={(value) => { tapThresholdMs = value; }} />
         <div class="merge-control">
           <ToggleSwitch bind:checked={mergeNotes} label="Merge Notes" />
-          <div class="form-field tolerance-field" class:disabled={!mergeNotes}>
+          <div class={['form-field tolerance-field', { disabled: !mergeNotes }]}>
             <label for="edit-song-tolerance">Tolerance</label>
             <div class="tolerance-input-row">
               <input id="edit-song-tolerance" class="tolerance-input" type="number" min="1" max="1000" step="1" bind:value={mergeMilliseconds} disabled={!mergeNotes} />

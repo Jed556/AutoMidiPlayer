@@ -26,7 +26,9 @@
 
 <div class="chord-pads" role="group" aria-label={t('instrument.guitarMode_chords')}>
   {#each chords as chord, index}
-    <button type="button" class:active={dispatchedPads !== undefined ? dispatchedPads.has(index) : previewPads.has(index)}
+    <button type="button" class={{
+      active: dispatchedPads !== undefined ? dispatchedPads.has(index) : previewPads.has(index)
+    }}
       disabled={!bindings[index]} aria-label={`${chord.name}${bindings[index] ? ` (${bindings[index]})` : ''}`}
       onclick={() => onpreview(chordPadVoicing(chord))}>
       <span class="chord-name">{chord.name}</span><kbd>{bindings[index] ?? ''}</kbd>

@@ -58,10 +58,10 @@
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault(); if (!open) void toggleMenu(event.key === 'ArrowUp');
       }
-    }}><span class="split-chevron" class:open><FluentIcon name="ChevronDown" size={12} /></span></button>
+    }}><span class={['split-chevron', { open }]}><FluentIcon name="ChevronDown" size={12} /></span></button>
 </div>
 <div bind:this={menu} id={menuId} popover="auto" role="menu" aria-label={menuLabel}
-  use:dropdown.layer
+  {@attach dropdown.layer}
   class="split-menu" tabindex="-1" onkeydown={navigate}
   ontoggle={event => {
     open = event.newState === 'open';

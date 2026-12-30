@@ -3,6 +3,7 @@
   import { onMount, tick } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
   import { devicePixelRatio } from 'svelte/reactivity/window';
+  import { fromAction } from 'svelte/attachments';
   import { themeStore } from '../state/themeStore.svelte';
   import AccentPalette from '../components/Settings/AccentPalette.svelte';
   import { animationStore, ANIMATION_PRESETS } from '../state/animationStore.svelte';
@@ -685,8 +686,7 @@
 </script>
 
 <div
-  class="settings-page-layout"
-  class:toc-clipped={isTocClipped}
+  class={['settings-page-layout', { 'toc-clipped': isTocClipped }]}
   style:--device-pixel={1 / (devicePixelRatio.current ?? 1) + 'px'}
   bind:clientWidth={pageWidth}
 >
@@ -714,13 +714,12 @@
     >
       <nav class="toc-nav-list">
         {#each (searching ? results : TOC_ITEMS) as item}
-          {@const result = 'target' in item ? item : null}
-          {@const section = 'target' in item ? TOC_ITEMS.find(section => section.id === item.sectionId)! : item}
-          {@const isActive = activeSectionId === section.id && (!result || selectedResult === result.target)}
+          {const result = $derived('target' in item ? item : null)}
+          {const section = $derived('target' in item ? TOC_ITEMS.find(section => section.id === item.sectionId)! : item)}
+          {const isActive = $derived(activeSectionId === section.id && (!result || selectedResult === result.target))}
           <button
             type="button"
-            class="toc-nav-item"
-            class:active={isActive}
+            class={['toc-nav-item', { active: isActive }]}
             onclick={() => result ? goToSetting(result) : scrollToSection(section.id)}
           >
             <span class="item-icon-wrap">
@@ -752,7 +751,7 @@
     fadeHeight={36}
   >
     <div class="search-ring" bind:this={searchRing} hidden aria-hidden="true"></div>
-    <div class="cards-column" bind:this={cardsColumnRef} use:easeCardRows>
+    <div class="cards-column" bind:this={cardsColumnRef} {@attach fromAction(easeCardRows)}>
       <!-- 1. Player Section -->
       <section id="section-player" class="settings-card">
         <div class="card-header">
@@ -922,7 +921,7 @@
 
             <!-- Master Volume Group -->
             <div class="setting-group">
-              <span class="setting-label" class:is-overshoot={playbackStore.volume > 1}>
+              <span class={['setting-label', { 'is-overshoot': playbackStore.volume > 1 }]}>
                 <WrappingText text={`${t('settings.masterVolume')} (${Math.round(playbackStore.volume * 100)}%)`} />
               </span>
               <div class="volume-slider-row">
@@ -989,7 +988,7 @@
         </div>
 
         {#snippet shortcutList(key: HotkeyGroup, disabled: boolean)}
-          {@const wheel = t('settings.mouseWheel')}
+          {const wheel = $derived(t('settings.mouseWheel'))}
           <div class="hotkeys-list" style:--hotkey-label-width={hotkeyLabelWidth + 'px'}>
             {#if key === 'pianoRollHotkeys'}
               <KeyEditControl label={t('settings.wheelZoomX')} fixedKeys={[['Ctrl', wheel]]} />
@@ -1000,7 +999,7 @@
               <KeyEditControl label={t('settings.wheelZoom')} fixedKeys={[['Ctrl/⌘', wheel]]} />
             {/if}
             {#each settingsStore.settings[key] as hotkey (hotkey.action)}
-              {@const id = key + hotkey.action}
+              {const id = $derived(key + hotkey.action)}
               <KeyEditControl
                 inApp={key !== 'hotkeys'}
                 {disabled}
@@ -1020,8 +1019,8 @@
 
         <div class="card-body" bind:clientWidth={hotkeysListWidth}>
           {#each hotkeyGroups as group}
-            {@const inApp = group.key === 'inAppHotkeys'}
-            {@const enabled = settingsStore.settings[group.enabled]}
+            {const inApp = $derived(group.key === 'inAppHotkeys')}
+            {const enabled = $derived(settingsStore.settings[group.enabled])}
             <div class="hotkey-group" data-hotkey-group={group.key}>
               <div class="hotkey-header">
                 <div class="header-text">
@@ -1034,7 +1033,7 @@
                   onchange={value => settingsStore.update(group.enabled, value)}
                 />
               </div>
-              <div class="card-accordion" class:expanded={enabled} inert={!enabled}>
+              <div class={['card-accordion', { expanded: enabled }]} inert={!enabled}>
                 <div class="card-accordion-inner">
                   <div class="card-accordion-content hotkeys-expand-flow">
                     {#if !inApp}
@@ -1426,7 +1425,7 @@
                   />
                 </div>
 
-                <div class="update-frequency-setting" class:disabled={!settingsStore.settings.autoCheckUpdates} data-search-options={optionText(updateCheckFrequencyOptions)}>
+                <div class={['update-frequency-setting', { disabled: !settingsStore.settings.autoCheckUpdates }]} data-search-options={optionText(updateCheckFrequencyOptions)}>
                   <span class="sub-label">{t('settings.updateFrequency')}</span>
                   <Dropdown
                     variant="ghost"
@@ -1480,7 +1479,7 @@
           >
             <div class="game-locations-list">
               {#each gameStore.games as game}
-                {@const customPath = settingsStore.settings.gameLocations[game.displayName] || ''}
+                {const customPath = $derived(settingsStore.settings.gameLocations[game.displayName] || '')}
                 <div class="game-path-row">
                   <div class="game-meta">
                     <span class="game-name"><WrappingText text={game.displayName} /></span>
@@ -1771,7 +1770,7 @@
 
           <div class="card-body debug-card-body">
             <!-- Collapsible Locked Hint Box -->
-            <div class="card-accordion" class:expanded={!settingsStore.settings.debugModeEnabled}>
+            <div class={['card-accordion', { expanded: !settingsStore.settings.debugModeEnabled }]}>
               <div class="card-accordion-inner">
                 <div class="card-accordion-content">
                   <button
@@ -1788,7 +1787,7 @@
             </div>
 
             <!-- Collapsible Debug Content -->
-            <div class="card-accordion" class:expanded={settingsStore.settings.debugModeEnabled}>
+            <div class={['card-accordion', { expanded: settingsStore.settings.debugModeEnabled }]}>
               <div class="card-accordion-inner">
                 <div class="card-accordion-content debug-content-flow">
                   <!-- Debug Test Buttons -->

@@ -4,7 +4,7 @@
   let { open, children }: { open: boolean; children: Snippet } = $props();
 </script>
 
-<div class="setting-reveal" class:open inert={!open}>
+<div class={['setting-reveal', { open }]} inert={!open}>
   <div class="edge">
     <div class="fields">{@render children()}</div>
   </div>

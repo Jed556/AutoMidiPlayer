@@ -53,23 +53,21 @@
 {#if variant === 'collapsed'}
   <button
     type="button"
-    class="game-drawer-item {className}"
-    class:active={uiStore.gameSelectorOpen}
+    class={['game-drawer-item', className, { active: uiStore.gameSelectorOpen }]}
     onclick={handleClick}
     title={title ?? defaultTitle}
     data-tooltip-position="right"
     data-tooltip-follow="false"
     {...restProps}
   >
-    <div class="game-image-host" class:running={gameStore.activeGame?.isRunning}>
+    <div class={['game-image-host', { running: gameStore.activeGame?.isRunning }]}>
       <GameIcon size="100%" borderRadius="8px" placeholderSize={18} GrayscaleInactiveGame={shouldGrayscale} />
     </div>
   </button>
 {:else}
   <button
     type="button"
-    class="expanded-bottom-item {className}"
-    class:active={uiStore.gameSelectorOpen}
+    class={['expanded-bottom-item', className, { active: uiStore.gameSelectorOpen }]}
     onclick={handleClick}
     title={title ?? defaultTitle}
     data-tooltip-disabled={gameStore.gameDeletionTooltip ? undefined : 'true'}

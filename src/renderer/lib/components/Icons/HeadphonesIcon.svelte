@@ -238,8 +238,7 @@
   viewBox="0 0 24 24"
   width={size}
   height={size}
-  class="fluent-system-icon headphones-icon {customClass}"
-  class:active
+  class={['fluent-system-icon headphones-icon', customClass, { active }]}
   {style}
   role="img"
   aria-hidden={title ? undefined : 'true'}

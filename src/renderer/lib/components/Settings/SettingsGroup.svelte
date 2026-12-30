@@ -37,7 +37,7 @@
     </span>
   </button>
 
-  <div id={panelId} class="card-accordion" class:expanded inert={!expanded}>
+  <div id={panelId} class={['card-accordion', { expanded }]} inert={!expanded}>
     <div class="card-accordion-inner">
       <div class="card-accordion-content">{@render children()}</div>
     </div>

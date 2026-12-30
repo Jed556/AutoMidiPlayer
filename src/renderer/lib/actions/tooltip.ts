@@ -1,8 +1,14 @@
+import { fromAction } from 'svelte/attachments';
 import { tooltipManager, type TooltipOptions } from '../ui/tooltipManager.svelte';
 
 export type TooltipParam = string | TooltipOptions | undefined | null;
 
-export function tooltip(node: HTMLElement, param: TooltipParam) {
+/** Update the current tooltip in place without restarting its hover or focus delay. */
+export function tooltip(options: () => TooltipParam) {
+  return fromAction(tooltipAction, options);
+}
+
+export function tooltipAction(node: HTMLElement, param: TooltipParam) {
   let currentOptions: TooltipOptions | null = null;
 
   function parseParam(p: TooltipParam): TooltipOptions | null {

@@ -581,12 +581,13 @@
 </script>
 
 <div
-  class="amp-seekbar {className}"
-  class:is-disabled={disabled}
-  class:is-tinted={tinted}
-  class:is-hovered={isHovered}
-  class:is-pointer-down={isPointerDown}
-  class:is-scrubbing={isScrubbing}
+  class={['amp-seekbar', className, {
+    'is-disabled': disabled,
+    'is-tinted': tinted,
+    'is-hovered': isHovered,
+    'is-pointer-down': isPointerDown,
+    'is-scrubbing': isScrubbing
+  }]}
   style="--seek-duration: {isEasingToClick && !isScrubbing
     ? activeAnimDurationMs
     : 0}ms; --anim-fast-ms: {animationStore.isOff
@@ -622,8 +623,7 @@
 
     <!-- Hover Fill Overlay (WPF HoverFillOverlay: semi-transparent ghost seekbar) -->
     <div
-      class="hover-fill-overlay"
-      class:visible={showHoverFill && !isScrubbing}
+      class={['hover-fill-overlay', { visible: showHoverFill && !isScrubbing }]}
       style="width: {hoverPercent}%;"
     ></div>
 
@@ -637,7 +637,7 @@
   <!-- Tooltip Popup (Portaled to document.body with max z-index so it is NEVER masked by containers) -->
   {#if isTooltipVisible && !disabled}
     <div
-      use:portal
+      {@attach portal}
       class="seekbar-popup visible"
       style="top: {fixedPopupTop}px; left: {fixedPopupLeft}px;"
       bind:this={popupElement}

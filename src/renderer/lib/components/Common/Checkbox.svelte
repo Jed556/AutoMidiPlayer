@@ -19,7 +19,7 @@
   const closeDuration = $derived(prefersReducedMotion.current ? 0 : animationStore.timing * 3);
 </script>
 
-<label class="checkbox" class:is-disabled={disabled}>
+<label class={['checkbox', { 'is-disabled': disabled }]}>
   <input type="checkbox" bind:checked {disabled} onchange={() => onchange?.(checked)} />
   <span class="box" aria-hidden="true">
     <FluentIcon name="WindowClose" class="unchecked-icon" size={12}

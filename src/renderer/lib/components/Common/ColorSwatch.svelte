@@ -11,7 +11,7 @@
   const id = $props.id();
 </script>
 
-<button type="button" class:selected {role} {title} {onclick} aria-label={label}
+<button type="button" class={{ selected }} {role} {title} {onclick} aria-label={label}
   aria-checked={role === 'radio' ? selected : undefined}
   aria-pressed={role === 'radio' ? undefined : selected}>
   <!-- Each swatch keeps its own path so outgoing and incoming strokes can overlap. -->

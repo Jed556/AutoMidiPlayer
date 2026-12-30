@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
   import { midiInputStore } from '../state/midiInputStore.svelte';
   import { playbackStore } from '../state/playbackStore.svelte';
   import { scheduledPlaybackStore } from '../state/scheduledPlaybackStore.svelte';
@@ -858,34 +859,36 @@
 {#snippet pianoKeyboard(slots: PianoSlot[], showBindings = false)}
   <div class="piano-keyboard-strip" style:--white-key-count={pianoRowColumns} style:--row-key-count={slots.length}>
     {#each slots as slot}
-      <div class="piano-key-slot" class:sharp-only={!slot.white}>
+      <div class={['piano-key-slot', { 'sharp-only': !slot.white }]}>
         {#if slot.white}
-        {@const white = slot.white}
-        {@const whiteStyle = keyStyle(highlightedKeys.get(white.pitch))}
+        {const white = $derived(slot.white)}
+        {const whiteStyle = $derived(keyStyle(highlightedKeys.get(white.pitch)))}
         <button
           type="button"
-          class="piano-key-white"
-          class:active={!!whiteStyle}
+          class={['piano-key-white', {
+            active: !!whiteStyle,
+            'other-page': activePagePitches !== null && !activePagePitches.has(white.pitch)
+          }]}
           style:--key-color={whiteStyle?.color}
           style:--key-text={whiteStyle?.text}
-          class:other-page={activePagePitches !== null && !activePagePitches.has(white.pitch)}
           onclick={() => triggerKey(white.pitch)}
           title={white.name}
         >
           {#if showBindings}<span class="piano-key-binding">{gameBindings.get(white.pitch)}</span>{/if}
-          <span class="piano-key-label" class:c-label={white.isC}>{white.name}</span>
+          <span class={['piano-key-label', { 'c-label': white.isC }]}>{white.name}</span>
         </button>
         {/if}
 
         {#if slot.sharp}
-          {@const blackStyle = keyStyle(highlightedKeys.get(slot.sharp.pitch))}
+          {const blackStyle = $derived(keyStyle(highlightedKeys.get(slot.sharp.pitch)))}
           <button
             type="button"
-            class="piano-key-black"
-            class:active={!!blackStyle}
+            class={['piano-key-black', {
+              active: !!blackStyle,
+              'other-page': activePagePitches !== null && !activePagePitches.has(slot.sharp.pitch)
+            }]}
             style:--key-color={blackStyle?.color}
             style:--key-text={blackStyle?.text}
-            class:other-page={activePagePitches !== null && !activePagePitches.has(slot.sharp.pitch)}
             onclick={(e) => { e.stopPropagation(); triggerKey(slot.sharp!.pitch); }}
             title={slot.sharp.name}
           >
@@ -903,13 +906,13 @@
   <div class="inst-top-bar" bind:this={topBar} bind:clientWidth={topBarWidth}>
     <!-- Top Left: Game Info Badge with Game Name & Ghost Dropdowns -->
     <div class="game-info-badge">
-      <button type="button" class="inst-game-avatar-wrap game-selector-trigger" onclick={toggleGameSelector} aria-label={t('gameSelector.selectTargetGame')} aria-haspopup="dialog" aria-expanded={uiStore.gameSelectorOpen && uiStore.gameSelectorAnchor === topBar} use:tooltip={gameStore.gameDeletionTooltip} data-tooltip-follow="false">
+      <button type="button" class="inst-game-avatar-wrap game-selector-trigger" onclick={toggleGameSelector} aria-label={t('gameSelector.selectTargetGame')} aria-haspopup="dialog" aria-expanded={uiStore.gameSelectorOpen && uiStore.gameSelectorAnchor === topBar} {@attach tooltip(() => gameStore.gameDeletionTooltip)} data-tooltip-follow="false">
         <GameIcon size={62} borderRadius="var(--radius-md)" placeholderSize={24} objectFit="contain" GrayscaleInactiveGame={false} />
       </button>
 
       <div class="inst-game-meta">
         <div class="inst-game-title-row">
-          <button type="button" class="inst-game-name game-selector-trigger" onclick={toggleGameSelector} aria-label={t('gameSelector.selectTargetGame')} aria-haspopup="dialog" aria-expanded={uiStore.gameSelectorOpen && uiStore.gameSelectorAnchor === topBar} use:tooltip={gameStore.gameDeletionTooltip} data-tooltip-follow="false"><AdaptiveText text={gameStore.activeGame?.displayName || gameStore.activeGame?.name || 'Game'} compactText={gameStore.activeGame?.shortName} /></button>
+          <button type="button" class="inst-game-name game-selector-trigger" onclick={toggleGameSelector} aria-label={t('gameSelector.selectTargetGame')} aria-haspopup="dialog" aria-expanded={uiStore.gameSelectorOpen && uiStore.gameSelectorAnchor === topBar} {@attach tooltip(() => gameStore.gameDeletionTooltip)} data-tooltip-follow="false"><AdaptiveText text={gameStore.activeGame?.displayName || gameStore.activeGame?.name || 'Game'} compactText={gameStore.activeGame?.shortName} /></button>
         </div>
         <div class="inst-ghost-pickers">
           <Dropdown
@@ -988,7 +991,7 @@
     role="presentation"
     onclick={handleStageClick}
     oncontextmenu={handleStageContextMenu}
-    use:fitInstrumentStage={{
+    {@attach fromAction(fitInstrumentStage, () => ({
       stage: selectedStage,
       gameSelected,
       pianoSelected,
@@ -998,7 +1001,7 @@
       layoutId: selectedLayoutId,
       inputMode: gameStore.activeInputMode,
       paged: isPagedKeyboard,
-    }}
+    }))}
   >
     <div class="inst-stage" style:--stage-max-width={`${stageMaxWidth}px`}>
     <div class="stage-slot game-slot" inert={!showGame}>
@@ -1086,7 +1089,7 @@
   </div>
 
   <!-- Bottom Bar: Chords & Pedals (Lower Left) | Scheduling & MIDI Input (Lower Right) -->
-  <div class="inst-bottom-bar" bind:clientWidth={bottomBarWidth} use:toastOffset>
+  <div class="inst-bottom-bar" bind:clientWidth={bottomBarWidth} {@attach toastOffset}>
     <!-- Lower Left: Chords and Pedals Toggles -->
     <div class="bottom-left-controls">
       <!-- Chord Strum Tolerance -->
@@ -1094,7 +1097,7 @@
         <div
           class="control-unit chord-tolerance-unit"
           inert={!supportsChords}
-          use:tooltip={t('instrument.chordTolerance')}
+          {@attach tooltip(() => t('instrument.chordTolerance'))}
         >
           <span class="chord-tolerance-label">
             <ChordIcon size={16} filled={supportsChords} isActive={supportsChords} />
@@ -1118,13 +1121,12 @@
       <div class="control-unit">
         <button
           type="button"
-          class="instrument-toggle-btn pedal-toggle-btn"
-          class:enabled={pedalsActive}
+          class={['instrument-toggle-btn pedal-toggle-btn', { enabled: pedalsActive }]}
           disabled={!supportsPedals}
           aria-label={t('instrument.pedals')}
           aria-pressed={pedalsActive}
           onclick={() => playbackStore.togglePedals()}
-          use:tooltip={supportsPedals ? t('instrument.pedalBindings') : t('instrument.noPedalSupport')}
+          {@attach tooltip(() => supportsPedals ? t('instrument.pedalBindings') : t('instrument.noPedalSupport'))}
         >
           <PedalIcon
             size={15}
@@ -1142,7 +1144,7 @@
           disabled={!supportsPedals || !gameStore.activeLayout}
           onclick={() => uiStore.openDialog('pedalSettings')}
           aria-label={t('instrument.pedalSettings')}
-          use:tooltip={t('instrument.pedalSettings')}
+          {@attach tooltip(() => t('instrument.pedalSettings'))}
         >
           <FluentIcon name="Settings" size={13} />
         </button>
@@ -1150,12 +1152,13 @@
     </div>
 
     <!-- Lower Right: Scheduled Playback & MIDI Input -->
-    <div class="bottom-right-controls" use:trackScheduleAnchor>
+    <div class="bottom-right-controls" {@attach fromAction(trackScheduleAnchor)}>
       <!-- Scheduled Playback -->
       <button
         type="button"
-        class="instrument-toggle-btn scheduled-playback-btn"
-        class:enabled={scheduleOpen || scheduledPlaybackStore.active || scheduledPlaybackStore.executing}
+        class={['instrument-toggle-btn scheduled-playback-btn', {
+          enabled: scheduleOpen || scheduledPlaybackStore.active || scheduledPlaybackStore.executing
+        }]}
         bind:this={scheduleTrigger}
         popovertarget={schedulePopupId}
         aria-label={t('instrument.scheduledPlayback')}
@@ -1163,7 +1166,7 @@
         aria-expanded={scheduleOpen}
         aria-controls={schedulePopupId}
         onkeydown={handleScheduleKeyDown}
-        use:tooltip={t('instrument.scheduledPlayback')}
+        {@attach tooltip(() => t('instrument.scheduledPlayback'))}
       >
         <FluentIcon name="Clock" size={16} filled={scheduledPlaybackStore.active || scheduledPlaybackStore.executing} />
         {@render bottomLabel(t('instrument.schedule'))}
@@ -1184,8 +1187,8 @@
           }
         }}
         onkeydown={handleScheduleKeyDown}
-        use:scheduleDropdown.layer
-        use:trackScheduleAnchor
+        {@attach scheduleDropdown.layer}
+        {@attach fromAction(trackScheduleAnchor)}
       >
         <div class="sched-header">
           <FluentIcon name="Clock" size={13} class="sched-icon" />
@@ -1234,7 +1237,7 @@
       </div>
 
       <div class="midi-input-group">
-        <div class="midi-icon-label" class:connected={midiInputActive} use:tooltip={t('instrument.physicalMidiDevice')}>
+        <div class={['midi-icon-label', { connected: midiInputActive }]} {@attach tooltip(() => t('instrument.physicalMidiDevice'))}>
           <FluentIcon name="Keyboard" size={15} class="midi-plug-icon" />
           {@render bottomLabel(t('instrument.midiInput'))}
         </div>
@@ -1264,7 +1267,7 @@
           disabled={midiInputStore.busy}
           aria-label={t('instrument.refreshDevices')}
           onclick={() => midiInputStore.refresh()}
-          use:tooltip={t('instrument.refreshDevices')}
+          {@attach tooltip(() => t('instrument.refreshDevices'))}
         >
           <RefreshIcon loading={midiInputStore.refreshing} size={15} />
         </button>
