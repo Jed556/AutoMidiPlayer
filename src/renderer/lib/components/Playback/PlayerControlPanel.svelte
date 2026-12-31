@@ -16,6 +16,7 @@
 
 <style>
   .player-control-panel {
+    --player-column-gap: 16px;
     height: var(--player-panel-height, 90px);
     background: var(--bg-app, #000000);
     border-top: none;
@@ -23,7 +24,7 @@
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
     padding: 0 16px;
-    gap: 16px;
+    gap: var(--player-column-gap);
     z-index: 60;
     user-select: none;
     flex-shrink: 0;

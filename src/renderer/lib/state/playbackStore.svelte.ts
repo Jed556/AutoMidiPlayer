@@ -1227,7 +1227,12 @@ class PlaybackStore {
     }
     this.missingStockSoundFonts = missing;
     const installed = this.installedSoundFonts;
-    this.soundFontOrder = [...new Set([...this.soundFontOrder, ...installed])].filter(id => installed.includes(id));
+    const order = [...new Set([...this.soundFontOrder, ...installed])].filter(id => installed.includes(id));
+    // Opening Settings only lists the banks. Preserve the MIDI peak cache for
+    // an unchanged stack. Applying a stack below still invalidates it on reload.
+    if (order.length !== this.soundFontOrder.length || order.some((id, i) => id !== this.soundFontOrder[i])) {
+      this.soundFontOrder = order;
+    }
     if (!installed.includes(this.soundFontId)) this.soundFontId = this.soundFontOrder[0] ?? '';
     this.customSoundFontName = this.soundFontLabel(this.soundFontGapFilling ? this.soundFontOrder[0] ?? '' : this.soundFontId);
   }

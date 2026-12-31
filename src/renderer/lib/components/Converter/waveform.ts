@@ -277,6 +277,9 @@ export function midiTileKey(
  * 128 eight-second tiles cover about 17 minutes at full resolution. */
 export class MidiPeakCache {
   private entries = new Map<string, Peak[]>();
+  private pending = new Map<string, Promise<Peak[]>>();
+
+  get size() { return this.entries.size; }
 
   get(key: string) {
     const peaks = this.entries.get(key);
@@ -291,15 +294,37 @@ export class MidiPeakCache {
     this.entries.set(key, peaks);
     if (this.entries.size > 128) this.entries.delete(this.entries.keys().next().value!);
   }
+
+  // The render belongs to these exact notes and mix, even if the view
+  // unmounts before it finishes. A returning view can join the same request.
+  async render(key: string, fetch: () => Promise<Peak[]>) {
+    const pending = this.pending.get(key);
+    if (pending) return pending;
+    const request = fetch();
+    this.pending.set(key, request);
+    try {
+      const peaks = await request;
+      this.put(key, peaks);
+      return peaks;
+    } finally {
+      this.pending.delete(key);
+    }
+  }
 }
 
-type TileReuse = { cache: MidiPeakCache; key: (tile: number) => string };
+type TileReuse = {
+  cache: MidiPeakCache;
+  key: (tile: number, throughUs?: number) => string;
+  restoredUs?: number;
+};
 
 /** Fetch only visible tiles, one at a time. Keep the display window small
  * while the bounded cache can serve previous views without recomputing. */
 export class WaveformTiles {
   private first = 0;
   private last = -1;
+  private groupInitial = false;
+  private initialReady = false;
   private running = false;
   private generation = 0;
   private loading?: number;
@@ -325,6 +350,7 @@ export class WaveformTiles {
     if (fetch) for (const tile of this.tiles.keys()) this.stale.add(tile);
     if (!fetch) {
       this.tiles.clear();
+      this.initialReady = false;
       this.throughUs = 0;
       this.display(new Map(), false);
     }
@@ -350,10 +376,35 @@ export class WaveformTiles {
     void this.load();
   }
 
-  visible(first: number, last: number) {
+  visible(first: number, last: number, groupInitial = false) {
     this.first = first;
     this.last = last;
+    this.groupInitial = groupInitial;
     void this.load();
+  }
+
+  private publish(cached: boolean, ready = true) {
+    this.initialReady = ready;
+    this.display(new Map(this.tiles), cached);
+  }
+
+  // Restore the whole viewport before waiting on any gaps in it.
+  private restore({ cache, key, restoredUs = 0 }: TileReuse) {
+    const partialBins = restoredUs < this.throughUs ? Math.ceil((restoredUs % TILE_US) / BIN_US) : 0;
+    for (let tile = this.first; tile <= this.last; tile++) {
+      const peaks = cache.get(key(tile));
+      if (peaks) this.tiles.set(tile, peaks);
+      else if (partialBins && tile === Math.floor(restoredUs / TILE_US)) {
+        // The job advanced off page. Recheck the previous section against
+        // the current notes and mix before showing it during the refresh.
+        const prior = cache.get(key(tile, restoredUs));
+        if (prior) {
+          this.tiles.set(tile, prior.slice(0, partialBins));
+          this.stale.add(tile);
+        }
+      }
+    }
+    if (this.tiles.size) this.publish(true, !this.stale.size && this.tiles.size === this.last - this.first + 1);
   }
 
   private async load() {
@@ -363,20 +414,33 @@ export class WaveformTiles {
       while (this.fetch) {
         let index = this.first;
         while (index <= this.last && this.tiles.has(index) && !this.stale.has(index)) index++;
-        if (index > this.last) break;
+        if (index > this.last) {
+          if (!this.initialReady && this.first <= this.last) this.publish(false);
+          break;
+        }
         const generation = this.generation;
         try {
-          this.loading = index;
           const reuse = this.reuse;
+          if (!this.tiles.size && reuse?.cache.size) {
+            this.restore(reuse);
+            if (this.tiles.size) continue;
+          }
           const key = reuse?.key(index);
           const cached = key ? reuse?.cache.get(key) : undefined;
           if (cached && cached === this.tiles.get(index)) {
             this.stale.delete(index);
             continue;
           }
-          const peaks = cached ?? await this.fetch(index);
-          if (generation !== this.generation || index < this.first || index > this.last) continue;
-          if (key && !cached) reuse?.cache.put(key, peaks);
+          this.loading = index;
+          const fetch = this.fetch;
+          const peaks = cached ?? await (reuse && key
+            ? reuse.cache.render(key, () => fetch(index))
+            : fetch(index));
+          if (index < this.first || index > this.last) continue;
+          // A score or mixer refresh can finish during the first render.
+          // Keep that render in the same sweep only if its inputs still match.
+          if (generation !== this.generation &&
+              (!reuse || reuse.cache !== this.reuse?.cache || key !== this.reuse.key(index))) continue;
           this.tiles.set(index, peaks);
           this.stale.delete(index);
           for (const i of this.tiles.keys()) {
@@ -385,7 +449,7 @@ export class WaveformTiles {
               this.stale.delete(i);
             }
           }
-          this.display(new Map(this.tiles), !!cached);
+          if (this.initialReady || !this.groupInitial) this.publish(!!cached);
         } catch (error) {
           if (generation !== this.generation || index < this.first || index > this.last) continue;
           this.fetch = undefined;

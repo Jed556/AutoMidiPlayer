@@ -376,7 +376,8 @@
   .song-info-control {
     display: flex;
     align-items: center;
-    width: 100%;
+    /* The status can use the gap before the transport without moving either column. */
+    width: calc(100% + var(--player-column-gap, 0px));
     min-width: 0;
     overflow: hidden;
     user-select: none;
@@ -489,6 +490,10 @@
     position: relative;
   }
 
+  .info-stack > .text-sweep-host {
+    max-width: calc(100% - var(--player-column-gap, 0px));
+  }
+
   .artist-row {
     display: flex;
     align-items: center;
@@ -547,7 +552,6 @@
 
   .preview-badge-slot {
     display: grid;
-    container-type: inline-size;
     grid-template-rows: 0fr;
     transition: grid-template-rows var(--transition-slow, 0.28s cubic-bezier(0.22, 1, 0.36, 1));
   }
@@ -576,7 +580,7 @@
     --badge-gap: 4px;
     display: flex;
     align-items: center;
-    max-width: 100%;
+    width: max-content;
     gap: var(--badge-gap);
     padding: 4px 0 2px;
     color: var(--accent-color, #1DB954);
@@ -642,14 +646,6 @@
 
   .badge-stat::before {
     content: '•';
-  }
-
-  /* Leave room for the elapsed hours when the full cover is visible. */
-  @container (width < 184px) {
-    .preview-badge {
-      --badge-gap: 2px;
-      letter-spacing: normal;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {

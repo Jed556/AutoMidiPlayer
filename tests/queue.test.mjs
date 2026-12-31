@@ -1867,6 +1867,17 @@ test('window title reflects the active playing song without artist when unknown,
 });
 
 
+test('checking installed SoundFonts preserves the MIDI waveform cache until the stack actually reloads', async () => {
+  const { player } = await createPlayer();
+  const original = player.soundFontOrder;
+  await player.refreshSoundFonts();
+  assert.equal(player.soundFontOrder, original, 'opening Settings keeps the current stack');
+
+  await player.applySoundFontConfiguration();
+  assert.deepEqual(player.soundFontOrder, original);
+  assert.notEqual(player.soundFontOrder, original, 'a reloaded bank can change sound even under the same name');
+});
+
 test('SoundFont hierarchy persists, restores and keeps the selected single bank when disabled', async () => {
   const {player, preferenceWrites, playbackCalls} = await createPlayer();
   await player.refreshSoundFonts();

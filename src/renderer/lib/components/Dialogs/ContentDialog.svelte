@@ -223,7 +223,7 @@
     border: none;
   }
 
-  .content-dialog :global(.fluent-btn:is(.variant-accent, .variant-primary, .variant-danger)),
+  .content-dialog :global(.fluent-btn:is(.variant-accent, .variant-primary)),
   .content-dialog :global(.split-toggle) {
     color: var(--bg-dialog, var(--card-bg));
   }

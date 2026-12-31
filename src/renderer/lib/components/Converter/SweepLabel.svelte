@@ -25,5 +25,6 @@
   .label { display: inline-flex; min-width: 0; overflow: hidden; }
   /* Let the sweep measure its natural width, then truncate long names in the available space. */
   .label :global(.unmasked), .label :global(.unmasked > .gradient-sweep-inner) { max-width: 100%; }
-  .text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Leave room for glyph overhangs and descenders at fractional display scales. */
+  .text { padding-block: 1px; padding-inline-end: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

@@ -129,6 +129,7 @@
 
   let previousThrough = 0;
   const restoredScore = untrack(() => scoreId);
+  const restoredUs = untrack(() => converter.stream?.throughUs ?? version?.checkpoint?.throughUs);
   $effect.pre(() => {
     const restored = scoreId && scoreId === restoredScore;
     retry;
@@ -164,7 +165,10 @@
     const end = !converter.backgrounded && view !== 'original' && width > 0 ? last + ahead : -1;
     const released = midiGrowth.visible(first, end, performance.now());
     if (released) latest = released;
-    cache.visible(first, end);
+    // Reveal a saved score in one sweep. Live notes and a moving playhead
+    // should never wait for the far edge of the waveform.
+    const snapshot = !converter.stream || (scoreId === restoredScore && !converter.change?.animate);
+    cache.visible(first, end, snapshot && !player.isPlaying && !noteReveal);
   });
   let lastExtras: string[] | undefined;
   $effect(() => {
@@ -185,7 +189,8 @@
       const levels = player.levels, unseen = player.unseenGain;
       cache.source(tile => api.converter.midiPeaks(key, result, tile, levels, unseen, extras), {
         cache: peaks,
-        key: tile => untrack(() => midiTileKey(source, tile, Math.round(through * 1e6),
+        restoredUs: result === restoredScore ? restoredUs : undefined,
+        key: (tile, end) => untrack(() => midiTileKey(source, tile, end ?? Math.round(through * 1e6),
           renderTracks, converter.result?.tracks ?? [], levels, unseen)),
       });
     });
@@ -300,7 +305,7 @@
   .wave-controls :global(.fluent-btn) { height: calc(100% - 4px); max-height: 28px; padding: 0;
     font-size: 11px; font-weight: 600; color: var(--text-secondary); }
   .wave-controls :global(.fluent-btn[aria-pressed='true']) {
-    color: var(--text-on-accent, #fff);
+    color: var(--surface-color);
     background: var(--accent-color);
   }
   .wave-controls :global(.fluent-btn[aria-pressed='true']:hover:enabled) { filter: brightness(1.08); }

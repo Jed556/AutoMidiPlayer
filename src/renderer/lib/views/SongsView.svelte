@@ -279,7 +279,9 @@
 
 {#snippet playlistDetails(item: typeof playlist)}
   <span class="hero-badge">Playlist</span>
-  <h1 class="hero-title">{item.title}</h1>
+  <h1 class="hero-title">
+    <OverflowText text={item.title} showTooltip="overflow" />
+  </h1>
   {#if item.description}
     <p class="hero-description">{item.description}</p>
   {/if}
@@ -314,7 +316,7 @@
     aria-hidden="true"
   ></div>
 
-  <!-- Spotify Hero Banner: Big Text & Artwork, no username -->
+  <!-- Playlist header -->
   <div class="hero-banner" bind:offsetHeight={heroHeight}>
     <!-- Sweeping Album Artwork -->
     <div class="hero-artwork-host">
@@ -480,10 +482,9 @@
     transition: --header-gradient-color var(--header-gradient-duration, 0s) cubic-bezier(0.16, 1, 0.3, 1);
   }
 
-  /* Spotify-style hero banner */
   .hero-banner {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     gap: 24px;
     padding: 28px 24px 20px 24px;
     background: transparent;
@@ -527,7 +528,7 @@
     flex: 1;
     display: grid;
     grid-template-columns: 100%;
-    align-items: end;
+    align-items: center;
     min-width: 0;
     position: relative;
   }
@@ -536,7 +537,6 @@
     grid-area: 1 / 1;
     display: flex;
     flex-direction: column;
-    justify-content: flex-end;
     min-width: 0;
     width: 100%;
     padding-right: 24px;
@@ -553,15 +553,23 @@
   }
 
   .hero-title {
-    font-size: clamp(32px, 5.5vw, 68px);
+    font-size: clamp(32px, 5.5vw, 57px);
     font-weight: 800;
     letter-spacing: -0.04em;
     line-height: 1.05;
     color: var(--text-primary);
     margin: 0 0 10px 0;
-    padding-right: 8px;
+  }
+
+  .hero-title :global(.overflow-text) {
+    /* Leave room for accents and descenders without increasing the header height. */
+    padding: 0.2em;
+    margin: -0.2em 0 -0.2em -0.2em;
+    max-width: none;
+  }
+
+  .hero-title :global(.content) {
     user-select: text;
-    word-break: break-word;
   }
 
   .hero-description {
@@ -659,6 +667,12 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    /* The sweep mask is disabled, so only the current playlist should be visible. */
+    .hero-artwork-prev,
+    .hero-info-prev {
+      display: none;
+    }
+
     .sticky-playlist-title {
       transform: none !important;
       transition: none !important;

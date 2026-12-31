@@ -82,7 +82,7 @@
     { id: 'section-hotkeys', icon: 'Keyboard', labelKey: 'settings.hotkeys' },
     { id: 'section-song-defaults', icon: 'MusicNote2', labelKey: 'settings.newSongDefaults' },
     { id: 'section-midi-sources', icon: 'GlobeSearch', labelKey: 'settings.midiSources' },
-    { id: 'section-midi-transcription', icon: 'ArrowSync', labelKey: 'converter.settings' },
+    { id: 'section-midi-transcription', icon: 'Transcription', labelKey: 'converter.settings' },
     { id: 'section-style', icon: 'Color', labelKey: 'settings.style' },
     { id: 'section-system', icon: 'Settings', labelKey: 'settings.system' },
     { id: 'section-updates', icon: 'ArrowCircleUp', labelKey: 'settings.updates' },
@@ -1387,7 +1387,7 @@
             <div class="version-info">
               <span class="version-tag"><WrappingText text={t('settings.currentVersion', { version: settingsStore.programVersion })} /></span>
               {#if settingsStore.updateAvailable}
-                <FluentIcon name="TriangleRight" size={12} class="version-arrow" />
+                <FluentIcon name="ChevronRight" size={12} filled class="version-arrow" />
                 <span class="target-version">{settingsStore.latestVersion}</span>
               {/if}
             </div>
@@ -2593,6 +2593,11 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+
+  .version-info :global(.version-arrow) {
+    stroke: currentColor;
+    stroke-width: 1;
   }
 
   .version-tag {

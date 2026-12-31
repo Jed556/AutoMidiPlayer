@@ -32,6 +32,7 @@
   import DiscoveryCard from '../components/Discovery/DiscoveryCard.svelte';
   import DiscoveryCardSkeleton from '../components/Discovery/DiscoveryCardSkeleton.svelte';
   import DiscoveryGridPlaceholder from '../components/Discovery/DiscoveryGridPlaceholder.svelte';
+  import SkeletonText from '../components/Text/SkeletonText.svelte';
   import ViewEmptyState from '../components/Common/ViewEmptyState.svelte';
   import InlineLink from '../components/Common/InlineLink.svelte';
   import SearchBox from '../components/Common/SearchBox.svelte';
@@ -51,6 +52,7 @@
     retrying = $state(false),
     directoryError = $state(''),
     paging = $state(false);
+  const sourcesLoading = $derived(loading && !sources.length);
   const nextFeeds = $derived(feeds.filter(feed => feed.cursor && !feed.error));
   const retryFeeds = $derived(feeds.filter(feed => feed.error || feed.stale));
   const attentionCount = $derived(countSourcesNeedingAttention(settingsStore.settings.midiSources, sources, feeds, pendingVerification));
@@ -724,10 +726,12 @@
     <div class="hero-icon" aria-hidden="true"><FluentIcon name="GlobeSearch" size={49} /></div>
     <div>
       <h1>{t('nav.discover')}</h1>
-      {#if sources.length || (!loading && !directoryError)}
-        <p class="source-count">
-          {t(sources.length === 1 ? 'discover.activeSource' : 'discover.activeSources', { count: sources.length })}
-          {#if attentionCount > 0}
+      <p class="source-count">
+        {#if sources.length || !directoryError}
+          <SkeletonText loading={sourcesLoading} width="10ch">
+            {t(sources.length === 1 ? 'discover.activeSource' : 'discover.activeSources', { count: sources.length })}
+          </SkeletonText>
+          {#if !sourcesLoading && attentionCount > 0}
             <span class="source-attention">
               <span aria-hidden="true">•</span>
               <InlineLink title={t('settings.midiSources')} onclick={() => uiStore.openMidiSourceSettings()}>
@@ -735,8 +739,8 @@
               </InlineLink>
             </span>
           {/if}
-        </p>
-      {/if}
+        {/if}
+      </p>
     </div>
   </header>
   <div class={['content', { 'empty-content': !total && (recent || !loading) }]} style:--gutter={gutter(sliding ? hostWidth : contentWidth) + 'px'}>
@@ -895,6 +899,11 @@
     font-weight: 750;
   }
   .source-count {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: 0.25em;
+    min-height: 1lh;
     margin: 9px 0 0;
     font-size: 12px;
     line-height: 1;

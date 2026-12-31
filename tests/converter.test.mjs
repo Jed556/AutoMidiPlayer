@@ -978,10 +978,27 @@ function loadModelRequirements(t) {
   });
 }
 
+function translateWith(locale) {
+  return (key, params) => key.split('.').reduce((value, part) => value[part], locale)
+    .replace(/\{(\w+)\}/g, (_, name) => params[name]);
+}
+
+test('version details summarize manual instruments and distinguish automatic and combined versions', () => {
+  const version = { status: 'complete', notes: 2273, device: 'GPU', model: {}, instruments: [] };
+  const details = (changes, active, locale = enUS) =>
+    presentation.versionDetails({ ...version, ...changes }, active, translateWith(locale));
+  assert.equal(details({}), '2273 notes · Auto · GPU');
+  assert.equal(details({ instruments: ['piano'] }), '2273 notes · 1 Instrument · GPU');
+  const manual = { instruments: ['piano', 'electric_bass', 'violin'], status: 'interrupted' };
+  assert.equal(details(manual), 'Interrupted · 3 Instruments · GPU');
+  assert.equal(details(manual, enUS.converter.running), 'Transcribing · 3 Instruments · GPU');
+  assert.equal(details(manual, undefined, zhCN), '已中断 · 3 种乐器 · GPU');
+  assert.equal(details({ model: null, device: '' }), '2273 notes');
+});
+
 test('model requirements start collapsed and compare both hardware tiers for every Default model', () => {
   for (const locale of [enUS, zhCN]) {
-    const t = (key, params) => key.split('.').reduce((value, part) => value[part], locale)
-      .replace(/\{(\w+)\}/g, (_, name) => params[name]);
+    const t = translateWith(locale);
     const { body } = render(loadModelRequirements(t));
     const [, panel] = body.match(/aria-controls="([^"]+)" aria-expanded="false"/);
     assert.ok(body.includes(`id="${panel}"`));
@@ -1521,18 +1538,22 @@ test('the title bar follows the active job only away from Transcribe', async () 
   assert.doesNotMatch(renderTranscriptionStatus(store), /<button/);
 });
 
-test('the title indicator names both model stages and leaves off trailing ellipses', async () => {
+test('the title and version picker show transcription stages without trailing ellipses', async () => {
   const { store, uiStore } = await reviewHarness();
   uiStore.activeTab = 'sheet';
   assert.equal(enUS.converter.verifyingShort, 'Verifying Model');
   assert.equal(enUS.converter.loadingShort, 'Loading Model');
   for (const stage of ['starting', 'downloading', 'checking', 'uploading', 'verifying', 'loading',
-    'running', 'pausing', 'paused', 'cancelling']) {
-    store.operation = { draftId: store.draft.id, stage, fraction: 0 };
+    'running', 'pausing', 'paused', 'cancelling', 'deleting', 'finalizing']) {
+    store.operation = { draftId: store.draft.id, stage: stage === 'finalizing' ? 'running' : stage,
+      fraction: stage === 'finalizing' ? 1 : 0 };
     const key = store.transcriptionStatus.label.slice('converter.'.length);
+    const versionKey = store.operationLabel.slice('converter.'.length);
     for (const locale of [enUS, zhCN]) {
-      assert.ok(locale.converter[key]);
-      assert.doesNotMatch(locale.converter[key], /…|\.{3}/);
+      for (const label of [locale.converter[key], locale.converter[versionKey]]) {
+        assert.ok(label);
+        assert.doesNotMatch(label, /…|\.{3}/);
+      }
     }
   }
 });
@@ -2207,7 +2228,7 @@ test('MIDI waveform reuse survives a seek and remount and rechecks just the affe
   const cache = new MidiPeakCache();
   const calls = [];
   const hits = [];
-  const show = (_, cached) => { if (cached) hits.push(true); };
+  const show = (tiles, cached) => { if (cached) hits.push([...tiles.keys()]); };
   let view = new WaveformTiles(show, assert.fail);
   const score = { tracks: [
     { program: 1, notes: [note(0)] },
@@ -2233,7 +2254,7 @@ test('MIDI waveform reuse survives a seek and remount and rechecks just the affe
   load();
   await settle();
   assert.deepEqual(calls, [0, 2, 1]);
-  assert.equal(hits.length, 3);
+  assert.deepEqual(hits, [[0], [0, 2]], 'the remount publishes both cached sections together');
   levels[1] = 0.25;
   load();
   await settle();
@@ -2256,6 +2277,134 @@ test('MIDI waveform reuse survives a seek and remount and rechecks just the affe
   load();
   await settle();
   assert.deepEqual(calls, [], 'closing Combine reuses the prior mix');
+});
+
+test('returning to Transcribe restores cached bars immediately even while the first tile is rendering', async () => {
+  const cache = new MidiPeakCache();
+  const reuse = { cache, key: tile => String(tile) };
+  const first = Promise.withResolvers();
+  const last = Promise.withResolvers();
+  const calls = [];
+  const render = tile => { calls.push(tile); return tile === 0 ? first.promise : last.promise; };
+  cache.put('1', [[-0.2, 0.2]]);
+  cache.put('2', [[-0.3, 0.3]]);
+
+  const previous = new WaveformTiles(() => {}, assert.fail);
+  previous.visible(0, 0);
+  previous.source(render, reuse);
+  previous.source();
+
+  let visible;
+  const current = new WaveformTiles(tiles => visible = tiles, assert.fail);
+  current.visible(0, 3, true);
+  current.source(render, reuse);
+  assert.deepEqual([...visible.keys()], [1, 2], 'a slow first section must not hold up the available bars');
+  current.advance(32_000_000, [], true);
+  first.resolve([[-0.1, 0.1]]);
+  await settle();
+  assert.deepEqual(calls, [0, 3], 'the remount and unchanged score recheck can share one render');
+  assert.deepEqual([...visible.keys()], [1, 2], 'keep the cached bars while filling both gaps');
+  last.resolve([[-0.4, 0.4]]);
+  await settle();
+  assert.deepEqual(visible.get(0), [[-0.1, 0.1]]);
+  assert.equal(visible.size, 4);
+});
+
+test('background progress keeps the matching part of the last MIDI section until the longer one is ready', async () => {
+  const source = { draft: 'draft', version: 'v1', extras: [] };
+  for (const late of [false, true]) {
+    const cache = new MidiPeakCache();
+    const score = { tracks: [{ program: 1, notes: [note(16_100_000)] }] };
+    const roll = new presentation.ConverterRoll();
+    let tracks = roll.render(score, undefined, 'v1', null);
+    const key = (tile, end = 40_000_000) => midiTileKey(source, tile, end, tracks, score.tracks, [1]);
+    const restoredUs = 20_000_000;
+    cache.put(key(2, restoredUs), Array(400).fill([-0.1, 0.1]));
+    score.tracks[0].notes.push(note(late ? 19_000_000 : 21_000_000));
+    tracks = roll.render(score, undefined, 'v1', null);
+
+    const frames = [];
+    const view = new WaveformTiles((tiles, cached) => frames.push([tiles.size, tiles.get(2)?.length, cached]), assert.fail);
+    view.advance(40_000_000, [], true);
+    view.visible(2, 4, true);
+    view.source(async () => Array(800).fill([-0.2, 0.2]), { cache, key, restoredUs });
+    assert.deepEqual(frames, late ? [] : [[1, 400, true]], 'late notes invalidate the old portion');
+    await settle();
+    assert.deepEqual(frames.at(-1), [3, 800, false]);
+    assert.equal(frames.length, late ? 1 : 2);
+  }
+});
+
+test('a MIDI render that finishes off page is reusable and a failed one can be retried', async () => {
+  const cache = new MidiPeakCache();
+  const reuse = { cache, key: tile => String(tile) };
+  const first = Promise.withResolvers();
+  const errors = [];
+  const previous = new WaveformTiles(() => {}, error => errors.push(error));
+  previous.visible(0, 0);
+  previous.source(() => first.promise, reuse);
+  previous.source();
+  first.resolve([[-0.1, 0.1]]);
+  await settle();
+
+  let visible;
+  const current = new WaveformTiles(tiles => visible = tiles, error => errors.push(error));
+  current.visible(0, 1);
+  current.source(async () => { throw Error('render interrupted'); }, reuse);
+  assert.deepEqual(visible.get(0), [[-0.1, 0.1]]);
+  await settle();
+  assert.deepEqual(errors.map(error => error.message), ['render interrupted']);
+  current.source(async () => [[-0.2, 0.2]], reuse);
+  await settle();
+  assert.deepEqual(visible.get(1), [[-0.2, 0.2]]);
+});
+
+test('opening a saved score reveals its first uncached viewport together and reuses it synchronously', async () => {
+  const reuse = { cache: new MidiPeakCache(), key: String };
+  const frames = [];
+  const view = new WaveformTiles((tiles, cached) => {
+    if (tiles.size) frames.push({ tiles: [...tiles.keys()], cached });
+  }, assert.fail);
+  const first = Promise.withResolvers();
+  const last = Promise.withResolvers();
+  const calls = [];
+  view.visible(0, 2, true);
+  const render = async tile => {
+    calls.push(tile);
+    return tile === 0 ? first.promise : tile === 1 ? [[-0.2, 0.2]] : last.promise;
+  };
+  view.source(render, reuse);
+  view.advance(24_000_000, [], true);
+  view.source(render, reuse);
+  view.source(render, reuse);
+  first.resolve([[-0.1, 0.1]]);
+  await settle();
+  assert.deepEqual(calls, [0, 1, 2]);
+  assert.deepEqual(frames, []);
+  last.resolve([[-0.3, 0.3]]);
+  await settle();
+  assert.deepEqual(frames, [{ tiles: [0, 1, 2], cached: false }]);
+  view.source();
+  view.source(assert.fail, reuse);
+  assert.deepEqual(frames[1], { tiles: [0, 1, 2], cached: true });
+});
+
+test('replacing a mix or reloading its SoundFonts during a render discards the obsolete peaks', async () => {
+  for (const change of ['mix', 'bank']) {
+    const cache = new MidiPeakCache();
+    const pending = Promise.withResolvers();
+    const frames = [];
+    const view = new WaveformTiles(tiles => frames.push(tiles.get(0)), assert.fail);
+    view.visible(0, 0, true);
+    view.source(() => pending.promise, { cache, key: () => 'original' });
+    view.source(async () => [[-0.5, 0.5]], {
+      cache: change === 'bank' ? new MidiPeakCache() : cache,
+      key: () => change === 'mix' ? 'updated' : 'original',
+    });
+    pending.resolve([[-1, 1]]);
+    await settle();
+    assert.deepEqual(frames, [[[-0.5, 0.5]]], change);
+  }
 });
 
 test('the MIDI peaks cache evicts the least recently used tile at its limit', () => {

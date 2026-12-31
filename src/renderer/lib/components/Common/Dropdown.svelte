@@ -42,6 +42,8 @@
     title?: string;
     ariaLabel?: string;
     showTooltips?: boolean;
+    singleLineDescriptions?: boolean;
+    alignActions?: boolean;
     tooltipText?: string;
     variant?: 'standard' | 'ghost';
     animateWidth?: boolean;
@@ -70,6 +72,8 @@
     title = '',
     ariaLabel,
     showTooltips = true,
+    singleLineDescriptions = false,
+    alignActions = false,
     tooltipText = '',
     variant = 'standard',
     animateWidth = false,
@@ -574,6 +578,7 @@
   {#if isOpen}
     <div
       class={['dropdown-menu', {
+        'align-actions': alignActions,
         'open-upward': openUpward,
         'align-right': alignRight,
         'anchor-corner': effectiveScaleAnchor === 'corner'
@@ -652,7 +657,13 @@
                   <div class="item-text-stack">
                     <span class="item-label"><OverflowText text={opt.label} hoverTarget="button" showTooltip={showTooltips} /></span>
                     {#if opt.description}
-                      <span class="item-desc">{opt.description}</span>
+                      <span class="item-desc">
+                        {#if singleLineDescriptions}
+                          <OverflowText text={opt.description} hoverTarget="button" showTooltip={showTooltips && 'overflow'} />
+                        {:else}
+                          {opt.description}
+                        {/if}
+                      </span>
                     {/if}
                   </div>
                 </div>
@@ -1008,6 +1019,7 @@
   }
 
   .dropdown-item {
+    --item-action-size: 22px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1025,6 +1037,11 @@
     transition: background var(--transition-fast), color var(--transition-fast);
     outline: none;
     box-sizing: border-box;
+  }
+
+  .dropdown-menu.align-actions:has(.item-action-btn) .dropdown-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--item-action-size);
   }
 
   .dropdown-item:hover:not(:disabled),
@@ -1083,8 +1100,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 22px;
-    height: 22px;
+    width: var(--item-action-size);
+    height: var(--item-action-size);
     border-radius: 4px;
     color: var(--text-tertiary, rgba(255, 255, 255, 0.45));
     background: transparent;

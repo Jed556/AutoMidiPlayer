@@ -33,11 +33,11 @@
   let navItems = $derived([
     { id: 'tracks', icon: 'Layer', labelKey: 'nav.tracks' },
     { id: 'studio', icon: 'CalendarMonth', labelKey: 'nav.studio' },
-    { id: 'converter', icon: 'Transcription', labelKey: 'converter.convert' },
     { id: 'sheet', icon: 'ReadingList', labelKey: 'nav.sheet' },
     { id: 'instrument', icon: 'Guitar', labelKey: 'nav.instrument' },
     { id: 'queue', icon: 'TextBulletListSquare', labelKey: 'nav.queue', badge: true },
     { id: 'discover', icon: 'GlobeSearch', labelKey: 'nav.discover' },
+    { id: 'converter', icon: 'Transcription', labelKey: 'converter.convert' },
   ]);
 
   let pageList = $state<HTMLDivElement>();
@@ -356,7 +356,7 @@
             {const isActive = $derived((uiStore.activeTab || '').toLowerCase() === item.id)}
             {const label = $derived(t(item.labelKey))}
             <button
-              class={['nav-page-row', { active: isActive }]}
+              class={['nav-page-row', { active: isActive, transcribe: item.id === 'converter' }]}
               aria-current={isActive ? 'page' : undefined}
               aria-label={item.badge && queueCount > 0 ? `${label} (${queueCount})` : undefined}
               onclick={() => selectTab(item.id)}
@@ -895,6 +895,11 @@
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 6px;
+  }
+
+  /* Keep Transcribe directly under Discover in the wide drawer. */
+  .nav-pages-section.three-column .transcribe {
+    grid-column: 2;
   }
 
   .nav-page-row {

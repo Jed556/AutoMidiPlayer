@@ -1,7 +1,8 @@
 import type { RollNote } from '$shared/types/midi';
 import type { NoteChange } from '../../state/liveNotes';
 import { markIncoming, type Reveal } from '../../utils/noteGrowth.ts';
-import type { Transcription } from '$shared/types/converter';
+import type { ConversionVersion, Transcription } from '$shared/types/converter';
+import type { t } from '../../i18n';
 import { getTrackColor } from '../../utils/musicConstants.ts';
 import { getNoteTextColor } from '../../utils/noteAppearance.ts';
 import { createNoteIndex, type RollTrack } from '../../utils/noteIndex.ts';
@@ -18,6 +19,15 @@ export function timeLabel(us: number, tenths = false) {
 
 export function instrumentName(id: string) {
   return id.replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
+export function versionDetails(version: ConversionVersion, activeLabel: string | undefined, translate: typeof t) {
+  const status = version.status === 'complete' ? translate('converter.notes', { count: version.notes })
+    : activeLabel ?? translate(version.status === 'interrupted' ? 'converter.pending' : 'converter.' + version.status);
+  const count = version.instruments.length;
+  const target = count === 0 ? translate('converter.auto')
+    : translate(count === 1 ? 'converter.instrumentCountOne' : 'converter.instrumentCount', { count });
+  return [status, version.model ? target : '', version.device].filter(Boolean).join(' · ');
 }
 
 /** A live version keeps its instrument slots and callback order through the

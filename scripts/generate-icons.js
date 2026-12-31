@@ -82,6 +82,7 @@ const FLUENT_ICONS = [
   { symbol: 'Headphones', base: 'headphones' },
   { symbol: 'Heart', base: 'heart' },
   { symbol: 'HeartPulse', base: 'heart_pulse' },
+  { symbol: 'History24', base: 'history', size: 24 },
   { symbol: 'Info', base: 'info' },
   { symbol: 'Keyboard', base: 'keyboard' },
   { symbol: 'Layer', base: 'layer' },

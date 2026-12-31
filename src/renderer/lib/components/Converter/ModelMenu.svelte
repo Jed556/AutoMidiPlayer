@@ -5,10 +5,9 @@
   import { notificationCenter } from '../../ui/notificationCenter.svelte';
   import AddModel from './AddModel.svelte';
   import PublishedSources from './PublishedSources.svelte';
-  import SweepLabel from './SweepLabel.svelte';
+  import PickerLabel from './PickerLabel.svelte';
   import { t } from '../../i18n';
   import Dropdown, { type DropdownOption } from '../Common/Dropdown.svelte';
-  import FluentIcon from '../Icons/FluentIcon.svelte';
   import { modelSize } from './presentation';
 
   let { rollWidth }: { rollWidth: number } = $props();
@@ -167,26 +166,15 @@
     <Dropdown variant="ghost" placement="top" align="left"
       {options} value={converter.selectedModel} disabled={!catalog}
       title={current?.published?.endpoint ?? current?.local?.endpoint ?? t('converter.selectModel')} ariaLabel={t('converter.models')} onchange={choose}>
-      <span class="trigger">
-        <FluentIcon name={current?.published?.endpoint ? 'Globe' : 'Layer'} size={16} />
-        <span class="model-label">
-          <SweepLabel visible={rollWidth > 555} gap={7} text={t(current?.published?.endpoint ? 'converter.hosted' : 'converter.models')} />
-        </span>
-        <span class="model-name">
-          <SweepLabel visible={rollWidth > 418} gap={7}
-            text={current?.entry.name ?? (/^(local|published):/.test(converter.selectedModel) ? t('converter.offline') : '…')} />
-        </span>
-      </span>
+      <PickerLabel {rollWidth} icon={current?.published?.endpoint ? 'Globe' : 'Layer'}
+        prefix={t(current?.published?.endpoint ? 'converter.hosted' : 'converter.models')}
+        value={current?.entry.name ?? (/^(local|published):/.test(converter.selectedModel) ? t('converter.offline') : '…')} />
     </Dropdown>
   {/key}
 </div>
 
 <style>
-  .models, .trigger { display: flex; align-items: center; gap: 4px; min-width: 0; }
-  .models { flex: 0 1 auto; max-width: 55%; }
+  .models { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; max-width: 55%; }
   .models :global(.fluent-dropdown.variant-ghost) { align-self: center; }
   .models :global(.fluent-dropdown.variant-ghost .dropdown-trigger) { min-height: 32px; }
-  .trigger { gap: 0; white-space: nowrap; }
-  .model-label { display: flex; flex-shrink: 0; color: var(--text-secondary); font-size: 12px; }
-  .model-name { display: flex; min-width: 0; color: var(--text-primary); font-weight: 600; }
 </style>

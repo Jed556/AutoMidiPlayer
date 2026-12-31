@@ -132,6 +132,16 @@ test('Newest first stays selected for undated catalogs and keeps their source or
   }
 });
 
+test('Discover reserves the source row before the directory arrives and keeps it while loading songs', () => {
+  const view = readFileSync(new URL('../src/renderer/lib/views/OnlineMidiView.svelte', import.meta.url), 'utf8');
+  const row = elementByClass(view, 'source-count');
+  assert.match(view, /<\/h1>\s*<p class="source-count">/);
+  assert.match(view, /\.source-count\s*\{[^}]*min-height:\s*1lh/);
+  assert.match(view, /sourcesLoading = \$derived\(loading && !sources\.length\)/);
+  assert.match(row, /<SkeletonText loading=\{sourcesLoading\}[^>]*>[\s\S]*discover\.activeSources[\s\S]*<\/SkeletonText>/);
+  assert.match(row, /\{#if !sourcesLoading && attentionCount > 0\}/);
+});
+
 test('Discover counts enabled sources with failed, stale or unavailable catalogs once each', () => {
   const sources = [
     { id: 'a', endpoints: { search: '/search' } },
@@ -984,6 +994,15 @@ test('sidebar and both playlist transition layers scale cover icons without clip
     assert.match(icon, /class="playlist-cover-icon"/, layer);
     assert.doesNotMatch(icon, /\bsize=/, layer);
   }
+});
+
+test('the playlist header centers both transition layers and keeps long names on one line', () => {
+  const view = readFileSync(new URL('../src/renderer/lib/views/SongsView.svelte', import.meta.url), 'utf8');
+  assert.match(view, /\.hero-banner\s*\{[^}]*align-items:\s*center/);
+  assert.match(view, /\.hero-info-host\s*\{[^}]*align-items:\s*center/);
+  assert.match(view, /\.hero-title\s*\{[^}]*font-size:\s*clamp\([^)]+,\s*57px\)/);
+  assert.match(elementByClass(view, 'hero-title'), /<OverflowText text=\{item\.title\} showTooltip="overflow"/);
+  assert.match(view, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.hero-artwork-prev,\s*\.hero-info-prev\s*\{\s*display:\s*none/);
 });
 
 test('playlist rows fade below the sticky header only after the hero scrolls away', () => {
