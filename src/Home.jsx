@@ -5,7 +5,7 @@ import { wikiHome } from './catalog'
 
 const picks = [
   ['import', 'Add a song', 'Import a MIDI file into your library.'],
-  ['discover', 'Discover songs', 'Compare two versions of the same song.'],
+  ['discover', 'Discover songs', 'Find new songs across MIDI catalogs.'],
   ['transcription', 'Transcribe audio', 'Turn a recording into MIDI tracks.'],
   ['listen', 'Listen Mode', 'Switch between local and game output.'],
   ['layouts', 'Keyboard layouts', 'Match your keys to the game.'],
