@@ -208,7 +208,8 @@ export function createAppApi(): AppWindowApi {
       completeClose: (cancel = false) => invokeTauri<void>('Window', 'complete_window_close', { cancel }),
       isMaximized: () => invokeTauri<boolean>('Window', 'is_maximized', undefined),
       setTitle: (title: string) => invokeTauri<void>('Window', 'set_window_title', { title }),
-      onResized: (callback) => listenTauri('tauri://resize', callback),
+      setBackgroundColor: (color) => invokeTauri<void>('Window', 'set_window_background', { color }),
+      onMaximizedChanged: (callback) => listenTauri('window:maximized', callback),
     },
 
     playback: {

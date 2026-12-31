@@ -39,7 +39,7 @@ use process_monitor::{
 };
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::str::FromStr;
 
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -369,6 +369,17 @@ fn is_maximized(window: tauri::Window) -> bool {
 #[tauri::command]
 fn set_window_title(window: tauri::Window, title: String) {
     let _ = window.set_title(&title);
+}
+
+#[tauri::command]
+fn set_window_background(
+    window: tauri::WebviewWindow,
+    color: tauri::window::Color,
+) -> Result<(), String> {
+    // Cover both the native client area and the WebView2 surface between paints.
+    window
+        .set_background_color(Some(color))
+        .map_err(|error| error.to_string())
 }
 
 // Playback commands
@@ -2607,6 +2618,7 @@ pub fn run() {
     };
 
     let (checks_tx, checks_rx) = std::sync::mpsc::sync_channel(1);
+    let main_maximized = AtomicBool::new(false);
     let app = tauri::Builder::default()
         .manage(deep_link::DeepLinkState::default())
         .manage(eyedropper::Picker::default())
@@ -3028,7 +3040,16 @@ pub fn run() {
 
             Ok(())
         })
-        .on_window_event(|window, event| {
+        .on_window_event(move |window, event| {
+            // A drag can deliver hundreds of sizes. Only a maximize or restore
+            // changes the title bar, so keep ordinary resizes out of frontend IPC.
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Resized(_)) {
+                if let Ok(maximized) = window.is_maximized() {
+                    if main_maximized.swap(maximized, Ordering::Relaxed) != maximized {
+                        let _ = window.emit("window:maximized", maximized);
+                    }
+                }
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 eyedropper::window_destroyed(window);
             }
@@ -3093,6 +3114,7 @@ pub fn run() {
             close_window,
             tray::complete_window_close,
             is_maximized,
+            set_window_background,
             set_window_title,
             load_midi_file,
             read_midi_file,

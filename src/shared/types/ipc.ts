@@ -13,7 +13,8 @@ export interface WindowControlApi {
   completeClose: (cancel?: boolean) => Promise<void>;
   isMaximized: () => Promise<boolean>;
   setTitle: (title: string) => Promise<void>;
-  onResized: (callback: () => void) => () => void;
+  setBackgroundColor: (color: string) => Promise<void>;
+  onMaximizedChanged: (callback: (maximized: boolean) => void) => () => void;
   onNavigateBack?: (callback: () => void) => () => void;
   onNavigateForward?: (callback: () => void) => () => void;
 }

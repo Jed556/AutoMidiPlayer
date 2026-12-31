@@ -230,9 +230,18 @@
   user-select: none;
 }
 
+:root {
+  --window-bg: var(--card-bg);
+  background-color: var(--window-bg);
+}
+
+:root.player-ready {
+  --window-bg: var(--bg-app);
+}
+
 body {
   font-family: var(--font-family);
-  background-color: var(--card-bg, #1f1f1f);
+  background-color: var(--window-bg, #1f1f1f);
   color: var(--text-primary);
   overflow: hidden;
   height: 100vh;

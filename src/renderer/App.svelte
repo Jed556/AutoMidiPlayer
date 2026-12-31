@@ -229,6 +229,18 @@
     playbackStore.persistSession(untrack(() => playbackStore.currentTimeSeconds));
   });
 
+  // Windows can expose the client area for a frame while WebView2 catches up.
+  // Match the outermost screen on theme and screen changes, never during a drag.
+  $effect(() => {
+    const player = startupReady && !showStartup && !showOnboarding;
+    const root = document.documentElement;
+    root.classList.toggle('player-ready', player);
+    if (!isTauri || !settingsStore.isWindows) return;
+    themeStore.isDark;
+    const color = getComputedStyle(root).getPropertyValue('--window-bg').trim();
+    if (color) void api.window.setBackgroundColor(color).catch(console.warn);
+  });
+
   $effect(() => {
     const title = playbackStore.windowTitle;
     if (typeof document !== 'undefined') {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api } from '../../backend';
+  import { createMaximizeControl } from '../../backend/windowMaximize';
   import { t } from '../../i18n';
   import FluentIcon from '../Icons/FluentIcon.svelte';
 
@@ -15,26 +16,11 @@
   let hovered = $state<Control | null>(null);
   let focused = $state<Control | null>(null);
   let minimizeTrigger = $state(0);
-  let revision = 0;
-
-  // A resize can arrive during a maximize request or while changing screens.
-  async function syncMaximized(toggle = false) {
-    const current = ++revision;
-    const maximized = await (toggle ? api.window.maximize() : api.window.isMaximized()).catch(() => false);
-    if (current === revision) isMaximized = maximized;
-  }
-
-  onMount(() => {
-    const stopListening = api.window.onResized(() => { void syncMaximized(); });
-    void syncMaximized();
-    return () => {
-      revision++;
-      stopListening();
-    };
-  });
+  const maximize = createMaximizeControl(api.window, value => isMaximized = value);
+  onMount(maximize.mount);
 
   function activate(action: Control) {
-    if (action === 'maximize') return syncMaximized(true);
+    if (action === 'maximize') return maximize.toggle();
     if (action === 'minimize') {
       minimizeTrigger++;
       hovered = null;

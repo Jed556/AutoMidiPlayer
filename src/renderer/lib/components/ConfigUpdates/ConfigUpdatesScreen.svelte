@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api } from '../../backend';
+  import { createMaximizeControl } from '../../backend/windowMaximize';
   import { t } from '../../i18n';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import TooltipHost from '../Feedback/TooltipHost.svelte';
@@ -8,16 +9,8 @@
 
   let { oncontinue, onskip }: { oncontinue: () => void; onskip: () => void } = $props();
   let maximized = $state(false);
-  onMount(() => {
-    let alive = true;
-    const sync = async () => {
-      const value = await api.window.isMaximized().catch(() => false);
-      if (alive) maximized = value;
-    };
-    const stop = api.window.onResized(() => { void sync(); });
-    void sync();
-    return () => { alive = false; stop(); };
-  });
+  const maximize = createMaximizeControl(api.window, value => maximized = value);
+  onMount(maximize.mount);
 </script>
 
 <div class="config-updates-screen">
@@ -31,7 +24,7 @@
         <FluentIcon name="WindowMinimize" size={12} />
       </button>
       <button type="button" aria-label={t(maximized ? 'titleBar.restore' : 'titleBar.maximize')}
-        onclick={async () => { maximized = await api.window.maximize().catch(() => false); }}>
+        onclick={maximize.toggle}>
         <FluentIcon name="WindowMaximize" size={12} {maximized} />
       </button>
       <button type="button" class="close-window" aria-label={t('titleBar.close')} onclick={() => api.window.close().catch(console.warn)}>

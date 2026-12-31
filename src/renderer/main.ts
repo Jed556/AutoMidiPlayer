@@ -1,6 +1,8 @@
 // Keep this entry independent of Svelte, app styles, telemetry and player code.
 // Vite must not compile that module graph before the splash window can appear.
 import { setBackendReady } from './lib/backend/startupGate';
+import { listenTauri } from './lib/backend/runtime';
+import { createMaximizeControl } from './lib/backend/windowMaximize';
 import { prepareConfigurationStartup } from './lib/backend/configurationStartup';
 import { startupProgress, nativeStartupProgress } from './lib/backend/startupProgress';
 import type { UpdateResume } from '../shared/types/update';
@@ -13,37 +15,28 @@ interface StartupStatus {
   configurationReviewRequired: boolean | null;
 }
 
-function bindBootWindowControls(
-  invoke: typeof import('@tauri-apps/api/core').invoke,
-  appWindow: ReturnType<typeof import('@tauri-apps/api/window').getCurrentWindow>,
-) {
+function bindBootWindowControls(invoke: typeof import('@tauri-apps/api/core').invoke) {
   const controls = document.getElementById('boot-window-controls');
   const maximize = controls?.querySelector<HTMLButtonElement>('[data-window-action="maximize"]');
   const events = new AbortController();
-  let revision = 0;
-  let disposed = false;
-  let unlisten: (() => void) | undefined;
-  async function syncMaximized() {
-    const current = ++revision;
-    const maximized = await invoke<boolean>('is_maximized');
-    if (!disposed && current === revision && maximize) {
-      maximize.dataset.maximized = String(maximized);
-      maximize.setAttribute('aria-label', maximized ? 'Restore' : 'Maximize');
-    }
-  }
+  const control = createMaximizeControl({
+    isMaximized: () => invoke<boolean>('is_maximized'),
+    maximize: () => invoke<boolean>('maximize_window'),
+    onMaximizedChanged: callback => listenTauri('window:maximized', callback),
+  }, value => {
+    if (!maximize) return;
+    maximize.dataset.maximized = String(value);
+    maximize.setAttribute('aria-label', value ? 'Restore' : 'Maximize');
+  });
+  const stop = control.mount();
   for (const button of controls?.querySelectorAll<HTMLButtonElement>('button') ?? []) {
     button.addEventListener('click', () => {
       // These commands need only the window, so work before AppState is ready.
-      void invoke(`${button.dataset.windowAction}_window`)
-        .then(() => button === maximize ? syncMaximized() : undefined)
-        .catch(console.warn);
+      if (button === maximize) void control.toggle();
+      else void invoke(`${button.dataset.windowAction}_window`).catch(console.warn);
     }, { signal: events.signal });
   }
-  void syncMaximized().catch(console.warn);
-  void appWindow.onResized(() => { void syncMaximized().catch(console.warn); })
-    .then(stop => { if (disposed) stop(); else unlisten = stop; })
-    .catch(console.warn);
-  return () => { disposed = true; events.abort(); unlisten?.(); };
+  return () => { events.abort(); stop(); };
 }
 
 const stopBootProgress = startupProgress.subscribe((value) => {
@@ -64,7 +57,7 @@ async function start() {
     const { invoke } = await import('@tauri-apps/api/core');
     const { getCurrentWindow } = await import('@tauri-apps/api/window');
     const appWindow = getCurrentWindow();
-    stopBootWindowControls = bindBootWindowControls(invoke, appWindow);
+    stopBootWindowControls = bindBootWindowControls(invoke);
     initialStatus = await invoke<StartupStatus>('get_startup_status');
     if (initialStatus.updateResume) startupProgress.resumeUpdate(initialStatus.updateResume.progress);
     await appWindow.show();
