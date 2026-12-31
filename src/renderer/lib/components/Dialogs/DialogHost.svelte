@@ -152,6 +152,10 @@
     width: 640px;
   }
 
+  .dialog-box.dialog-sourceHealth {
+    max-height: min(912px, 90dvh);
+  }
+
   .dialog-box.dialog-resetConfirm {
     width: 420px;
   }
