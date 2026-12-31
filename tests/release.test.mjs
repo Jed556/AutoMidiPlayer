@@ -616,7 +616,8 @@ test('updater verification rejects corrupted packages, wrong keys and altered tr
   assert.throws(() => verifyUpdaterSignature(bytes, encoded, wrong), /Invalid minisign/);
 });
 
-for (const mode of ['new', 'draft', 'published', 'upload-fails', 'new-prerelease', 'draft-prerelease']) {
+for (const mode of ['new', 'draft', 'published', 'upload-fails', 'new-prerelease', 'draft-prerelease',
+  'missing-tag', 'wrong-tag', 'tag-moved-during-upload']) {
   test(`publication handles ${mode} releases without overwriting published notes`, () => {
     const directory = mkdtempSync(join(tmpdir(), 'amp-release-test-'));
     try {
@@ -634,7 +635,18 @@ for (const mode of ['new', 'draft', 'published', 'upload-fails', 'new-prerelease
           const method = options.method || 'GET';
           const body = typeof options.body === 'string' ? JSON.parse(options.body) : null;
           calls.push({ path: url.pathname, method, body });
-          if (url.pathname.includes('/releases/tags/') && ['new', 'upload-fails', 'new-prerelease'].includes(mode)) return new Response('{}', { status: 404 });
+          if (url.pathname.includes('/commits/')) {
+            if (mode === 'missing-tag') return new Response('{}', { status: 404 });
+            const moved = mode === 'tag-moved-during-upload' && release.assets.length > 0;
+            return Response.json({ sha: mode === 'wrong-tag' || moved ? 'b'.repeat(40) : process.env.RELEASE_SHA });
+          }
+          if (url.pathname.endsWith('/releases') && method === 'GET') {
+            if (['new', 'upload-fails', 'new-prerelease'].includes(mode)) return Response.json([]);
+            if (mode === 'draft' && url.searchParams.get('page') === '1') {
+              return Response.json(Array(100).fill({ tag_name: 'v8.0.0' }));
+            }
+            return Response.json([{ ...release, tag_name: 'v' + process.argv[2] }]);
+          }
           if (url.hostname === 'uploads.github.com') {
             if (mode === 'upload-fails') return new Response('failed', { status: 500 });
             release.assets.push({ name: url.searchParams.get('name'), size: options.body.length });
@@ -647,6 +659,19 @@ for (const mode of ['new', 'draft', 'published', 'upload-fails', 'new-prerelease
         cwd: directory, encoding: 'utf8', env: { ...process.env, GITHUB_TOKEN: 'test-only', GITHUB_REPOSITORY: 'example/app', RELEASE_SHA: 'a'.repeat(40), TEST_RELEASE_MODE: mode },
       });
       const calls = JSON.parse(readFileSync(join(directory, 'calls.json'), 'utf8'));
+      const tagCheck = calls.find(call => call.path.includes('/commits/'));
+      assert.equal(decodeURIComponent(tagCheck.path), `/repos/example/app/commits/refs/tags/v${version}`);
+      if (mode === 'missing-tag' || mode === 'wrong-tag') {
+        assert.notEqual(result.status, 0);
+        assert.ok(calls.every(call => call.method === 'GET'), 'Do not modify a release for an unverified tag');
+        return;
+      }
+      if (mode === 'tag-moved-during-upload') {
+        assert.notEqual(result.status, 0);
+        assert.match(result.stderr, /does not point to the prepared release commit/);
+        assert.ok(!calls.some(call => call.method === 'PATCH'), 'A changed tag must leave the release in draft');
+        return;
+      }
       if (mode === 'upload-fails') {
         assert.notEqual(result.status, 0);
         assert.ok(!calls.some(call => call.method === 'PATCH'), 'Failed uploads must leave the release in draft');
@@ -666,6 +691,8 @@ for (const mode of ['new', 'draft', 'published', 'upload-fails', 'new-prerelease
       }
       const creation = calls.find(call => call.method === 'POST' && call.path.endsWith('/releases'));
       if (['new', 'new-prerelease'].includes(mode)) {
+        assert.equal(creation.body.tag_name, `v${version}`);
+        assert.ok(!Object.hasOwn(creation.body, 'target_commitish'));
         assert.equal(creation.body.name, `v${version}`);
         assert.equal(creation.body.body, 'Prepared release notes');
         assert.equal(creation.body.prerelease, mode.includes('prerelease'));

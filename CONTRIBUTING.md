@@ -107,6 +107,8 @@ pnpm version:preview
 
 The [Release workflow](.github/workflows/release.yml) publishes packages using the commit-bumped version already in `package.json` by default (`version: current`).
 
+Preparation creates or reuses the release tag. The publisher checks that the tag points to the commit used for the builds before uploading files and again before publishing. If the tag is missing or has moved, publication stops.
+
 * **Stable release (`beta: false`):** Tags and publishes `vX.Y.Z` as the latest release.
 * **Beta pre-release (`beta: true`):** Appends `-beta` (for example, `v8.19.3-beta`), marks the GitHub release as a pre-release, and leaves `main` at its commit-bumped version without adding a release commit to the branch. Because the Bump Version workflow already advances `X.Y.Z` on each eligible commit, the next beta uses the next bumped version (for example, `v8.19.4-beta`); if `vX.Y.Z-beta` already exists on another commit, push a version-bumping commit before cutting another beta.
 * **Per-beta vs. cumulative stable notes:** Each beta pre-release lists only the changes since the previous release (stable or beta), while the next stable release combines all features, changes, and bug fixes across every intermediate beta since the previous stable release. SemVer ordering (`8.19.3-beta` < `8.19.4-beta` < `8.19.4`) ensures beta testers auto-update cleanly to newer betas and to the final stable release.

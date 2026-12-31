@@ -13,18 +13,33 @@ async function api(path, options = {}) {
   if (!response.ok) throw new Error(`GitHub ${options.method || 'GET'} ${path}: ${response.status} ${await response.text()}`);
   return response.status === 204 ? null : response.json();
 }
-const existing = await fetch(`${endpoint}/releases/tags/${tag}`, { headers });
-let release;
-if (existing.ok) {
-  release = await existing.json();
-  if (!release.draft) {
-    console.log(`${tag} is already published; preserving its notes and assets.`);
-    await react(release);
-    process.exit(0);
+
+// Preparation already pushed the tag. Supplying target_commitish also asks
+// GitHub to check workflow permissions if workflow files changed on main.
+async function verifyTag() {
+  const commit = await api('/commits/' + encodeURIComponent('refs/tags/' + tag));
+  if (commit.sha !== process.env.RELEASE_SHA) throw new Error(`${tag} does not point to the prepared release commit`);
+}
+
+// The release-by-tag endpoint only returns published releases. A retry must
+// also find the draft left by an interrupted upload.
+async function findRelease() {
+  for (let page = 1; ; page++) {
+    const releases = await api(`/releases?per_page=100&page=${page}`);
+    const match = releases.find(item => item.tag_name === tag);
+    if (match || releases.length < 100) return match;
   }
-} else if (existing.status !== 404) throw new Error(`Cannot look up release: ${existing.status}`);
-else release = await api('/releases', { method: 'POST', body: JSON.stringify({
-  tag_name: tag, target_commitish: process.env.RELEASE_SHA, name: tag,
+}
+
+const existing = await findRelease();
+await verifyTag();
+if (existing && !existing.draft) {
+  console.log(`${tag} is already published; preserving its notes and assets.`);
+  await react(existing);
+  process.exit(0);
+}
+const release = existing ?? await api('/releases', { method: 'POST', body: JSON.stringify({
+  tag_name: tag, name: tag,
   body: await readFile('RELEASE.md', 'utf8'), draft: true, prerelease: version.includes('-'),
 }) });
 
@@ -42,11 +57,12 @@ const ready = await api(`/releases/${release.id}`);
 if (ready.assets.length !== files.length || ready.assets.some(asset => !files.includes(asset.name) || asset.size === 0)) {
   throw new Error('Draft release assets do not match the validated package set');
 }
-await api(`/releases/${release.id}`, { method: 'PATCH', body: JSON.stringify({
+await verifyTag();
+const published = await api(`/releases/${release.id}`, { method: 'PATCH', body: JSON.stringify({
   draft: false, prerelease: version.includes('-'), make_latest: version.includes('-') ? 'false' : 'legacy',
 }) });
 await react(release);
-console.log(`Published ${release.html_url}`);
+console.log(`Published ${published.html_url}`);
 
 async function react(release) {
   // These requests are deliberately sequential. GitHub controls display ordering.
