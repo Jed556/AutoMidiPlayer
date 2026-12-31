@@ -186,6 +186,8 @@ pnpm build:transcriber --offline
 
 The first build fetches the three exact Git revisions in [the worker pins](../../scripts/transcriber-package.mjs) and compiles the helper with static inference libraries. Cached source trees are checked for changes before use. The CLI kit lands in `dist/transcriber/<host-triple>/` with license texts and a build record. The desktop debug build can load the target-suffixed worker from `src-tauri/binaries/` after this step. `pnpm build` and `pnpm build:portable` use this staged worker, or compile a baseline CPU worker automatically on a clean checkout. Run `pnpm build:transcriber --worker-only` to stage just the desktop backend. Dev mode, the editor and the ordinary unit tests need no engine build.
 
+Local builds reuse the pinned checkouts in `target/transcription/`, including for `--offline`. GitHub Actions uses `dist/transcriber-build/` so Cargo cache cleanup cannot strip files from the source repositories.
+
 Use `--variants` for runtime selection among x86-64-v2, F16C and x86-64-v3. This needs llvm-objcopy, llvm-ar, llvm-nm, llvm-objdump and clang-cl on Windows. With Visual Studio 2026's 14.52 headers, use Clang 22 or newer. To match CI, run `node scripts/stage-windows-llvm.mjs` and prepend `target/transcription/llvm/bin` to the build shell's PATH.
 
 The baseline build also runs on older x86-64 CPUs and can be much slower. Use `--host` for a local benchmark only. Host builds use the build computer's instruction set, live in a separate kit and never stage a release sidecar. Windows workers link their C++ runtime statically. The standalone CLI is built independently.

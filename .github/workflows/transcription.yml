@@ -52,7 +52,7 @@ jobs:
         run: node scripts/build-transcriber.mjs
       - name: Verify Windows model reads without model weights
         if: runner.os == 'Windows'
-        run: ctest --test-dir target/transcription/build -R windows-gguf-reader --no-tests=error --output-on-failure
+        run: ctest --test-dir dist/transcriber-build/build -R windows-gguf-reader --no-tests=error --output-on-failure
       - name: Verify the packaged worker and AMP round trips
         shell: bash
         run: |

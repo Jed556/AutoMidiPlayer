@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { groupLicenses, linkedModelLicenses, parseLicenseMarkdown } from '../src/shared/licenses.ts';
 import { renderLicenseMarkdown } from '../scripts/license-manifest.mjs';
-import { dependencies } from '../scripts/transcriber-package.mjs';
+import { dependencies, transcriberWorkDir } from '../scripts/transcriber-package.mjs';
 import { containsPrivatePath } from '../scripts/release-paths.mjs';
 
 const markdown = readFileSync(new URL('../THIRD-PARTY-LICENSES.md', import.meta.url), 'utf8');
@@ -55,7 +55,8 @@ test('the desktop notices track the pinned worker sources and every Default revi
 test('manual notices match the C++ sources used by the worker', {
   skip: process.env.AMP_VERIFY_TRANSCRIBER_NOTICES !== '1',
 }, () => {
-  const source = path => readFileSync(new URL('../target/transcription/' + path, import.meta.url), 'utf8')
+  const sources = new URL('../' + transcriberWorkDir() + '/', import.meta.url);
+  const source = path => readFileSync(new URL(path, sources), 'utf8')
     .replaceAll('\r', '').trim();
   const check = (name, text) => assert.equal(entries.find(entry => entry.name === name)?.licenseText, text, name);
   check('muscriptor.cpp', source('engine/LICENSE'));

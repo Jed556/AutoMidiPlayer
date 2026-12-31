@@ -6,11 +6,11 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { availableParallelism, tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { dependencies as deps, probeWorker, stagedWorker } from './transcriber-package.mjs';
+import { dependencies as deps, probeWorker, stagedWorker, transcriberWorkDir } from './transcriber-package.mjs';
 import { releaseEnvironment, verifyReleaseFiles } from './release-paths.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const sources = join(root, 'target/transcription');
+const sources = join(root, transcriberWorkDir());
 const isWindows = process.platform === 'win32';
 const ext = isWindows ? '.exe' : '';
 const flags = new Set(process.argv.slice(2));

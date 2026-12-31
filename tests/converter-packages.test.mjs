@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { desktopBuildArgs } from '../scripts/build-native-packages.mjs';
 import { checkOfflineConversion, desktopLaunch, desktopTestEnvironment, smokeDesktop } from '../scripts/test-desktop-packages.mjs';
 import { bundleTargets } from '../scripts/package-release.mjs';
-import { engineId, probeWorker, stagedWorker } from '../scripts/transcriber-package.mjs';
+import { engineId, probeWorker, stagedWorker, transcriberWorkDir } from '../scripts/transcriber-package.mjs';
 import { matchesMachine, verifyConverterPackage } from '../scripts/verify-desktop-package.mjs';
 
 const windows = 'x86_64-pc-windows-msvc';
@@ -15,6 +15,14 @@ const linux = 'x86_64-unknown-linux-gnu';
 const arm = 'aarch64-apple-darwin';
 const intel = 'x86_64-apple-darwin';
 const config = 'src-tauri/tauri.transcriber.conf.json';
+
+test('Actions keeps the worker outside the Rust cache and runs CTest against that build', async () => {
+  assert.equal(transcriberWorkDir({}), 'target/transcription');
+  const workspace = transcriberWorkDir({ GITHUB_ACTIONS: 'true' });
+  assert.equal(workspace, 'dist/transcriber-build');
+  const workflow = await readFile(new URL('../.github/workflows/transcription.yml', import.meta.url), 'utf8');
+  assert.ok(workflow.includes(`ctest --test-dir ${workspace}/build -R windows-gguf-reader`));
+});
 
 test('Windows worker staging rejects a damaged compiler archive before extraction', async t => {
   const folder = await mkdtemp(join(tmpdir(), 'amp-llvm-'));

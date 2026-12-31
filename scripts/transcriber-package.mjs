@@ -9,6 +9,12 @@ export const dependencies = {
 
 export const engineId = 'muscriptor/' + dependencies.engine[1] + '/amp-2';
 
+// rust-cache prunes files under target/ before saving, including nested Git
+// metadata. Keep Actions checkouts in the project for CMake's path remapping.
+export function transcriberWorkDir(env = process.env) {
+  return env.GITHUB_ACTIONS === 'true' ? 'dist/transcriber-build' : 'target/transcription';
+}
+
 export function stagedWorker(cwd, target) {
   return join(cwd, 'src-tauri/binaries', 'amp-muscriptor-' + target + (target.includes('windows') ? '.exe' : ''));
 }
