@@ -9,6 +9,11 @@ import {
   addedNotesOutsideView,
   calculateFitKeyHeight,
   calculateScrollYFromCenter,
+  KEY_WIDTH,
+  limitRollZoom,
+  resizeRollLayer,
+  rollResizeScale,
+  TimelineNoteWidth,
   visiblePitchRange,
 } from '../src/renderer/lib/components/PianoRoll/rollLayout.ts';
 import { createDisplayPitch, getDisplayTiming } from '../src/renderer/lib/utils/noteDisplay.ts';
@@ -17,6 +22,164 @@ import { projectNoteTiming } from '../src/renderer/lib/utils/noteTiming.ts';
 import { FrameTween } from '../src/renderer/lib/utils/frameTween.ts';
 import { TimelineReveal } from '../src/renderer/lib/components/PianoRoll/timelineReveal.ts';
 import { PianoKeyWindow } from '../src/renderer/lib/components/PianoRoll/pianoStrikeEffects.ts';
+import { PreviewFit, rememberRollView, restoreRollView } from '../src/renderer/lib/components/PianoRoll/rollViewport.ts';
+
+test('returning to the same piano roll restores zoom and follow without overriding a new song fit', () => {
+  const preview = { kind: 'preview', transport: {} };
+  const studio = { kind: 'song', transport: {}, fitPending: false };
+  const size = { width: 838, height: 480, windowWidth: 1230, windowHeight: 760 };
+  const view = { key: 'converter:draft', size, zoomX: 78, zoomY: 17.5, locked: false, fittedVersion: 'v1' };
+  const song = { key: 'studio:song', size, zoomX: 120, zoomY: 24, locked: true };
+  rememberRollView(preview, view);
+  rememberRollView(studio, song);
+  // Reopening creates a new view component around the existing player.
+  const unchanged = { resized: false, scale: { x: 1, y: 1 } };
+  assert.deepEqual(restoreRollView({ ...preview }, view.key, size), { ...view, ...unchanged });
+  assert.deepEqual(restoreRollView(studio, song.key, { ...size, width: 1118 }), { ...song, ...unchanged });
+  assert.equal(restoreRollView(preview, 'converter:other', size), undefined);
+  assert.equal(restoreRollView({ ...preview, transport: {} }, view.key, size), undefined);
+  assert.equal(restoreRollView({ ...studio, fitPending: true }, song.key, size), undefined);
+  const larger = { width: 1618, height: 720, windowWidth: 2010, windowHeight: 1000 };
+  const restored = restoreRollView(preview, view.key, larger);
+  assert.equal(restored.zoomX, view.zoomX * 2);
+  assert.equal(restored.zoomY, view.zoomY * 1.5);
+  assert.deepEqual(restored.scale, { x: 2, y: 1.5 });
+});
+
+test('returning to a preview waits through reloads and only checks later batches for outlying pitches', () => {
+  const tracks = [{ notes: [{ pitch: 62 }, { pitch: 91 }] }];
+  const first = new PreviewFit();
+  assert.equal(first.update('v1', []), undefined);
+  assert.equal(first.update('v1', tracks), 'fit');
+  const returned = new PreviewFit(first.version);
+  assert.equal(returned.update(undefined, []), undefined);
+  assert.equal(returned.update('v1', [{ notes: [] }]), undefined);
+  assert.equal(returned.update('v1', tracks), undefined, 'Keep the manual zoom even when some notes are off screen');
+  assert.equal(returned.update('v1', tracks), undefined);
+  const reloaded = [{ notes: [...tracks[0].notes] }];
+  assert.equal(returned.update('v1', reloaded), tracks);
+  assert.equal(addedNotesOutsideView(tracks, reloaded, 10, 390, 100), false);
+  const extended = [...reloaded, { notes: [{ pitch: 101 }] }];
+  assert.equal(returned.update('v1', extended), reloaded);
+  assert.equal(addedNotesOutsideView(reloaded, extended, 10, 390, 100), true);
+  assert.equal(returned.update('v1', reloaded), 'fit', 'Closing Combine fits the remaining tracks');
+  assert.equal(returned.update('v2', reloaded), 'fit', 'A different version still gets an initial fit');
+  assert.equal(returned.update(undefined, []), undefined);
+  assert.equal(returned.update('v2', tracks), undefined, 'Reloading the same score keeps its zoom');
+});
+
+test('a rebuilt preview checks only unseen notes even when the time index sorts them first', () => {
+  const old = { pitch: 90, startMs: 1200 };
+  const previous = [{ notes: [old] }];
+  const reloaded = pitch => {
+    const late = { pitch, startMs: 500 };
+    return [{ notes: [late, old], revision: { count: 2, added: [old, late] } }];
+  };
+  assert.equal(addedNotesOutsideView(previous, reloaded(65), 10, 360, 100), false);
+  assert.equal(addedNotesOutsideView(previous, reloaded(101), 10, 360, 100), true);
+});
+
+test('sidebar transitions reveal more of the roll without scaling its bitmap', () => {
+  const canvas = { width: 0, height: 0, style: {} };
+  const ctx = { canvas, setTransform(...transform) { this.transform = transform; } };
+  for (const dpr of [1, 1.25, 1.5, 1.75, 2]) {
+    for (const width of [838, 973.53, 1118, 994.75, 838]) {
+      resizeRollLayer(ctx, width, 441.33, dpr);
+      assert.deepEqual(ctx.transform, [dpr, 0, 0, dpr, 0, 0]);
+      assert.ok(canvas.width >= width * dpr && canvas.width < (width + 32) * dpr);
+      assert.equal(parseFloat(canvas.style.width) % 1, 0);
+      // A note in the overlapping part of both viewports stays under the same pointer.
+      const x = 306 * dpr * parseFloat(canvas.style.width) / canvas.width;
+      const y = 241 * dpr * parseFloat(canvas.style.height) / canvas.height;
+      assert.ok(Math.abs(x - 306) < 1e-6 && Math.abs(y - 241) < 1e-6);
+      assert.equal(resizeRollLayer(ctx, width, 441.33, dpr), false);
+    }
+  }
+});
+
+test('small viewport changes and screen scaling can reuse a roll bitmap without clearing its pixels', () => {
+  const canvas = Object.freeze({ width: 1248, height: 600, style: {} });
+  const ctx = { canvas, setTransform(...transform) { this.transform = transform; } };
+  assert.equal(resizeRollLayer(ctx, 1230, 600, 1), false);
+  assert.equal(resizeRollLayer(ctx, 1248, 600, 1), false);
+  assert.equal(resizeRollLayer(ctx, 832, 400, 1.5), false);
+  assert.deepEqual(canvas.style, { width: '832px', height: '400px' });
+  assert.deepEqual(ctx.transform, [1.5, 0, 0, 1.5, 0, 0]);
+});
+
+test('diagonal window drags reuse roll layers on both axes without uncovering edges or stretching pixels', () => {
+  for (const dpr of [1, 1.25, 1.5, 1.75, 2]) {
+    const canvas = { width: 0, height: 0, style: {} };
+    const ctx = { canvas, setTransform() {} };
+    let resets = 0;
+    for (let i = 0; i <= 256; i++) {
+      const delta = Math.min(i, 256 - i);
+      const w = 802.5 + delta, h = 455.25 + delta;
+      if (resizeRollLayer(ctx, w, h, dpr)) resets++;
+      for (const [size, side] of [[w, 'width'], [h, 'height']]) {
+        assert.ok(canvas[side] >= size * dpr && canvas[side] < (size + 32) * dpr);
+        assert.equal(parseFloat(canvas.style[side]) * dpr, canvas[side]);
+      }
+    }
+    assert.ok(resets <= 17, `expected at most one reset per 32px per axis, saw ${resets}`);
+  }
+});
+
+test('timeline reuses the note layer during drags and repaints at the final width or on a scale change', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const widths = [];
+  const notes = new TimelineNoteWidth(() => widths.push(notes.width));
+  notes.resize(400, false);
+  for (let w = 401; w <= 800; w++) {
+    notes.resize(w, false);
+    t.mock.timers.tick(8);
+  }
+  assert.deepEqual(widths, [400]);
+  t.mock.timers.tick(100);
+  assert.deepEqual(widths, [400, 800]);
+  notes.resize(795, false);
+  notes.resize(800, false);
+  t.mock.timers.tick(100);
+  assert.deepEqual(widths, [400, 800]);
+  notes.resize(900, false);
+  notes.resize(800, true);
+  assert.deepEqual(widths, [400, 800, 800]);
+  notes.resize(850, false);
+  notes.cancel();
+  t.mock.timers.tick(200);
+  assert.deepEqual(widths, [400, 800, 800]);
+});
+
+test('window resizing preserves both time and pitch edges through narrow, wide and restored layouts', () => {
+  let w = 838, h = 474.6875;
+  let zx = 77.88, zy = 15.5, x = 97, y = 381;
+  const edges = () => [x / zx, (x + w - KEY_WIDTH) / zx, y / zy, (y + h) / zy];
+  const initial = edges();
+  for (const [width, height] of [[1528, 768], [448, 321.5], [448, 655], [1118, 655], [838, 474.6875]]) {
+    const scale = rollResizeScale(w, h, width, height);
+    zx *= scale.x; x *= scale.x;
+    zy *= scale.y; y *= scale.y;
+    w = width; h = height;
+    edges().forEach((edge, i) => assert.ok(Math.abs(edge - initial[i]) < 1e-10));
+  }
+  assert.deepEqual(rollResizeScale(0, 0, w, h), { x: 1, y: 1 });
+  assert.deepEqual(rollResizeScale(w, h, KEY_WIDTH, 0), { x: 1, y: 1 });
+});
+
+test('a window resize keeps an in-flight zoom on the same curve and does not snap at manual limits', () => {
+  const zoom = new FrameTween();
+  zoom.start(200, 400, 0, 200);
+  const mid = zoom.advance(100);
+  zoom.rescale(1.5);
+  assert.equal(zoom.advance(100).value, mid.value * 1.5);
+  assert.equal(zoom.target(0), 600);
+  assert.equal(zoom.advance(200).value, 600);
+  assert.equal(limitRollZoom(480, 600, 20, 400), 480);
+  assert.equal(limitRollZoom(750, 600, 20, 400), 600);
+  assert.equal(limitRollZoom(15, 12, 20, 400), 15);
+  assert.equal(limitRollZoom(1, 4, 2, 40), 2);
+  assert.equal(limitRollZoom(42, 40, 2, 40), 40);
+});
 
 test('the piano roll catches taps between frames and keeps short keys visible at any playback speed', () => {
   for (const speed of [0.25, 1, 4]) {

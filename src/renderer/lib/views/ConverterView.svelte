@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { t } from '../i18n';
   import { converterStore as converter } from '../state/converterStore.svelte';
   import { uiStore } from '../state/uiStore.svelte';
@@ -49,7 +49,6 @@
   const hasNotes = $derived(activeTracks.some(track => track.notes.length > 0));
   const allTracks = $derived(comparison.tracks.length ? [...activeTracks, ...comparison.tracks] : activeTracks);
   const renderTracks = $derived(score.withMix(allTracks, converter.mixLevels));
-  const fitVersion = $derived(hasNotes ? version?.id : null);
   const restoreModel = $derived(interrupted ? converter.recoveryDownload : undefined);
   const resumeChoice = $derived(interrupted ? converter.recoveryModel : undefined);
   const needsLocal = $derived(interrupted && !!version?.model?.source.startsWith('local:'));
@@ -107,29 +106,12 @@
   const collapsed = $derived(uiStore.converterSidebarCollapsed);
   const stackedControls = $derived(rollWidth <= 390);
   let instruments: ReturnType<typeof Instruments> | undefined = $state();
-  let roll: ReturnType<typeof PianoRoll> | undefined = $state();
-  let zoomX = $state(66), zoomY = $state(12);
-  let locked = $state(true);
   let highlight = $state<number | null>(null);
 
   onMount(() => converter.enter());
   $effect.pre(() => uiStore.setConverterSidebarAvailable(!!draft));
   $effect(() => {
     if (highlight !== null && highlight >= renderTracks.length) highlight = null;
-  });
-  let lastFit: { version: string; stacked: boolean; tracks: typeof renderTracks } | undefined;
-  $effect(() => {
-    if (!fitVersion) {
-      lastFit = undefined;
-      return;
-    }
-    // A version switch, a change in timeline height or closing Combine needs a
-    // fresh fit. For live batches and new comparison layers, check additions only.
-    const prior = lastFit;
-    lastFit = { version: fitVersion, stacked: stackedControls, tracks: renderTracks };
-    const previous = prior?.version === fitVersion && prior.stacked === stackedControls &&
-      prior.tracks.length <= renderTracks.length ? prior.tracks : undefined;
-    void tick().then(() => roll?.fitKeyHeight(previous));
   });
 
   async function discard(item: Draft) {
@@ -207,9 +189,9 @@
 {/if}
 
 <div class="converter" inert={converter.deviceNoticeVisible}>
-  <PianoRoll {source} active={uiStore.activeTab === 'converter'} {renderTracks} bind:this={roll}
+  <PianoRoll {source} active={uiStore.activeTab === 'converter'} {renderTracks}
     persistenceKey={draft ? `converter:${draft.id}` : undefined} empty={draft ? undefined : emptyState}
-    bind:width={rollWidth} bind:zoomX bind:zoomY bind:isLockedToPlayhead={locked}
+    bind:width={rollWidth} zoomX={66} zoomY={12} isLockedToPlayhead
     highlightedTrackIndex={highlight} animateNotes={!!batch.reveal && !comparison.expanded}>
     {#snippet header()}
       <header>

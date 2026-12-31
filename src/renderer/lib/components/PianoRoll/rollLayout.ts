@@ -1,6 +1,72 @@
 import type { RollTrack } from '../../utils/noteIndex';
 
 export const KEY_WIDTH = 58;
+const LAYER_STEP = 32;
+
+/** Scale time and pitch independently. The keyboard is outside the time axis. */
+export function rollResizeScale(width: number, height: number, nextWidth: number, nextHeight: number) {
+  if (width <= KEY_WIDTH || nextWidth <= KEY_WIDTH || height <= 0 || nextHeight <= 0) return { x: 1, y: 1 };
+  return { x: (nextWidth - KEY_WIDTH) / (width - KEY_WIDTH), y: nextHeight / height };
+}
+
+/** Resizing can carry the view past a manual zoom limit. Let the user step
+ * back towards the normal range without snapping to its boundary. */
+export function limitRollZoom(target: number, current: number, min: number, max: number) {
+  return Math.max(Math.min(current, min), Math.min(Math.max(current, max), target));
+}
+
+// Reallocating either dimension clears the whole bitmap. Keep a small margin
+// on both axes so diagonal window drags can reuse the same drawing surfaces.
+function layerPixels(current: number, size: number, dpr: number) {
+  if (current >= size * dpr && current < (size + LAYER_STEP) * dpr) return current;
+  // Multiples of 32 CSS pixels align at 125%, 150% and 175% display scaling.
+  return Math.ceil(Math.ceil(size / LAYER_STEP) * LAYER_STEP * dpr);
+}
+
+/** The viewport can move between paints. Keep each layer at its bitmap's
+ * scale and let the viewport clip the right and bottom edges. */
+export function resizeRollLayer(ctx: CanvasRenderingContext2D, width: number, height: number, dpr: number) {
+  const { canvas } = ctx;
+  const targetWidth = layerPixels(canvas.width, width, dpr);
+  const targetHeight = layerPixels(canvas.height, height, dpr);
+  const changed = canvas.width !== targetWidth || canvas.height !== targetHeight;
+  // Assigning even the same bitmap dimensions clears all of its pixels.
+  if (canvas.width !== targetWidth) canvas.width = targetWidth;
+  if (canvas.height !== targetHeight) canvas.height = targetHeight;
+  canvas.style.width = `${targetWidth / dpr}px`;
+  canvas.style.height = `${targetHeight / dpr}px`;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return changed;
+}
+
+/** Only the overview's note bitmap can scale during a drag. Redraw it at
+ * the final width once, while the ruler, playhead and hit targets stay live. */
+export class TimelineNoteWidth {
+  width = 0;
+  private timer?: ReturnType<typeof setTimeout>;
+  private readonly redraw: () => void;
+
+  constructor(redraw: () => void) {
+    this.redraw = redraw;
+  }
+
+  resize(width: number, scaleChanged: boolean) {
+    this.cancel();
+    if (!scaleChanged && width === this.width) return;
+    const apply = () => {
+      this.timer = undefined;
+      this.width = width;
+      this.redraw();
+    };
+    if (!this.width || scaleChanged) apply();
+    else this.timer = setTimeout(apply, 100);
+  }
+
+  cancel() {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+}
 
 export function visiblePitchRange(
   tracks: readonly Pick<RollTrack, 'muted' | 'notes'>[],
@@ -31,12 +97,15 @@ export function addedNotesOutsideView(
     const prior = previous[index];
     if (track.muted || track === prior) continue;
     // The sorted index is mutated in place and late notes can land anywhere.
-    // Use the published count, falling back to the full track after skipped batches.
     const count = prior?.revision?.count ?? prior?.notes.length ?? 0;
     const delta = track.notes.length - count;
     if (delta <= 0) continue;
-    const notes = track.revision?.added.length === delta ? track.revision.added : track.notes;
-    for (const note of notes) {
+    // Rebuilding a preview publishes the full snapshot in arrival order.
+    // Only inspect its unseen tail. Fall back to the index for skipped batches.
+    const batch = track.revision?.added;
+    const notes = batch && batch.length >= delta ? batch : track.notes;
+    for (let i = notes === batch ? notes.length - delta : 0; i < notes.length; i++) {
+      const note = notes[i];
       const pitch = note.pitch ?? note.noteNumber;
       if (pitch < minPitch || pitch > maxPitch) continue;
       const top = (maxPitch - pitch) * zoomY - scrollY;

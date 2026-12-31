@@ -6,6 +6,7 @@
   import { manualViewportPosition } from '../../utils/scrollPositions';
   import { uiStore } from '../../state/uiStore.svelte';
   import { seekRoll, type RollSource } from './rollSource';
+  import { PreviewFit, rememberRollView, restoreRollView } from './rollViewport';
   import { controlUsesKey, matchViewHotkey } from '../../utils/inAppHotkeys';
   import { settingsStore } from '../../state/settingsStore.svelte';
   import { themeStore } from '../../state/themeStore.svelte';
@@ -23,6 +24,9 @@
     addedNotesOutsideView,
     calculateFitKeyHeight,
     calculateScrollYFromCenter,
+    limitRollZoom,
+    resizeRollLayer,
+    rollResizeScale,
     visiblePitchRange,
     KEY_WIDTH,
   } from './rollLayout';
@@ -85,7 +89,18 @@
 
   function requestPaint() {
     if (!ctx || !mounted || animFrameId || document.hidden || !active) return;
-    animFrameId = requestAnimationFrame(render);
+    animFrameId = requestAnimationFrame(paintFrame);
+  }
+
+  function paintFrame(timestamp: number) {
+    animFrameId = 0;
+    // During a resize, use the current bounds for the playback paint so
+    // ResizeObserver doesn't have to paint the same frame a second time.
+    if (resizing) {
+      resizing = false;
+      measureCanvas(canvasContainer.getBoundingClientRect());
+    }
+    render(timestamp);
   }
 
   function visibilityChanged() {
@@ -128,11 +143,25 @@
   let height = 0;
   let pixelRatio = 1;
   let sizeDirty = false;
+  let resizing = false;
+  // The window can collapse a sidebar automatically. Its transition may start
+  // several paints later. A manual drawer change creates a new layout instead.
+  const sidebarLayout = $derived({
+    libraryWidth: uiStore.libraryWidth,
+    collapsed: source.kind === 'preview' ? uiStore.converterSidebarCollapsed : uiStore.studioSidebarCollapsed,
+  });
+  let windowLayout: typeof sidebarLayout | undefined;
+  let windowResizePending = false;
   let mounted = $state(false);
   let viewportInitialized = false;
+  let previewFit: PreviewFit | undefined;
   let viewportKey = '';
   let lastViewport = { x: 0, y: 0 };
   let viewportSaveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function rollSize() {
+    return { width, height, windowWidth: window.innerWidth, windowHeight: window.innerHeight };
+  }
 
   // A pending song fit takes precedence over a saved viewport.
   $effect(() => {
@@ -145,11 +174,20 @@
     void scrollPositionStore.ready().then(() => {
       if (disposed) return;
       untrack(() => {
+        const view = restoreRollView(source, key, rollSize());
+        windowLayout = view?.resized ? sidebarLayout : undefined;
+        if (view) {
+          zoomX = view.zoomX;
+          zoomY = view.zoomY;
+          isLockedToPlayhead = view.locked;
+        }
+        previewFit = preview ? new PreviewFit(view?.fittedVersion) : undefined;
         const saved = source.kind === 'song' && source.fitPending ? undefined : scrollPositionStore.get(key);
-        const containerH = canvasContainer?.clientHeight || 400;
+        const containerH = height || canvasContainer?.clientHeight || 400;
         const maxY = Math.max(0, TOTAL_PITCHES * zoomY - containerH);
-        scrollY = Math.min(maxY, saved?.y ?? Math.max(0, (MAX_PITCH - 60) * zoomY - containerH / 2));
-        const manualX = Math.min(Math.max(0, transport.durationSeconds * zoomX), saved?.x ?? 0);
+        const centerY = Math.max(0, (MAX_PITCH - 60) * zoomY - containerH / 2);
+        scrollY = Math.min(maxY, saved ? saved.y * (view?.scale.y ?? 1) : centerY);
+        const manualX = Math.min(Math.max(0, transport.durationSeconds * zoomX), (saved?.x ?? 0) * (view?.scale.x ?? 1));
         scrollX = isLockedToPlayhead
           ? Math.max(0, transport.currentTimeSeconds * zoomX)
           : manualX;
@@ -165,22 +203,29 @@
       disposed = true;
       if (viewportSaveTimer) clearTimeout(viewportSaveTimer);
       viewportSaveTimer = undefined;
-      if (viewportInitialized) scrollPositionStore.set(key, lastViewport);
+      if (viewportInitialized) {
+        rememberRollView(source, {
+          key, size: rollSize(), zoomX, zoomY, locked: isLockedToPlayhead, fittedVersion: previewFit?.version,
+        });
+        scrollPositionStore.set(key, lastViewport);
+      }
       viewportInitialized = false;
     };
   });
 
-  $effect(() => {
-    const position = { x: scrollX, y: scrollY };
-    const locked = isLockedToPlayhead;
-    if (!viewportInitialized) return;
-    const next = manualViewportPosition(lastViewport, position, locked);
+  function rememberViewport(next: typeof lastViewport) {
     if (next === lastViewport) return;
     lastViewport = next;
     if (!viewportSaveTimer) viewportSaveTimer = setTimeout(() => {
       viewportSaveTimer = undefined;
       scrollPositionStore.set(viewportKey, lastViewport);
     }, 250);
+  }
+
+  $effect(() => {
+    const position = { x: scrollX, y: scrollY };
+    const locked = isLockedToPlayhead;
+    if (viewportInitialized) rememberViewport(manualViewportPosition(lastViewport, position, locked));
   });
   $effect(() => {
     active; transport.activeSong?.id; preview?.versionId; transport.seekRevision;
@@ -291,7 +336,7 @@
   }
 
   function zoomToX(target: number) {
-    const clamped = Math.min(400, Math.max(20, target));
+    const clamped = limitRollZoom(target, zoomAnimationX.target(zoomX), 20, 400);
     if (!zoomAnimationX.active && zoomX === clamped) return;
 
     if (!zoomAnimationX.active) {
@@ -328,7 +373,7 @@
   }
 
   function zoomToY(target: number, specificCenterFromTop?: number) {
-    const clamped = Math.min(40, Math.max(2, target));
+    const clamped = limitRollZoom(target, zoomAnimationY.target(zoomY), 2, 40);
     if (specificCenterFromTop === undefined && zoomAnimationY.active &&
         zoomAnimationY.target(zoomY) === clamped && zoomYCenterFromTopFrom === zoomYCenterFromTopTo) return;
 
@@ -417,11 +462,16 @@
     zoomToY(targetZoom, targetCenterFromTop);
   }
 
-  function fitNewSong() {
+  function updatePitchFit() {
+    if (source.kind === 'preview') {
+      const request = previewFit?.update(source.transport.versionId, renderTracks);
+      if (request) fitKeyHeight(request === 'fit' ? undefined : request);
+      return;
+    }
     // Library records can arrive before the native MIDI notes.
-    if (!renderTracks.some(track => track.notes.length)) return;
+    if (!source.fitPending || !renderTracks.some(track => track.notes.length)) return;
 
-    if (source.kind === 'song') source.onFit();
+    source.onFit();
     zoomAnimationY.cancel();
     const { targetZoom, targetCenterFromTop } = fittedKeys(height);
     zoomY = targetZoom;
@@ -441,18 +491,55 @@
     return `${note}${octave}`;
   }
 
-  function resizeCanvas() {
-    if (!canvas || !canvasContainer) return;
+  function preserveVisibleRange(nextWidth: number, nextHeight: number) {
+    const scale = rollResizeScale(width, height, nextWidth, nextHeight);
+    zoomAnimationX.rescale(scale.x);
+    zoomAnimationY.rescale(scale.y);
+    zoomX *= scale.x;
+    zoomY *= scale.y;
+    scrollX *= scale.x;
+    scrollY *= scale.y;
+    // Following playback leaves a separate manual time offset for restoration.
+    if (isLockedToPlayhead && lastViewport.x && scale.x !== 1) {
+      rememberViewport({ x: lastViewport.x * scale.x, y: scrollY });
+    }
+  }
+
+  function measureCanvas(bounds: DOMRectReadOnly) {
     const dpr = window.devicePixelRatio || 1;
-    const nextWidth = canvasContainer.clientWidth;
-    const nextHeight = canvasContainer.clientHeight;
-    if (nextWidth <= 0 || nextHeight <= 0) return;
-    if (width === nextWidth && height === nextHeight && pixelRatio === dpr) return;
+    if (windowResizePending) {
+      // Sample after all window resize listeners have updated the layout.
+      windowLayout = sidebarLayout;
+      windowResizePending = false;
+    }
+    // Keep the logical viewport separate from the padded, pixel-aligned bitmap.
+    const { width: nextWidth, height: nextHeight } = bounds;
+    if (nextWidth <= KEY_WIDTH || nextHeight <= 0) return false;
+    if (width === nextWidth && height === nextHeight && pixelRatio === dpr) return false;
+    if (windowLayout === sidebarLayout && active && viewportInitialized) {
+      preserveVisibleRange(nextWidth, nextHeight);
+    }
     width = nextWidth;
     height = nextHeight;
     pixelRatio = dpr;
     dirty = true;
     sizeDirty = true;
+    return true;
+  }
+
+  function resizeCanvas(bounds: DOMRectReadOnly) {
+    resizing = true;
+    // ResizeObserver runs after animation callbacks. Paint the newly exposed
+    // area before this frame is presented, keeping any playback frame queued.
+    if (measureCanvas(bounds) && mounted && active && !document.hidden) {
+      const time = document.timeline.currentTime;
+      render(typeof time === 'number' ? time : performance.now());
+    }
+  }
+
+  function onWindowResize() {
+    resizing = true;
+    windowResizePending = true;
     requestPaint();
   }
 
@@ -463,16 +550,8 @@
   }
 
   function applyCanvasSize() {
-    // A bitmap resize clears its pixels. Commit it immediately before drawing,
-    // never in ResizeObserver, which can run between animation frames and paint.
-    const targetW = Math.round(width * pixelRatio);
-    const targetH = Math.round(height * pixelRatio);
-    if (canvas.width !== targetW) canvas.width = targetW;
-    if (canvas.height !== targetH) canvas.height = targetH;
-    ctx!.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-    if (overlayCanvas.width !== targetW) overlayCanvas.width = targetW;
-    if (overlayCanvas.height !== targetH) overlayCanvas.height = targetH;
-    overlayCtx!.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    resizeRollLayer(ctx!, width, height, pixelRatio);
+    resizeRollLayer(overlayCtx!, width, height, pixelRatio);
     strikeEffects?.resize(width, height, pixelRatio);
     sizeDirty = false;
   }
@@ -520,7 +599,6 @@
   }
 
   function render(timestamp: number) {
-    animFrameId = 0;
     if (!ctx || !canvas || !canvasContainer) return;
     // All callbacks painting this frame receive the same timestamp, including the waveform.
     frameTime = timestamp;
@@ -547,7 +625,7 @@
         renderedTracks = layeredTracks;
       }
     }
-    if (source.kind === 'song' && viewportInitialized && source.fitPending) fitNewSong();
+    if (viewportInitialized) updatePitchFit();
     // Advance and paint in one callback, using the current time rather than an
     // RAF timestamp that may predate a wheel event or another frame callback.
     advanceZoomAnimations(performance.now());
@@ -1024,9 +1102,9 @@
   }
 
   function handleMouseDown(e: MouseEvent) {
-    if (!canvas) return;
+    if (!canvasContainer) return;
     hoveredTarget = null;
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvasContainer.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
@@ -1077,8 +1155,8 @@
   }
 
   function handleMouseMove(e: MouseEvent) {
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
+    if (!canvasContainer) return;
+    const rect = canvasContainer.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
@@ -1186,8 +1264,8 @@
   }
 
   function handleDblClick(e: MouseEvent) {
-    if (!editor || !canvas) return;
-    const rect = canvas.getBoundingClientRect();
+    if (!editor || !canvasContainer) return;
+    const rect = canvasContainer.getBoundingClientRect();
     const x = e.clientX - rect.left;
     if (x >= KEY_WIDTH) {
       const targetSec = Math.max(0, (x - KEY_WIDTH + scrollX) / zoomX);
@@ -1306,16 +1384,14 @@
     motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     handleMotionChange();
     motionQuery.addEventListener('change', handleMotionChange);
-    resizeCanvas();
+    measureCanvas(canvasContainer.getBoundingClientRect());
 
     if (typeof ResizeObserver !== 'undefined' && canvasContainer) {
-      resizeObserver = new ResizeObserver(() => {
-        resizeCanvas();
-      });
+      resizeObserver = new ResizeObserver(([entry]) => resizeCanvas(entry.contentRect));
       resizeObserver.observe(canvasContainer);
     }
 
-    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('resize', onWindowResize);
     window.addEventListener('mouseup', handleMouseUp);
     window.addEventListener('mousemove', handleWindowMouseMove);
     window.addEventListener('blur', handleMouseUp);
@@ -1344,7 +1420,7 @@
       resizeObserver.disconnect();
       resizeObserver = null;
     }
-    window.removeEventListener('resize', resizeCanvas);
+    window.removeEventListener('resize', onWindowResize);
     handleMouseUp();
     window.removeEventListener('mouseup', handleMouseUp);
     window.removeEventListener('mousemove', handleWindowMouseMove);
@@ -1434,17 +1510,13 @@
     cursor: ew-resize !important;
   }
 
-  .roll-canvas {
-    display: block;
-    width: 100% !important;
-    height: 100% !important;
+  .canvas-container > canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
   }
 
   .strike-canvas, .overlay-canvas {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
     pointer-events: none;
   }
 

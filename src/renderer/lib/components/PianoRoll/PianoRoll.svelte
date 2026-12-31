@@ -43,10 +43,6 @@
     source.kind === 'song' ? source.transport.selectedMarkerId : null,
   ));
 
-  export function fitKeyHeight(previous?: RollTrack[]) {
-    canvas?.fitKeyHeight(previous);
-  }
-
   function scrollTo(x: number) {
     canvas?.cancelZoomAnimations();
     scrollX = x;

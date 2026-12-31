@@ -11,6 +11,7 @@
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import { t } from '../../i18n';
   import { TimelineReveal } from './timelineReveal';
+  import { TimelineNoteWidth } from './rollLayout';
   import { appendedNotes, noteStart, noteDuration, type RollTrack } from '../../utils/noteIndex';
   import type { KeyChangeMarker } from '$shared/types/midi';
   import MarkerHover from './MarkerHover.svelte';
@@ -104,6 +105,13 @@
   let height = 0;
   let pixelRatio = 1;
   let sizeDirty = false;
+  const noteSize = new TimelineNoteWidth(() => {
+    cachedTracks = undefined;
+    notesDirty = true;
+    sizeDirty = true;
+    dirty = true;
+    requestPaint();
+  });
   $effect(() => {
     renderTracks; transport.durationSeconds;
     notesDirty = true;
@@ -158,15 +166,17 @@
     if (song) {
       if (notesDirty) {
         const layer = noteLayer.getContext('2d')!;
+        // New notes must land in the same time coordinates as the cached ones.
+        const noteWidth = noteSize.width;
         const additions = preview && cachedDuration === totalDur ? appendedNotes(cachedTracks, renderTracks) : null;
-        if (!additions) layer.clearRect(0, 0, w, h);
-        let first = w, end = 0;
+        if (!additions) layer.clearRect(0, 0, noteWidth, h);
+        let first = noteWidth, end = 0;
         for (const [i, track] of renderTracks.entries()) {
           if (track.muted) continue;
           layer.fillStyle = track.color;
           for (const note of additions?.[i] ?? track.notes) {
-            const nx = noteStart(note) / totalDur * w;
-            const nw = Math.max(1, noteDuration(note) / totalDur * w);
+            const nx = noteStart(note) / totalDur * noteWidth;
+            const nw = Math.max(1, noteDuration(note) / totalDur * noteWidth);
             const pitch = note.pitch ?? note.noteNumber;
             const ny = Math.max(2, Math.min(h - 16, h - ((pitch - 21) / 88) * (h - 18) - 12));
             layer.fillRect(nx, ny, nw, 2);
@@ -181,9 +191,9 @@
             revealVersion = preview.versionId;
             reveal.reset();
           }
-          const right = Math.min(1, end / w);
+          const right = Math.min(1, end / noteWidth);
           if (!animateNotes && !additions) reveal.reset(right);
-          else reveal.extend(first / w, right, now, animateNotes ? revealDuration : 0);
+          else reveal.extend(first / noteWidth, right, now, animateNotes ? revealDuration : 0);
         }
         notesDirty = false;
         cachedTracks = renderTracks;
@@ -325,7 +335,7 @@
     } else {
       if (notesDirty) {
         const layer = noteLayer?.getContext('2d');
-        if (layer) layer.clearRect(0, 0, w, h);
+        if (layer) layer.clearRect(0, 0, noteSize.width, h);
         notesDirty = false;
       }
       cachedTracks = renderTracks;
@@ -527,13 +537,12 @@
     const nextHeight = canvasWrap.clientHeight;
     if (nextWidth <= 0 || nextHeight <= 0) return;
     if (width === nextWidth && height === nextHeight && pixelRatio === dpr) return;
+    noteSize.resize(nextWidth, height !== nextHeight || pixelRatio !== dpr);
     width = nextWidth;
     height = nextHeight;
     pixelRatio = dpr;
     dirty = true;
-    notesDirty = true;
     sizeDirty = true;
-    cachedTracks = undefined;
     requestPaint();
   }
 
@@ -544,7 +553,8 @@
     const targetH = Math.round(height * pixelRatio);
     if (scrubberCanvas.width !== targetW) scrubberCanvas.width = targetW;
     if (scrubberCanvas.height !== targetH) scrubberCanvas.height = targetH;
-    if (noteLayer.width !== targetW) noteLayer.width = targetW;
+    const noteW = Math.round(noteSize.width * pixelRatio);
+    if (noteLayer.width !== noteW) noteLayer.width = noteW;
     if (noteLayer.height !== targetH) noteLayer.height = targetH;
     noteLayer.getContext('2d')!.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
@@ -575,6 +585,7 @@
   });
 
   onDestroy(() => {
+    noteSize.cancel();
     document.removeEventListener('visibilitychange', visibilityChanged);
     if (animId) cancelAnimationFrame(animId);
     if (resizeObserver) {

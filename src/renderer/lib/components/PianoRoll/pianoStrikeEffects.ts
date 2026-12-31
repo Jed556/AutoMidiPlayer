@@ -1,3 +1,5 @@
+import { resizeRollLayer } from './rollLayout.ts';
+
 // Key feedback has a minimum visible attack in real time. The note rectangles,
 // audio and MIDI keep their source durations, including zero-length Studio taps.
 const KEY_FLASH_SECONDS = 0.06;
@@ -47,8 +49,7 @@ interface Spark {
 
 /** A separate overlay keeps particle animation out of the piano roll's redraw path. */
 export class PianoStrikeEffects {
-  private readonly canvas: HTMLCanvasElement;
-  private ctx: CanvasRenderingContext2D;
+  private readonly ctx: CanvasRenderingContext2D;
   private strikes = new Map<string, PianoStrike>();
   private sparks: Spark[] = [];
   private sprites = new Map<string, HTMLCanvasElement>();
@@ -62,19 +63,14 @@ export class PianoStrikeEffects {
   private readonly maxSparks = 320;
 
   constructor(canvas: HTMLCanvasElement) {
-    this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
   }
 
   resize(width: number, height: number, dpr: number) {
-    const targetWidth = Math.round(width * dpr);
-    const targetHeight = Math.round(height * dpr);
-    const changed = this.canvas.width !== targetWidth || this.canvas.height !== targetHeight;
-    if (this.canvas.width !== targetWidth) this.canvas.width = targetWidth;
-    if (this.canvas.height !== targetHeight) this.canvas.height = targetHeight;
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.width = width;
-    this.height = height;
+    const changed = resizeRollLayer(this.ctx, width, height, dpr);
+    // Clear particles beyond the clipped edge too, before the sidebar reveals it again.
+    this.width = this.ctx.canvas.width / dpr;
+    this.height = this.ctx.canvas.height / dpr;
     // Keep emitters and live particles through resizing, avoiding repeated
     // note-on bursts while a drawer or window is being dragged.
     if (changed) this.hasPixels = false;

@@ -20,6 +20,13 @@ export class FrameTween {
     this.animation = null;
   }
 
+  /** Change pixel units without restarting the easing curve. */
+  rescale(factor: number): void {
+    if (!this.animation) return;
+    this.animation.from *= factor;
+    this.animation.to *= factor;
+  }
+
   advance(now: number): { value: number; easedProgress: number } | null {
     const animation = this.animation;
     if (!animation) return null;
