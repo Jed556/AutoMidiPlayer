@@ -444,7 +444,7 @@ test('home previews, download channels and walkthrough descriptions are reachabl
     const slug = (await card.getAttribute('href')).slice(1)
     await expect(card.locator('img')).toHaveAttribute('src', './featured/' + slug + '.gif')
   }
-  for (const name of ['Library', 'Instrument', 'Guitar', 'Studio']) {
+  for (const name of ['Transcribe', 'Library', 'Instrument', 'Guitar', 'Studio']) {
     await page.getByRole('button', { name, exact: true }).click()
     await expect(page.locator('.screenshot')).toHaveAttribute('src', './previews/' + name.toLowerCase() + '.png')
     await page.locator('.screenshot').evaluate(img => img.decode())
@@ -482,6 +482,20 @@ test('home previews, download channels and walkthrough descriptions are reachabl
   await expect(page.locator('.links a[href$=".gif"]')).toHaveCount(0)
   await page.locator('.brand').click()
   await expect(page.locator('h1')).toHaveText('Auto MIDI Player')
+})
+
+test('the featured Transcribe card opens the recording walkthrough', async ({ page }) => {
+  await page.goto(url)
+  const card = page.getByRole('link', { name: /Transcribe audio/ })
+  await expect(card).toHaveAttribute('href', '#transcription')
+  await expect(page.locator('.pick[href="#studio"]')).toHaveCount(0)
+  await card.scrollIntoViewIfNeeded()
+  await expect.poll(() => card.locator('img').evaluate(img => img.currentSrc)).toContain('/featured/transcription.gif')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect.poll(() => card.locator('img').evaluate(img => img.currentSrc)).toContain('/featured/transcription.png')
+  await card.click()
+  await expect(page.locator('h1')).toHaveText('Transcribe a recording to MIDI')
+  await expect(page.locator('#cliplist a[href="#studio"]')).toHaveCount(1)
 })
 
 test('a delayed walkthrough has a stable shimmer, then stays live through a theme switch', async ({ page }) => {
@@ -552,6 +566,15 @@ test('main pages fit narrow screens and tablet widths', async ({ page }) => {
         return [document.documentElement.scrollWidth - innerWidth, view.scrollWidth - view.clientWidth]
       })
       expect(sizes, slug + ' at ' + width).toEqual([0, 0])
+      if (slug === 'home') {
+        await expect.poll(() => page.locator('.showcase').evaluate(el => {
+          const preview = el.querySelector('.preview-window').getBoundingClientRect()
+          const tabs = el.querySelector('.preview-choices').getBoundingClientRect()
+          const left = tabs.left - preview.left
+          const right = preview.right - tabs.right
+          return left >= -0.5 && right >= -0.5 && Math.abs(left - right) < 1
+        }), { message: 'Preview tabs fit and stay centered at ' + width }).toBe(true)
+      }
       if (slug === 'home' && width <= 1140) {
         const links = page.locator('.resource')
         await expect(links).toHaveCount(3)

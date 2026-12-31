@@ -83,7 +83,10 @@ test('each walkthrough has a fast-start video and captions describe controls, no
 })
 
 test('featured walkthroughs have matching square GIFs and reduced-motion stills', () => {
-  for (const slug of ['import', 'discover', 'studio', 'listen', 'layouts', 'accent']) {
+  const featured = ['import', 'discover', 'transcription', 'listen', 'layouts', 'accent']
+  const files = featured.flatMap(slug => [slug + '.gif', slug + '.png'])
+  assert.deepEqual(readdirSync('docs/featured').sort(), files.sort())
+  for (const slug of featured) {
     const gif = read('featured/' + slug + '.gif')
     const png = read('featured/' + slug + '.png')
     assert.deepEqual([gif.readUInt16LE(6), gif.readUInt16LE(8)], [152, 152])

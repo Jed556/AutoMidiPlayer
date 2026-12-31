@@ -392,7 +392,7 @@ test('the mobile walkthrough drawer slides from the left and back with its backd
   await expect(drawer).toBeHidden()
 })
 
-test('four centered preview tabs slide, wrap, advance after idle and respect reduced motion', async ({ page }) => {
+test('centered preview tabs slide, wrap, advance after idle and respect reduced motion', async ({ page }) => {
   await page.clock.install()
   await page.goto(url)
   const group = page.locator('.preview-choices')
@@ -414,7 +414,7 @@ test('four centered preview tabs slide, wrap, advance after idle and respect red
   await expect(current).toHaveText('Guitar')
   await page.clock.fastForward(2100)
   await expect(current).toHaveText('Studio')
-  await expect(page.locator('.showcase button')).toHaveCount(4)
+  await expect(group.locator('button')).toHaveText(['Studio', 'Transcribe', 'Library', 'Instrument', 'Guitar'])
   await expect(page.locator('.showcase .play-pause')).toHaveCount(0)
   const preview = await page.locator('.preview-window').boundingBox()
   const tabs = await group.boundingBox()
@@ -425,6 +425,11 @@ test('four centered preview tabs slide, wrap, advance after idle and respect red
   await page.keyboard.press('ArrowRight')
   await expect(current).toHaveText('Studio')
   await page.clock.fastForward(8000)
+  await expect(current).toHaveText('Studio')
+  await page.keyboard.press('ArrowRight')
+  await expect(current).toHaveText('Transcribe')
+  await expect(group.getByText('Transcribe')).toBeFocused()
+  await page.keyboard.press('Home')
   await expect(current).toHaveText('Studio')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(page.locator('.preview-track')).toHaveCSS('transition-duration', '0s')

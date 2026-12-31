@@ -822,8 +822,8 @@ img[aria-busy="true"], video[aria-busy="true"], canvas[aria-busy="true"] {
   .welcome { padding-block: 30px 28px; gap: 22px; }
   .intro h1 { font-size: clamp(31px, 9vw, 44px); margin-bottom: 12px; }
   .intro p, .lede, .install-help p { font-size: 15px; }
-  .preview-choices { margin-top: 12px; gap: 0; }
-  .preview-choices button { font-size: 12.5px; padding: 8px 10px; }
+  .preview-choices { width: min(100%, 22rem); margin-top: 12px; gap: 0; }
+  .preview-choices button { flex: 1 0 auto; font-size: 12.5px; padding: 8px 0; }
   .calls { gap: 8px; }
   .calls .cta { padding: 12px; gap: 6px; min-height: 43px; font-size: 13px; }
   .platforms { margin-top: 10px; font-size: 12px; }
@@ -849,7 +849,7 @@ img[aria-busy="true"], video[aria-busy="true"], canvas[aria-busy="true"] {
 }
 @media (max-width: 360px) {
   .calls .cta svg { display: none; }
-  .preview-choices button { font-size: 12px; padding-inline: 8px; }
+  .preview-choices button { font-size: 12px; }
   .intro .calls .cta { padding-inline: 9px; }
   .section-head h2 { font-size: 16px; }
   .install-help .calls { gap: 14px; }
@@ -860,7 +860,7 @@ img[aria-busy="true"], video[aria-busy="true"], canvas[aria-busy="true"] {
   .identity { --menu-size: 34px; }
   .brand { font-size: 13px; gap: 5px; }
   .actions a, .actions .theme-toggle { width: 32px; }
-  .preview-choices button { padding-inline: 6px; }
+  .preview-choices button { font-size: 11px; }
 }
 @media (max-height: 515px) and (min-width: 520px) {
   :root { --nav-height: 44px; }

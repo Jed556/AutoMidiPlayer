@@ -4,6 +4,7 @@ import SelectionIndicator from './SelectionIndicator'
 
 const previews = [
   ['studio', 'Studio', 'Studio piano roll with the melody, harmony, bass and other tracks in different colors.'],
+  ['transcribe', 'Transcribe', 'MIDI notes appearing below the audio waveform, with separate piano, guitar, bass and drum tracks.'],
   ['library', 'Library', 'After Hours playlist with song covers and the current track highlighted.'],
   ['instrument', 'Instrument', 'Ukulele chord pads and a piano strip showing the keys assigned to each note.'],
   ['guitar', 'Guitar', 'Guitar chord wheel with strum direction controls.'],

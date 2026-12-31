@@ -3,17 +3,17 @@ import { mkdirSync, readFileSync } from 'node:fs'
 
 // Each featured square follows the part of the recording that demonstrates
 // the feature. Skip the caption strip and the camera's wide opening shot.
-// Values are x, y, side, first frame and end frame (exclusive).
+// Values are x, y, side, first frame, end frame (exclusive) and optional final hold in centiseconds.
 const featured = {
   import: [12, 122, 258, 96, 209],
   discover: [332, 0, 492, 114, 392],
-  studio: [6, 0, 432, 35, 241],
+  transcription: [64, 58, 330, 562, 621, 90],
   listen: [698, 8, 116, 36, 265],
   layouts: [42, 0, 336, 31, 330],
   accent: [244, 14, 372, 90, 270],
 }
 
-function thumbnail(slug, [x, y, side, start, end]) {
+function thumbnail(slug, [x, y, side, start, end, finalDelay = -1]) {
   const out = 'docs/featured/' + slug
   const filter = [
     'trim=start_frame=' + start + ':end_frame=' + end,
@@ -22,7 +22,7 @@ function thumbnail(slug, [x, y, side, start, end]) {
   ].join(',') + ';[a]palettegen=reserve_transparent=0[p];[b][p]paletteuse=dither=none'
   execFileSync('ffmpeg', [
     '-v', 'error', '-xerror', '-y', '-i', 'docs/gifs/' + slug + '.gif',
-    '-filter_complex', filter, '-gifflags', '-transdiff', '-loop', '0', out + '.gif'
+    '-filter_complex', filter, '-gifflags', '-transdiff', '-loop', '0', '-final_delay', String(finalDelay), out + '.gif'
   ], { stdio: 'inherit', windowsHide: true })
   execFileSync('ffmpeg', [
     '-v', 'error', '-xerror', '-y', '-i', out + '.gif', '-frames:v', '1', out + '.png'
