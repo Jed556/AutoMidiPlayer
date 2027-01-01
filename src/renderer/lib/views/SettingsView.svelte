@@ -30,6 +30,8 @@
   import StorageUsageChart from '../components/Settings/StorageUsageChart.svelte';
   import MidiSources from '../components/Settings/MidiSources.svelte';
   import TranscriptionSettings from '../components/Settings/TranscriptionSettings.svelte';
+  import TranscriptionModels from '../components/Settings/TranscriptionModels.svelte';
+  import { addCustom } from '../components/Converter/modelDialogs';
   import SettingReveal from '../components/Settings/SettingReveal.svelte';
   import ConversionActions from '../components/Settings/ConversionActions.svelte';
   import OverlapBehaviorPicker from '../components/Settings/OverlapBehaviorPicker.svelte';
@@ -82,6 +84,7 @@
     { id: 'section-hotkeys', icon: 'Keyboard', labelKey: 'settings.hotkeys' },
     { id: 'section-song-defaults', icon: 'MusicNote2', labelKey: 'settings.newSongDefaults' },
     { id: 'section-midi-sources', icon: 'GlobeSearch', labelKey: 'settings.midiSources' },
+    { id: 'section-transcription-models', icon: 'Layer', labelKey: 'settings.transcriptionModels' },
     { id: 'section-midi-transcription', icon: 'Transcription', labelKey: 'converter.settings' },
     { id: 'section-style', icon: 'Color', labelKey: 'settings.style' },
     { id: 'section-system', icon: 'Settings', labelKey: 'settings.system' },
@@ -1233,6 +1236,26 @@
         <div class="card-body"><MidiSources /></div>
       </section>
 
+      <section id="section-transcription-models" class="settings-card">
+        <div class="card-header model-header">
+          <div class="header-text">
+            <h3 class="card-title"><WrappingText text={t('settings.transcriptionModels')} /></h3>
+            <span class="card-subtext"><WrappingText text={t('converter.arrangeModels')} /></span>
+          </div>
+          <div class="model-actions">
+            <Button variant="ghost" size="sm" colorMode="accent" icon="Add" ariaHaspopup="dialog"
+              disabled={converterStore.changingModels || converterStore.deletingModels}
+              onclick={() => void addCustom()}>{t('converter.addCustom')}</Button>
+            <Button variant="ghost" size="icon" title={t('converter.refresh')}
+              disabled={converterStore.refreshing || converterStore.scanning || converterStore.changingModels}
+              onclick={() => void converterStore.refresh(true)}>
+              <RefreshIcon loading={converterStore.refreshing || converterStore.scanning} size={16} />
+            </Button>
+          </div>
+        </div>
+        <div class="card-body"><TranscriptionModels /></div>
+      </section>
+
       <section id="section-midi-transcription" class="settings-card">
         <div class="card-header">
           <div class="header-text">
@@ -2197,6 +2220,9 @@
     gap: 24px;
   }
 
+  .model-header { align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+  .model-header .header-text { flex: 1 1 220px; }
+  .model-actions { display: flex; align-items: center; gap: 4px; }
   .header-text {
     display: flex;
     flex-direction: column;

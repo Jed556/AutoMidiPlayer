@@ -14,6 +14,8 @@ export interface TranscriptionSettings extends ProcessingSettings {
   gameFocus: 'throttle' | 'pauseAndUnload';
   backgroundSpeed: number | null;
   catalogRefreshInterval: 'everyOpen' | '10min' | 'hourly' | 'daily' | 'weekly' | 'manual';
+  modelOrder: string[];
+  hiddenModels: string[];
   preloadModels: boolean;
   modelRetention: 'adaptive' | 'immediate' | 'custom';
   modelRetentionSeconds: number;
@@ -109,6 +111,8 @@ export type RemoteAction =
 
 export interface ModelChoice {
   entry: Model;
+  /** Set only on entries from an AMP-supplied catalog. */
+  official?: { url: string; error: string | null };
   local?: LocalAddon;
   published?: PublishedModel;
   installed?: { model: Model; managed: boolean } | null;

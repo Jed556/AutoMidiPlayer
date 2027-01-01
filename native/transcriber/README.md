@@ -113,13 +113,19 @@ Combine starts with each version’s **Save** choices. Keep tracks from at least
 - Each catalog starts its own wait after a successful check. If a check fails, AMP retries that catalog the next time you open **Transcription**, unless you selected **Manual only**. Use **Models → Refresh now** to check immediately with any setting.
 - AMP checks the size and SHA-256 of the weights, the worker ZIP and the extracted worker. A downloaded worker must be signed by a trusted publisher. AMP verifies the executable again before launch. It keeps revisions referenced by unfinished transcriptions. A matching file copied under its original catalog filename is verified in the background and stays user-managed.
 
+### Manage the model dropdown
+
+Open **Settings → Transcription Models** or choose **Manage models** in the Transcribe dropdown. Drag a handle or focus it and press **↑** or **↓**. Switch a model off to hide it from the dropdown. Its files, source and existing drafts stay available. If you hide the selected model, AMP selects the first visible one. You can still open **Manage models** or **Add Custom** when every model is hidden.
+
+**Official** marks models supplied by AMP’s built-in catalogs. Other sources are marked **Custom**. If an update fails, the affected rows show the error and whether AMP is using a saved catalog. A source that has never loaded appears separately with options to retry or remove it. Removing a source affects all of its models. Use the trash button to remove only a managed download.
+
 ### Local model add-ons
 
-Open **Transcription → Models → Add Custom**. Local add-ons work independently of the built-in catalogs. Choose the model you want and press **Transcribe** when ready.
+Open **Add Custom** from **Settings → Transcription Models** or **Transcribe → Models**. Local add-ons work independently of the built-in catalogs. Choose the model you want and press **Transcribe** when ready.
 
 - **Choose file** links a standalone MuScriptor v1 GGUF or a JSON manifest. **Choose folder** opens its `manifest.json`. File entries name weights alongside the manifest. AMP checks compatibility, size and the declared SHA-256. A standalone GGUF gets a fingerprint on first use. AMP uses its bundled MuScriptor worker for linked GGUF files.
 - **Local API** connects to a program you start and trust. Enter a loopback address such as `http://127.0.0.1:8765`. AMP reads the service manifest. A local manifest can also list a service. Select its model and confirm the displayed address to connect. A changed address needs fresh approval. AMP never executes a command from a manifest.
-- AMP looks for JSON manifests and GGUF files in `Models` and add-on folders one level below it. Use **Settings → Locations → Transcription Models → Open Models Folder**. Each time you open **Transcription**, AMP rescans files and checks approved services regardless of the catalog refresh interval. **Refresh now** also retries unavailable sources. No audio is sent during discovery. When you choose **Transcribe** or **Continue** for a local service, AMP sends mono audio at the requested sample rate and job settings to that program. It receives no file paths or song library.
+- AMP looks for JSON manifests and GGUF files in `Models` and add-on folders one level below it. Use **Settings → Locations → Transcription Models → Open Models Folder**. Each time you open **Transcription** or **Settings**, AMP rescans files and checks approved local services regardless of the catalog refresh interval. **Refresh now** also retries unavailable sources. No audio is sent during discovery. When you choose **Transcribe** or **Continue** for a local service, AMP sends mono audio at the requested sample rate and job settings to that program. It receives no file paths or song library.
 - **Remove** unlinks the add-on and all its entries. It leaves the original files, completed reviews and the provider process intact. Link a removed file again with Add Custom. Resolve unfinished recoverable transcriptions before removing their add-on. Only a managed download has a trash action. Available model attribution appears under **About → Licenses → AI Models**.
 - A service can supply progressive notes or return a complete score. Pause, Stop, restart and instrument targeting are separate capabilities. After a restart, a compatible draft waits for **Continue**. Reopen it with the same recording, provider and model revision. A live-only preview may remain playable after an error even when the model cannot continue. A service manages its own CPU and GPU. AMP keeps the job connected while you switch views or minimize the window.
 
@@ -129,7 +135,7 @@ The companion `amp-model-template` repository includes `PROVIDER.md`, the schema
 
 ### Published models and hosted transcription
 
-Use **Transcription → Models → Add Custom** and enter the public HTTPS URL of a manifest or a GitHub repository. AMP looks for the repository’s [latest release attachment](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) named `manifest.json`. Add only publishers you trust. A single catalog can list downloadable models and hosted services.
+Choose **Add Custom** in **Settings → Transcription Models** or **Transcribe → Models** and enter the public HTTPS URL of a manifest or a GitHub repository. AMP looks for the repository’s [latest release attachment](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) named `manifest.json`. Add only publishers you trust. A single catalog can list downloadable models and hosted services.
 
 - **On this device** runs locally. AMP installs the selected weights and trusted platform worker in a separate folder for each source under `Models/Published`. The trash button removes a managed installation. An unfinished transcription keeps the revision it needs.
 - **Hosted** shows the service host. Choosing **Transcribe** opens a confirmation with the recording, model, publisher, HTTPS destination and any supplied privacy and retention terms. Closing the dialog or choosing Cancel leaves the audio on your device. AMP asks again for every new upload. Recheck the destination when a catalog changes. Terms describe the publisher’s practices.
@@ -139,7 +145,7 @@ Use **Transcription → Models → Add Custom** and enter the public HTTPS URL o
 
 #### Open a model link
 
-A model link opens **Transcription**. For a new catalog, **Add Custom** shows the full manifest URL and any requested model ID. Choose **Add source** to fetch and save the catalog or **Cancel** to leave it alone. AMP selects a matching built-in or previously added model directly. Opening a link never downloads weights, installs a worker, starts a transcription or uploads audio.
+A model link opens **Transcription**. For a new catalog, **Add Custom** shows the full manifest URL and any requested model ID. Choose **Add source** to fetch and save the catalog or **Cancel** to leave it alone. AMP selects a matching built-in or previously added model and shows its name in a notification. Manual selection is silent. A link to a hidden model offers **Manage models** and leaves the current selection unchanged. Opening a link never downloads weights, installs a worker, starts a transcription or uploads audio.
 
 Launch AMP once to register the URL handler. Try either of these links to select MuScriptor Large or dettato.
 

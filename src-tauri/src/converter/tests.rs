@@ -768,6 +768,14 @@ fn default_repositories_update_independently_and_never_replace_each_other() {
         })
     };
     assert!(block_on(c.refresh(100, false, update)).is_err());
+    let list = snapshot(&c.store().unwrap());
+    let models = list["choices"].as_array().unwrap();
+    for choice in &models[..3] {
+        assert_eq!(choice["official"]["url"], Official::MuScriptor.url());
+        assert_eq!(choice["official"]["error"], "offline");
+    }
+    assert_eq!(models[3]["official"]["url"], Official::Dettato.url());
+    assert!(models[3]["official"]["error"].is_null());
     assert_eq!(
         Official::Dettato
             .catalog(&c.store().unwrap())

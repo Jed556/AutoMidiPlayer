@@ -105,9 +105,16 @@ impl Check {
 }
 
 #[derive(Serialize)]
+struct OfficialSource {
+    url: &'static str,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ModelChoice {
     entry: Model,
+    official: OfficialSource,
     installed: Option<Installed>,
     #[serde(flatten)]
     plan: super::packages::Plan,
@@ -198,14 +205,16 @@ impl Store {
         let files = self.receipts()?;
         let root = self.model_dir()?;
         let dettato = self.installations("dettato")?.root;
+        let first = Official::MuScriptor.check(self)?;
+        let second = Official::Dettato.check(self)?;
         let choices = catalog
             .models
             .into_iter()
             .map(|entry| {
-                let folder = if entry.id == "dettato" {
-                    &dettato
+                let (folder, source, check) = if entry.id == "dettato" {
+                    (&dettato, Official::Dettato, &second)
                 } else {
-                    &root
+                    (&root, Official::MuScriptor, &first)
                 };
                 let installed = files
                     .iter()
@@ -219,6 +228,10 @@ impl Store {
                 let local_candidate = local_candidate(folder, &files, &entry);
                 Choice::Download(Box::new(ModelChoice {
                     local_candidate,
+                    official: OfficialSource {
+                        url: source.url(),
+                        error: check.error.clone(),
+                    },
                     entry,
                     installed,
                     plan,
@@ -230,7 +243,11 @@ impl Store {
             version: catalog.version,
             default_model: catalog.default_model,
             choices,
-            check: self.catalog_check()?,
+            check: Check {
+                last_attempt: first.last_attempt.max(second.last_attempt),
+                last_success: first.last_success.min(second.last_success),
+                error: first.error.or(second.error),
+            },
             sources: vec![],
         })
     }

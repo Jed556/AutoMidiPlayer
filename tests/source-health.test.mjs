@@ -19,7 +19,8 @@ test('Settings can display official MIDI sources immediately, including disconne
 
 function sourceList(midiSources, { pendingVerification = new Set(), healthErrors = new Map(), wrapped = [] } = {}) {
   return loadControl('Settings/MidiSources.svelte', {
-    MIDI_SOURCE_PRESETS, midiSourceDetails, pendingVerification, animationStore: { isOff: true },
+    MIDI_SOURCE_PRESETS, midiSourceDetails, pendingVerification, isMotionReduced: () => true,
+    OrderedSources: loadControl('Settings/OrderedSources.svelte', { onDestroy() {} }),
     settingsStore: { settings: { midiSources } },
     connectionChecks: new Map(), localFallbacks: new Set(), healthErrors,
     t: (key, params) => params?.name ?? key,

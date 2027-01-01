@@ -5,6 +5,8 @@
     "processingDevice": "auto",
     "cpuThreads": null,
     "catalogRefreshInterval": "everyOpen",
+    "modelOrder": [],
+    "hiddenModels": [],
     "preloadModels": true,
     "modelRetention": "adaptive",
     "modelRetentionSeconds": 120,

@@ -1005,6 +1005,27 @@ test('preloading starts enabled and can change independently of retention and ca
   assert.deepEqual(writes, [{ midiTranscription: { preloadModels: false } }]);
 });
 
+test('model ordering and visibility save independently and roll back a rejected list edit', async () => {
+  const { store, api, errors } = await harness();
+  const writes = [];
+  api.settings.updateSettings = async patch => { writes.push(patch); return true; };
+  const prefs = store.settings.midiTranscription;
+  assert.deepEqual([...prefs.hiddenModels], []);
+  assert.deepEqual([...prefs.modelOrder], []);
+  const order = ['dettato', 'medium', 'large'];
+  assert.equal(await store.setTranscription('modelOrder', order), true);
+  assert.equal(await store.setTranscription('hiddenModels', ['large']), true);
+  assert.deepEqual(writes, [
+    { midiTranscription: { modelOrder: order } },
+    { midiTranscription: { hiddenModels: ['large'] } },
+  ]);
+  api.settings.updateSettings = async () => false;
+  assert.equal(await store.setTranscription('hiddenModels', []), false);
+  assert.deepEqual([...prefs.hiddenModels], ['large']);
+  assert.deepEqual([...prefs.modelOrder], order);
+  assert.equal(errors.length, 1);
+});
+
 test('model retention remembers the custom time across modes without changing the playback delay', async () => {
   const { store, api } = await harness();
   const writes = [];

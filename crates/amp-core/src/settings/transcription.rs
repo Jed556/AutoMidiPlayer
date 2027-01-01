@@ -1,6 +1,25 @@
 use crate::transcription::catalog::RefreshInterval;
 use serde_json::Value;
 
+// Picker preferences contain the same opaque keys as a snapshot. Never
+// store a catalog URL, service address or local path as a model preference.
+fn model_keys(value: &Value) -> bool {
+    let Some(keys) = value.as_array() else {
+        return false;
+    };
+    let mut seen = std::collections::HashSet::new();
+    keys.iter().all(|key| {
+        key.as_str().is_some_and(|id| {
+            !id.is_empty()
+                && id.len() <= 256
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'-' | b'_'))
+                && seen.insert(id)
+        })
+    })
+}
+
 fn valid(key: &str, value: &Value) -> bool {
     match key {
         "whenModelCanPause" | "whenModelCannotPause" => {
@@ -13,6 +32,7 @@ fn valid(key: &str, value: &Value) -> bool {
         "resumeDelaySeconds" | "modelRetentionSeconds" => {
             value.as_u64().is_some_and(|n| n < 100 * 3600)
         }
+        "modelOrder" | "hiddenModels" => model_keys(value),
         "catalogRefreshInterval" => RefreshInterval::from_setting(value).is_some(),
         "modelRetention" => matches!(value.as_str(), Some("adaptive" | "immediate" | "custom")),
         "gameFocus" => matches!(value.as_str(), Some("throttle" | "pauseAndUnload")),

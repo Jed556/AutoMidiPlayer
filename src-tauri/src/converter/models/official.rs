@@ -111,7 +111,7 @@ impl Official {
         Ok(self.root(store)?.join("last-check.json"))
     }
 
-    fn check(self, store: &Store) -> Result<Check> {
+    pub(super) fn check(self, store: &Store) -> Result<Check> {
         #[cfg(debug_assertions)]
         if self.staged(store).is_some() {
             return Ok(Check::default());
@@ -166,15 +166,5 @@ impl Store {
         }
         list.models.extend(other.models);
         Ok(list)
-    }
-
-    pub(super) fn catalog_check(&self) -> Result<Check> {
-        let first = Official::MuScriptor.check(self)?;
-        let second = Official::Dettato.check(self)?;
-        Ok(Check {
-            last_attempt: first.last_attempt.max(second.last_attempt),
-            last_success: first.last_success.min(second.last_success),
-            error: first.error.or(second.error),
-        })
     }
 }

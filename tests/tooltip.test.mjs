@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { compileModule } from 'svelte/compiler';
 import * as svelte from 'svelte/internal/client';
-import { elementByClass } from './svelte-harness.mjs';
+import { elementByClass, loadControl } from './svelte-harness.mjs';
+import { render } from 'svelte/server';
 import { tooltipRevealFrames } from '../src/renderer/lib/utils/textSweep.ts';
 
 let harnessId = 0;
@@ -503,4 +504,39 @@ test('clicking toggle button in dialogs preserves tooltip and morphs text while 
   node.dispatch('mouseleave', { target: node, relatedTarget: null });
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(h.manager.isVisible, false);
+});
+
+function dropdownLabels(props) {
+  const labels = [];
+  const Dropdown = loadControl('Common/Dropdown.svelte', {
+    createDropdownState: () => ({ isOpen: true }), onDestroy() {}, FluentIcon() {},
+    CustomScrollViewer(payload, { children }) { children(payload); },
+    OverflowText(_, { text, showTooltip }) { labels.push([text, showTooltip]); },
+  });
+  return { html: render(Dropdown, { props }).body, labels };
+}
+
+test('dropdown triggers, options and group names only repeat their label when clipped', () => {
+  const { html, labels } = dropdownLabels({
+    options: [{ value: 1, label: 'Medium', description: 'Balanced' }, { isSubmenu: true, label: 'More', items: [] }],
+    value: 1, title: ' Medium ', tooltipText: 'Medium', singleLineDescriptions: true,
+  });
+  assert.doesNotMatch(html, / (?:data-tooltip|title)=/);
+  assert.deepEqual(labels, [
+    ['Medium', 'overflow'], ['Medium', 'overflow'], ['Balanced', 'overflow'], ['More', 'overflow'],
+  ]);
+  assert.deepEqual(dropdownLabels({ placeholder: 'Select', title: 'Select' }).labels, [['Select', 'overflow']]);
+});
+
+test('dropdowns keep descriptive help and respect an explicit tooltip opt-out', () => {
+  const props = { options: [1, 2], value: 1, title: 'Choose a channel', ariaLabel: 'Channel' };
+  const { html, labels } = dropdownLabels(props);
+  assert.match(html, /data-tooltip="Choose a channel"/);
+  assert.match(html, /aria-label="Channel"/);
+  assert.deepEqual(labels, [['1', false], ['1', 'overflow'], ['2', 'overflow']]);
+  const help = dropdownLabels({ options: ['Automatic'], tooltipText: 'Follow the system' });
+  assert.deepEqual(help.labels, [['Automatic', false], ['Automatic', 'overflow']]);
+  const quiet = dropdownLabels({ ...props, showTooltips: false });
+  assert.doesNotMatch(quiet.html, /data-tooltip="Choose a channel"/);
+  assert.ok(quiet.labels.every(([, tooltip]) => !tooltip));
 });

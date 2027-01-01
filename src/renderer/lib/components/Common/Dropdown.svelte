@@ -376,6 +376,12 @@
 
   let useAnimatedWidth = $derived(animateWidth && variant === 'ghost' && !width);
   let displayLabel = $derived(selectedOption?.label ?? placeholder);
+  // A visible label already identifies the option. Keep additional help
+  // on the trigger and let OverflowText reveal clipped labels on demand.
+  const labelText = $derived(String(displayLabel).trim());
+  const help = $derived(tooltipText?.trim() !== labelText ? tooltipText : '');
+  const triggerTitle = $derived(showTooltips && title?.trim() !== labelText ? title : undefined);
+  const labelTooltip = $derived(showTooltips && !help && !triggerTitle && 'overflow' as const);
   let labelWrapEl = $state<HTMLSpanElement | null>(null);
   let labelInnerEl = $state<HTMLSpanElement | null>(null);
   let lastAnimatedLabel: string | null = null;
@@ -535,13 +541,13 @@
   class="fluent-dropdown variant-{variant} {customClass}"
   style="width: {effectiveWidth}; {minWidth ? `min-width: ${minWidth};` : ''}"
   bind:this={dropdownRef}
-  data-tooltip-disabled={!showTooltips && !tooltipText ? 'true' : undefined}
-  {@attach tooltip(() => tooltipText ? { text: tooltipText, followCursor: false, disabled: false } : undefined)}
+  data-tooltip-disabled={!showTooltips && !help ? 'true' : undefined}
+  {@attach tooltip(() => help ? { text: help, followCursor: false, disabled: false } : undefined)}
 >
   <button
     type="button"
     class={['dropdown-trigger', { 'is-open': isOpen, 'is-disabled': disabled, 'has-changed': hasChanged }]}
-    title={showTooltips ? title : undefined}
+    data-tooltip={triggerTitle || undefined}
     {disabled}
     onclick={toggle}
     aria-haspopup="listbox"
@@ -565,9 +571,9 @@
         {#if selectedOption.icon}
           <FluentIcon name={selectedOption.icon} size={14} class="opt-icon" />
         {/if}
-        <span class="trigger-label"><OverflowText text={selectedOption.label} hoverTarget="button" showTooltip={showTooltips} /></span>
+        <span class="trigger-label"><OverflowText text={selectedOption.label} hoverTarget="button" showTooltip={labelTooltip} /></span>
       {:else}
-        <span class="trigger-label trigger-placeholder"><OverflowText text={placeholder} hoverTarget="button" showTooltip={showTooltips} /></span>
+        <span class="trigger-label trigger-placeholder"><OverflowText text={placeholder} hoverTarget="button" showTooltip={labelTooltip} /></span>
       {/if}
     </div>
     <div class={['chevron-icon', { rotated: isOpen }]}>
@@ -624,7 +630,7 @@
                   {:else}
                     <FluentIcon name="Folder" size={13} class="item-icon folder-icon" />
                   {/if}
-                  <span class="item-label"><OverflowText text={opt.label} hoverTarget="button" showTooltip={showTooltips} /></span>
+                  <span class="item-label"><OverflowText text={opt.label} hoverTarget="button" showTooltip={showTooltips && 'overflow'} /></span>
                 </div>
                 <div class="submenu-chevron-wrap">
                   <FluentIcon name="ChevronRight" size={10} class="submenu-chevron" />
@@ -655,7 +661,7 @@
                     <FluentIcon name={opt.icon} size={14} class="item-icon" />
                   {/if}
                   <div class="item-text-stack">
-                    <span class="item-label"><OverflowText text={opt.label} hoverTarget="button" showTooltip={showTooltips} /></span>
+                    <span class="item-label"><OverflowText text={opt.label} hoverTarget="button" showTooltip={showTooltips && 'overflow'} /></span>
                     {#if opt.description}
                       <span class="item-desc">
                         {#if singleLineDescriptions}
@@ -728,7 +734,7 @@
                 {#if subOpt.icon}
                   <FluentIcon name={subOpt.icon} size={14} class="item-icon" />
                 {/if}
-                <span class="item-label"><OverflowText text={subOpt.label} hoverTarget="button" showTooltip={showTooltips} /></span>
+                <span class="item-label"><OverflowText text={subOpt.label} hoverTarget="button" showTooltip={showTooltips && 'overflow'} /></span>
               </div>
             </button>
           {/each}

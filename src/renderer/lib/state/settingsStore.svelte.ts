@@ -280,6 +280,9 @@ class SettingsStore {
     this.transcriptionWrites.set(key, entry);
     entry.pending++;
     prefs[key] = value;
+    // Svelte wraps array preferences in proxies. Compare with the stored
+    // reference when a failed write needs to undo this particular edit.
+    const applied = prefs[key];
     try {
       if (!await api.settings.updateSettings({ midiTranscription: { [key]: value } })) {
         throw new Error(t('converter.preferenceError'));
@@ -287,7 +290,7 @@ class SettingsStore {
       entry.saved = value;
       return true;
     } catch (error) {
-      if (entry.pending === 1 && prefs[key] === value) {
+      if (entry.pending === 1 && prefs[key] === applied) {
         prefs[key] = entry.saved as AppSettings['midiTranscription'][K];
       }
       notificationCenter.error(t('converter.preferenceError'), String(error));

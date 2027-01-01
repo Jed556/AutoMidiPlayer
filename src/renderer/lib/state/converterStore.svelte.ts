@@ -68,6 +68,19 @@ class ConverterStore {
     id: this.version!.id + '-' + i, name: track.name, source: null,
   })) ?? [] : this.version?.parts ?? []);
   catalog = $state.raw<Catalog | null>(null);
+  catalogError = $state('');
+  readonly orderedModels = $derived.by(() => {
+    const choices = this.catalog?.choices ?? [];
+    const order = settingsStore.settings.midiTranscription.modelOrder;
+    if (!order?.length) return choices;
+    // New or rediscovered entries keep catalog order behind the saved ones.
+    const rank = new Map(order.map((id, index) => [id, index]));
+    return [...choices].sort((a, b) =>
+      (rank.get(a.entry.id) ?? order.length) - (rank.get(b.entry.id) ?? order.length));
+  });
+  readonly publishedSources = $derived(new Map(this.catalog?.sources?.map(source => [source.source, source])));
+  readonly hiddenModels = $derived(new Set(settingsStore.settings.midiTranscription.hiddenModels));
+  readonly visibleModels = $derived(this.orderedModels.filter(model => !this.hiddenModels.has(model.entry.id)));
   hardware = $state.raw<Hardware | null>(null);
   selectedModel = $state('medium');
   selected = $derived(this.catalog?.choices.find(m => m.entry.id === this.selectedModel));
@@ -277,6 +290,12 @@ class ConverterStore {
     uiStore.activeTab = 'settings';
   }
 
+  openModelSettings() {
+    uiStore.requestedSettingsSection = 'section-transcription-models';
+    uiStore.settingsSectionNonce++;
+    uiStore.activeTab = 'settings';
+  }
+
   dismissDeviceNotice() {
     if (!this.deviceNoticeVisible) return;
     this.deviceNoticeDismissed = true;
@@ -351,13 +370,41 @@ class ConverterStore {
     }
     const choice = this.catalog?.choices.find(item => item.entry.id === id);
     if (!choice) return false;
+    if (this.hiddenModels.has(id)) {
+      notificationCenter.show({
+        type: 'info', title: t('nav.converter'), message: t('converter.modelHidden', { name: choice.entry.name }),
+        action: { label: t('converter.manageModels'), onClick: () => this.openModelSettings() },
+      });
+      return true;
+    }
     this.chooseModel(id);
     notificationCenter.info(t('nav.converter'), t('converter.modelSelected', { name: choice.entry.name }));
     return true;
   }
 
+  sourceInUse(id: string) {
+    return !!(this.operation?.modelId?.startsWith(id + ':') || this.publishedSources.get(id)?.inUse ||
+      this.catalog?.choices.some(choice => choice.local?.source === id && choice.inUse));
+  }
+
+  async setModelVisible(id: string, visible: boolean) {
+    const next = new Set(this.hiddenModels);
+    if (visible) next.delete(id);
+    else next.add(id);
+    if (await settingsStore.setTranscription('hiddenModels', [...next])) this.ensureVisibleSelection();
+  }
+
+  private ensureVisibleSelection(removed = false) {
+    if (this.selected && !this.hiddenModels.has(this.selectedModel)) return;
+    // A temporarily missing custom model must not silently switch providers.
+    if (!removed && !this.hiddenModels.has(this.selectedModel) && /^(local|published):/.test(this.selectedModel)) return;
+    const preferred = this.hiddenModels.has(this.selectedModel) ? undefined
+      : this.visibleModels.find(c => c.entry.id === this.catalog?.defaultModel);
+    this.chooseModel((preferred ?? this.visibleModels[0])?.entry.id ?? '');
+  }
+
   chooseModel(id: string) {
-    if (this.selectedModel === id || !this.catalog?.choices.some(c => c.entry.id === id)) return;
+    if (this.selectedModel === id || (id ? !this.visibleModels.some(c => c.entry.id === id) : this.visibleModels.length)) return;
     const previous = this.selected;
     const engine = this.targetModel?.engine;
     this.selectedModel = id;
@@ -370,7 +417,20 @@ class ConverterStore {
     } else this.checkTargets();
   }
 
-  private async scanModels(manual: boolean) {
+  // Settings needs catalog metadata only. Never open a draft, reconnect a
+  // hosted job, or preload a worker just to populate the settings list.
+  private reloadModels() {
+    return this.reload({ modelsOnly: !this.attached });
+  }
+
+  async loadModelSettings() {
+    try {
+      await this.reloadModels();
+      if (!this.attached && !this.changingModels) await this.scanModels(false);
+    } catch (error) { this.catalogError = String(error); }
+  }
+
+  async scanModels(manual: boolean) {
     if (this.scanning) {
       this.rescan = true;
       return;
@@ -381,7 +441,7 @@ class ConverterStore {
         this.rescan = false;
         const result = await api.converter.addon({ kind: 'scan' });
         if (manual && result.warnings.length) report(result.warnings.join('\n'));
-        await this.reload();
+        await this.reloadModels();
       } while (this.rescan);
     } catch (error) { report(error); }
     finally { this.scanning = false; }
@@ -395,13 +455,13 @@ class ConverterStore {
       (this.selected?.local?.source ?? this.selected?.published?.source) === action.source;
     try {
       const result = await api.converter.addon(action);
-      await this.reload();
+      await this.reloadModels();
       if (action.kind === 'subscribe' && !result.selected) {
         throw new Error(result.warnings.join('\n') || t('converter.checkFailed'));
       }
       if (this.selectedModel === previous) {
         if (result.selected) this.chooseModel(result.selected);
-        else if (removedCurrent && this.catalog?.defaultModel) this.chooseModel(this.catalog.defaultModel);
+        else if (removedCurrent) this.ensureVisibleSelection(true);
       }
       if (result.warnings.length) report(result.warnings.join('\n'));
       return true;
@@ -450,9 +510,7 @@ class ConverterStore {
       if (failures.length) notificationCenter.error(title, failures.join('\n'));
       else notificationCenter.success(title, t('settings.modelsDeleted', { size }));
       await settingsStore.refreshStorage();
-      this.catalog = (await api.converter.snapshot()).models;
-      void this.detect(false);
-      this.checkTargets();
+      await this.reloadModels();
     } catch (error) {
       notificationCenter.error(title, String(error));
     } finally {
@@ -469,7 +527,7 @@ class ConverterStore {
     }
     this.refreshing = true;
     try {
-      void this.checkRemote();
+      if (this.attached) void this.checkRemote();
       const sources = this.catalog?.sources?.length ? api.converter.addon({ kind: 'refreshPublished', manual })
         .then(result => { if (manual && result.warnings.length) report(result.warnings.join('\n')); }) : undefined;
       await Promise.all([api.converter.refresh(manual).catch(error => { if (manual) report(error); }), sources]);
@@ -478,7 +536,7 @@ class ConverterStore {
     } finally {
       this.refreshing = false;
       if (manual) this.hardwareKey = undefined;
-      await this.reload().catch(report);
+      await this.reloadModels().catch(report);
     }
   }
 
@@ -545,7 +603,8 @@ class ConverterStore {
     }
   }
 
-  private reload({ preferred, importedWaveform, newest = false, versionId, recheckLink = false, animate = false }: {
+  private reload({ preferred, importedWaveform, newest = false, versionId, recheckLink = false, animate = false, modelsOnly = false }: {
+    modelsOnly?: boolean;
     preferred?: string;
     importedWaveform?: Waveform;
     newest?: boolean;
@@ -556,6 +615,15 @@ class ConverterStore {
     const selection = this.selection;
     const next = this.loading.then(async () => {
       const state = await api.converter.snapshot();
+      this.catalog = state.models;
+      this.catalogError = state.warning ?? '';
+      this.ensureVisibleSelection();
+      if (modelsOnly) {
+        if (!this.executing) this.operation = state.operation;
+        void this.detect(false);
+        this.checkTargets();
+        return;
+      }
       // A click during a pending job/combine refresh wins over its suggested version.
       // The first snapshot on return may see the job's ID before its first
       // progress poll. Follow it only while the user still owns that request.
@@ -568,11 +636,7 @@ class ConverterStore {
       this.drafts = state.drafts;
       this.warning = state.warning ?? '';
       this.review.forget(state.drafts);
-      this.catalog = state.models;
       if (this.attached) void this.verifyLocal(state.models.choices);
-      if (!this.selected && !/^(local|published):/.test(this.selectedModel) && state.models.defaultModel) {
-        this.chooseModel(state.models.defaultModel);
-      }
       void this.detect(false);
       this.checkTargets();
       if (!this.executing || state.operation) this.operation = state.operation;
@@ -1032,7 +1096,9 @@ class ConverterStore {
       if (failure && versionId && versionId === this.transport.versionId && this.transport.effectiveMidiPercent > 0) {
         this.transport.pause();
       }
-      if (this.backgrounded) {
+      if (!converting && !this.attached) {
+        await this.reloadModels().catch(report);
+      } else if (this.backgrounded) {
         if (follow) {
           this.deferredVersion = versionId;
           this.deferredNewest = !versionId;

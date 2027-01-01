@@ -125,3 +125,39 @@ fn both_capabilities_validate_independently() {
     assert_eq!(prefs["gameFocus"], "throttle");
     assert!(prefs["backgroundSpeed"].is_null());
 }
+
+#[test]
+fn picker_order_and_visibility_are_independent_model_keys() {
+    let keys = json!([
+        "dettato",
+        "local:abc:keys:piano",
+        "published:def:piano",
+        "medium"
+    ]);
+    for name in ["modelOrder", "hiddenModels"] {
+        let mut doc = json!({"midiTranscription": {name: keys, "preloadModels": false}});
+        validate_patch(&doc).unwrap();
+        normalize(&mut doc);
+        assert_eq!(doc["midiTranscription"][name], keys);
+        for invalid in [
+            json!(false),
+            json!([""]),
+            json!([42]),
+            json!(["small", "small"]),
+            json!(["https://catalog.example"]),
+            json!([r"C:\model.gguf"]),
+            json!(["x".repeat(257)]),
+        ] {
+            let mut doc = json!({"midiTranscription": {name: invalid, "preloadModels": false}});
+            assert!(validate_patch(&doc).is_err());
+            normalize(&mut doc);
+            assert_eq!(doc["midiTranscription"][name], json!([]));
+            assert_eq!(doc["midiTranscription"]["preloadModels"], false);
+        }
+    }
+    let mut old = json!({"midiTranscription": {"cpuThreads": 3}});
+    normalize(&mut old);
+    assert_eq!(old["midiTranscription"]["modelOrder"], json!([]));
+    assert_eq!(old["midiTranscription"]["hiddenModels"], json!([]));
+    assert_eq!(old["midiTranscription"]["cpuThreads"], 3);
+}

@@ -49,9 +49,10 @@ async function harness(overrides = {}) {
     transcriptionSpeed: (draft, version) => speeds.get(draft + '/' + version) ?? speeds.get(draft + '/undefined') ?? 1,
     rememberTranscriptionSpeed: (draft, version, speed) => speeds.set(draft + '/' + version, speed),
   });
-  const prefs = { preloadModels: true, processingDevice: 'auto' };
+  const prefs = proxy({ preloadModels: true, processingDevice: 'auto', modelOrder: [], hiddenModels: [] });
   const settingsStore = {
     settings: { midiTranscription: prefs, alerts: { localTranscription: true } },
+    async setTranscription(key, value) { prefs[key] = value; return true; },
     async setAlert(key, enabled) {
       calls.push(['alert', key, enabled]);
       this.settings.alerts[key] = enabled;
@@ -3397,6 +3398,66 @@ test('status, review and Continue use the original hosted job with no file or up
   assert.equal(sent.versionId, v.id);
   assert.equal(sent.upload, undefined);
   assert.equal(calls.some(([k]) => k === 'offer' || k === 'dialog'), false);
+});
+
+test('model settings order the dropdown by full ID without opening a draft or preparing a worker', async () => {
+  const work = [];
+  const { store, state, choice, prefs } = await harness({
+    waveform: async () => work.push('waveform'),
+    prepare: async () => work.push('prepare'),
+    remote: async () => work.push('remote'),
+    addon: async action => { work.push(action.kind); return { warnings: [] }; },
+  });
+  const ids = ['medium', 'small', 'published:a:keys', 'dettato', 'published:b:keys'];
+  for (const id of ids.slice(1)) state.models.choices.push({ ...choice, entry: { ...choice.entry, id } });
+  prefs.modelOrder = ['published:b:keys', 'missing', 'dettato'];
+  prefs.hiddenModels = ['published:a:keys'];
+  await store.loadModelSettings();
+  const keys = list => list.map(item => item.entry.id);
+  assert.deepEqual(keys(store.orderedModels), ['published:b:keys', 'dettato', 'medium', 'small', 'published:a:keys']);
+  assert.deepEqual(keys(store.visibleModels), ['published:b:keys', 'dettato', 'medium', 'small']);
+  assert.deepEqual(keys(store.catalog.choices), ids);
+  assert.equal(store.draft, null);
+  assert.deepEqual(work, ['scan']);
+  prefs.modelOrder = ['small', 'dettato'];
+  assert.deepEqual(keys(store.visibleModels), ['small', 'dettato', 'medium', 'published:b:keys']);
+  await store.setModelVisible('medium', false);
+  assert.equal(store.selectedModel, 'small');
+  assert.deepEqual(work, ['scan']);
+  assert.deepEqual([...prefs.hiddenModels], ['published:a:keys', 'medium']);
+  store.version = { model: { source: 'default', model: 'medium', sha256: choice.entry.sha256 } };
+  assert.equal(store.recoveryModel.entry.id, 'medium');
+  assert.equal(store.recoveryDownload.entry.id, 'medium');
+});
+
+test('manual selection is quiet, linked selections announce the model and hidden links offer Settings', async () => {
+  const { store, state, choice, calls, uiStore } = await harness();
+  state.models.choices.push({ ...choice, entry: { ...choice.entry, id: 'dettato', name: 'dettato' } });
+  await store.loadModelSettings();
+  const selections = () => calls.filter(([kind, , message]) => kind === 'info' && message === 'converter.modelSelected');
+  store.chooseModel('dettato');
+  assert.equal(store.selectedModel, 'dettato');
+  assert.equal(selections().length, 0);
+  const link = { kind: 'selectModel', model: 'medium' };
+  assert.equal(store.selectLinkedModel(link), true);
+  assert.equal(store.selectedModel, 'medium');
+  assert.equal(selections().length, 1);
+  await store.setModelVisible('medium', false);
+  assert.equal(store.selectedModel, 'dettato');
+  await store.setModelVisible('dettato', false);
+  assert.equal(store.selectedModel, '');
+  assert.equal(store.selected, undefined);
+  assert.equal(store.selectLinkedModel(link), true);
+  assert.equal(store.selectedModel, '');
+  assert.equal(selections().length, 1);
+  const [, notice] = calls.find(([kind]) => kind === 'notice');
+  assert.equal(notice.message, 'converter.modelHidden');
+  notice.action.onClick();
+  assert.equal(uiStore.activeTab, 'settings');
+  assert.equal(uiStore.requestedSettingsSection, 'section-transcription-models');
+  await store.setModelVisible('dettato', true);
+  assert.equal(store.selectedModel, 'dettato');
+  assert.equal(selections().length, 1);
 });
 
 test('model links match both the approved catalog URL and its model ID without running a job', async t => {

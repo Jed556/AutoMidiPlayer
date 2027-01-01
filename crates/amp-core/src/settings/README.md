@@ -7,6 +7,7 @@
 | Player | `player` | Key delay, overlap behavior, auto-correction |
 | Audio | `audio` | Synth mode, SoundFonts, volume and normalization |
 | MIDI input | `input` | MIDI port and `pedalsEnabled` |
+| Transcription Models | `midiTranscription` | Dropdown order and individual model visibility |
 | MIDI Transcription | `midiTranscription` | Model catalog refresh interval, processing device, CPU limit, GPU pacing, game protection and idle delay |
 | Hotkeys | `shortcuts` | `inApp` and `global` shortcuts |
 | New Song Defaults | `songDefaults` | Speed, transpose, note merging and song details |
@@ -29,6 +30,8 @@
 The conversion controls in Alerts share `midiTranscription.whenModelCanPause` and `midiTranscription.whenModelCannotPause` with MIDI Transcription. AMP stores no duplicate choices under `alerts`. Both default to `alwaysAsk`. Turning off `playbackProtection` preserves both choices and `resumeDelaySeconds` (120 by default).
 
 `midiTranscription.catalogRefreshInterval` accepts `everyOpen` (default), `10min`, `hourly`, `daily`, `weekly` or `manual`. When Transcription opens, AMP checks each catalog independently. Only a successful check starts a timed interval. AMP retries failed checks on the next visit unless automatic checks are disabled. **Refresh now** always bypasses the interval. App updates keep their own schedule under `updates.updateCheckFrequency`.
+
+`midiTranscription.modelOrder` and `midiTranscription.hiddenModels` default to empty arrays. Both store full model IDs, so two add-ons can use the same short ID independently. Models without a saved position follow the ordered entries in catalog order. Missing IDs are ignored. Hiding a model keeps its files, source and draft references intact.
 
 `midiTranscription.preloadModels` defaults to `true`. Opening audio or returning to an unfinished draft can load the local model before Transcribe or Continue. The unused preload expires after one minute or on leaving Transcription. This switch is independent of `modelRetention`, which controls how long a model stays loaded after a job finishes or pauses. AMP stores no preload status in `state.json`.
 

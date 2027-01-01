@@ -246,10 +246,13 @@ Run these checks from the AMP repository. The Node integration script requires O
 
 ```powershell
 node --test tests/converter.test.mjs tests/conversion-protection.test.mjs tests/licenses.test.mjs tests/deep-links.test.mjs tests/persistence.test.mjs
+node --test tests/transcription-models.test.mjs tests/settings.test.mjs tests/tooltip.test.mjs tests/midi-source-reorder.test.mjs tests/source-health.test.mjs
 cargo test --locked -p auto-midi-player --lib deep_link::
 cargo test --locked -p auto-midi-player --lib converter::published
 node scripts/test-hosted-provider.mjs
 ```
+
+In a disposable profile, open **Manage models**. Compare the 56 px icon frames with MIDI Sources. Reorder with both drag and arrow keys, hide one model and restart. Check the order and visibility in Transcribe. Verify **Add Custom** opens the same dialog in both places and that cancelling leaves the catalog unchanged. Selecting a model manually should be silent. Opening a link for a visible model should announce the selection. Try a saved catalog with a failed refresh and one with no saved models. Each should show its own error and recovery controls.
 
 For a real managed download and CPU conversion, stage the desktop worker. Set `AMP_TRANSCRIBER_CATALOG` to a local MuScriptor manifest alongside the pinned Medium file. Then run the command below. The test checks the original hash, serves those weights over loopback, installs into a temporary profile and deletes only the test installation. Allow room for one additional copy of Medium.
 

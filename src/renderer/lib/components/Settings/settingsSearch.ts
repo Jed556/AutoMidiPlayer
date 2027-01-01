@@ -53,6 +53,7 @@ const fields = [
   ['.game-name', '.game-path-row'],
   ['[data-system-row] dt', '[data-system-row]'],
   ['.source-row .identity strong', '.source-row'],
+  ['.model-actions button', 'button'],
   ['.usage-summary > .wrapping-text', '.storage-usage'],
   ['.version-tag', '.version-info'],
   ['.storage-actions button, .config-actions button, .version-actions button, .log-actions-row button, .debug-buttons-grid button, .font-section > button', 'button'],
