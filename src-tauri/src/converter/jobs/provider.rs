@@ -1,5 +1,5 @@
 //! Local provider protocol v1. The provider is an independent application.
-//! Only the selected take's normalized samples cross this boundary. No local
+//! Only the selected take's mono samples cross this boundary. No local
 //! paths, persistent draft IDs, library, or commands are exchanged.
 pub(super) mod events;
 #[cfg(test)]
@@ -68,16 +68,21 @@ impl Converter {
             .ok_or("Missing conversion cursor.")?;
         self.report("loading", seed.fraction, None);
         let input = info.inference_input(path).map_err(|e| e.to_string())?;
-        let frames = input.sample_count();
         if cancel.load(Ordering::Acquire) {
             return Ok(Outcome::Stopped);
         }
+        let (api, entry) = service.connect()?;
+        let rate = entry
+            .sample_rate()
+            .ok_or("Invalid local provider sample rate.")?;
+        let input = input.with_output_rate(rate).map_err(|e| e.to_string())?;
+        let frames = input.sample_count();
         let run = Run {
             owner: self,
             key,
             version,
             service,
-            api: service.connect()?,
+            api,
             attempt: progress.attempt,
             cancel,
         };
@@ -90,15 +95,18 @@ impl Converter {
                 "fraction": seed.fraction, "throughUs": seed.through_us,
             })
         });
-        let ready: Ack = run.api.post(
-            "jobs",
-            &json!({
-                "protocolVersion": 1, "attempt": run.attempt,
-                "catalogId": service.catalog, "modelId": service.id, "revision": service.revision,
-                "input": PCM, "sampleCount": frames, "durationUs": info.duration_us,
-                "instruments": version.instruments, "resume": resume,
-            }),
-        )?;
+        let mut request = json!({
+            "protocolVersion": 1, "attempt": run.attempt,
+            "catalogId": service.catalog, "modelId": service.id, "revision": service.revision,
+            "input": entry.input, "sampleCount": frames, "durationUs": info.duration_us,
+            "instruments": version.instruments, "resume": resume,
+        });
+        // Avoid changing the v1 handshake for existing 16 kHz providers.
+        // Upsampling cannot restore frequencies absent from the recording.
+        if entry.input.as_deref() != Some(PCM) {
+            request["sourceSampleRate"] = json!(info.rate);
+        }
+        let ready: Ack = run.api.post("jobs", &request)?;
         ready.check(&run.attempt, "ready")?;
         if ready.capabilities.as_ref() != Some(&service.caps) {
             return Err("Provider capabilities changed. No audio was sent. Refresh Models.".into());

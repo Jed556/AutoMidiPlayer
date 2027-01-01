@@ -9,7 +9,7 @@ import { containsPrivatePath } from '../scripts/release-paths.mjs';
 const markdown = readFileSync(new URL('../THIRD-PARTY-LICENSES.md', import.meta.url), 'utf8');
 const entries = parseLicenseMarkdown(markdown);
 
-test('MuScriptor weights and the native transcription stack have separate notices', () => {
+test('MuScriptor and dettato weights and the native transcription stack have separate notices', () => {
   for (const size of ['Small', 'Medium', 'Large']) {
     const model = entries.find(entry => entry.name === `MuScriptor ${size} model`);
     assert.equal(model.kind, 'model');
@@ -26,13 +26,32 @@ test('MuScriptor weights and the native transcription stack have separate notice
     assert.ok(entry.licenseText.length > 200, name);
     assert.match(entry.url, /github\.com\/DamRsn\/.*[a-f0-9]{40}/);
   }
+  const worker = entries.find(entry => entry.name === 'dettato.cpp');
+  assert.equal(worker.kind, 'resource');
+  assert.match(worker.url, /^https:\/\/github\.com\/hidude562\/dettato\.cpp\/tree\/[a-f0-9]{40}$/);
+  assert.ok(worker.licenseText.includes(worker.url));
+  for (const credit of ['KobiMusic', 'pocketfft', 'SciPy', 'ggml-org/ggml']) {
+    assert.ok(worker.licenseText.includes(credit), credit);
+  }
 });
 
 test('the desktop notices track the pinned worker sources and every Default revision', () => {
-  const catalog = JSON.parse(readFileSync(new URL('../src-tauri/src/converter/default-manifest.json', import.meta.url)));
+  const catalog = { models: ['muscriptor', 'dettato'].flatMap(id =>
+    JSON.parse(readFileSync(new URL('../src-tauri/src/converter/models/' + id + '-manifest.json', import.meta.url))).models) };
   for (const { name, license, revision } of catalog.models) {
-    const notice = entries.find(entry => entry.name === 'MuScriptor ' + name + ' model');
+    const notice = entries.find(entry => entry.name === name + ' model');
     assert.ok(notice.url.endsWith('/tree/' + revision), name);
+    if (name === 'dettato') {
+      assert.equal(license.id, 'Apache-2.0');
+      assert.equal(notice.licenseName, license.id);
+      assert.equal(notice.notice, license.attribution);
+      assert.equal(notice.noticeUrl, license.noticeUrl);
+      assert.match(notice.licenseText, /Copyright 2026 KobiMusic/);
+      assert.match(notice.licenseText, /Apache License/);
+      assert.match(notice.licenseText, /END OF TERMS AND CONDITIONS/);
+      assert.match(license.noticeUrl, /kobimusic\/dettato\/blob\/[a-f0-9]{40}\/NOTICE/);
+      continue;
+    }
     assert.equal(license.noticeUrl, notice.url.replace('/tree/', '/blob/') + '/NOTICE.md');
     assert.ok(notice.licenseText.includes(license.url));
     assert.match(notice.licenseText, /Attribution and conditions of use/);
@@ -72,8 +91,9 @@ test('About groups the offline AI notices in catalog order without duplicating s
   const [models, software] = groupLicenses(entries);
   assert.equal(models.title, 'about.aiModels');
   assert.equal(models.isModelGroup, true);
-  const catalog = JSON.parse(readFileSync(new URL('../src-tauri/src/converter/default-manifest.json', import.meta.url)));
-  assert.deepEqual(models.entries.map(item => item.name), catalog.models.map(m => `MuScriptor ${m.name} model`));
+  const catalog = { models: ['muscriptor', 'dettato'].flatMap(id =>
+    JSON.parse(readFileSync(new URL('../src-tauri/src/converter/models/' + id + '-manifest.json', import.meta.url))).models) };
+  assert.deepEqual(models.entries.map(item => item.name), catalog.models.map(m => `${m.name} model`));
   assert.equal(software.title, 'about.openSourceLicenses');
   assert.equal(software.isModelGroup, false);
   assert.ok(software.entries.some(item => item.name === 'muscriptor.cpp'));

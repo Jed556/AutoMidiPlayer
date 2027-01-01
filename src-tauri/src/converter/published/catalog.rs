@@ -53,7 +53,7 @@ impl Catalog {
                     &endpoint,
                     &m.input,
                     &m.capabilities,
-                    &m.instruments,
+                    m.instruments.names(),
                     &m.privacy,
                     &m.retention,
                     &m.license,
@@ -68,7 +68,7 @@ impl Catalog {
                     revision: m.revision,
                     digest: hex(&Sha256::digest(payload)),
                     capabilities: m.capabilities,
-                    instruments: m.instruments,
+                    instruments: m.instruments.into_names(),
                     privacy: m.privacy,
                     retention: m.retention,
                     license: m.license,
@@ -78,10 +78,16 @@ impl Catalog {
                     .download_url
                     .ok_or("Published add-ons cannot refer to files on this computer.")?;
                 urls::weight(&download_url)?;
+                for package in m.packages.values() {
+                    urls::weight(&package.download_url)?;
+                }
                 let model = Model {
                     id: m.id,
                     name: m.name,
                     engine: m.engine,
+                    input: m.input,
+                    packages: m.packages,
+                    instruments: m.instruments,
                     revision: m.revision,
                     file_name: m.file_name.ok_or("Missing download file name.")?,
                     download_url,
@@ -127,7 +133,8 @@ impl Entry {
 pub(in crate::converter) struct Choice {
     entry: serde_json::Value,
     installed: Option<super::super::models::Installed>,
-    update: bool,
+    #[serde(flatten)]
+    plan: super::super::packages::Plan,
     in_use: bool,
     published: Details,
 }
@@ -191,15 +198,17 @@ impl Listing {
                     retention: None,
                     error: None,
                 };
-                let (entry, installed, update, in_use) = match entry {
+                let (entry, installed, plan, in_use) = match entry {
                     Entry::Weights(mut model) => {
                         let mut installed = files
                             .iter()
                             .find(|f| f.current && f.model.id == model.id)
                             .cloned();
-                        let update = installed
-                            .as_ref()
-                            .is_some_and(|f| !model.same_weights(&f.model));
+                        let plan = super::super::packages::plan(
+                            &library.root,
+                            installed.as_ref().map(|f| &f.model),
+                            &model,
+                        );
                         let used = installed
                             .as_ref()
                             .is_some_and(|f| used.contains(&library.revision(&f.model)));
@@ -207,7 +216,7 @@ impl Listing {
                         if let Some(item) = &mut installed {
                             item.model.id = id;
                         }
-                        (json!(model), installed, update, used)
+                        (json!(model), installed, plan, used)
                     }
                     Entry::Remote(service) => {
                         details.error = offline.get(&service.digest).cloned();
@@ -221,7 +230,7 @@ impl Listing {
                             "sha256":service.digest,"capabilities":service.capabilities,
                             "license":service.license}),
                             None,
-                            false,
+                            Default::default(),
                             used,
                         )
                     }
@@ -229,7 +238,7 @@ impl Listing {
                 self.choices.push(Choice {
                     entry,
                     installed,
-                    update,
+                    plan,
                     in_use,
                     published: details,
                 });

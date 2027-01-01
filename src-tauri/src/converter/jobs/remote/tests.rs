@@ -431,6 +431,30 @@ fn check_source_refresh() {
 }
 
 fn check_downloads() {
+    if std::env::var("AMP_TEST_HOSTED_DETTATO").as_deref() == Ok("yes") {
+        // No pre-existing weights or engine in this profile. Published
+        // add-ons must use the HTTPS path even when local staging is enabled.
+        let mut f = Fixture::new("native-package");
+        let initial = f.metrics();
+        assert_eq!(initial["downloads"], 0);
+        assert!(initial["workers"].is_null());
+        let mut job = f.request();
+        job.action = super::super::Action::DownloadAndConvert;
+        f.run(job).unwrap();
+        assert_eq!(f.version().status, Status::Complete);
+        assert!(f.version().remote.is_none());
+        f.restart();
+        let hw = f.c.engine_hardware(&f.model, &f.digest).unwrap();
+        assert_eq!(hw.instruments.len(), 74);
+        let library = f.c.store().unwrap().installations(&f.model).unwrap();
+        assert!(hw.worker.unwrap().starts_with(library.root.join("workers")));
+        assert!(library.receipts().unwrap()[0].managed);
+        let usage = f.metrics();
+        assert_eq!(usage["workers"], 1);
+        assert_eq!(usage["downloads"], 1);
+        assert_eq!(usage["audio"], 0);
+        assert_eq!(usage["creates"], 0);
+    }
     for name in ["corrupt", "incompatible", "broken-download", "weights"] {
         if name == "weights" && std::env::var("AMP_TEST_HOSTED_WEIGHTS").as_deref() != Ok("yes") {
             continue;

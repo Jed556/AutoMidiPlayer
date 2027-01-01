@@ -1,6 +1,6 @@
 use super::{
     audio::AudioInfo,
-    wav::{Wav, Waveform},
+    wav::{Wav, Waveform, MODEL_RATE},
     Note, Track, Transcription,
 };
 use serde::Deserialize;
@@ -42,7 +42,7 @@ pub enum TranscriptionError {
     Options(&'static str),
     #[error("model size or SHA-256 mismatch: {0}")]
     Integrity(PathBuf),
-    #[error("could not start the bundled transcription worker at {0}: {1}")]
+    #[error("could not start the transcription worker at {0}: {1}")]
     Start(PathBuf, io::Error),
     #[error("worker failed: {0}")]
     Worker(String),
@@ -60,18 +60,27 @@ type Result<T> = std::result::Result<T, TranscriptionError>;
 pub struct ModelFile {
     pub id: String,
     pub revision: String,
+    engine: String,
+    output_rate: u32,
     path: PathBuf,
     bytes: u64,
     sha256: String,
 }
 
 impl ModelFile {
+    pub fn engine(&self) -> &str {
+        &self.engine
+    }
+
+    pub fn output_rate(&self) -> u32 {
+        self.output_rate
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// Phase 1 reads a local, already installed catalog. Neither executable
-    /// paths nor arguments can be supplied by the manifest.
+    /// The standalone CLI uses only the bundled MuScriptor worker.
     pub fn installed(manifest: &Path, id: Option<&str>) -> Result<Self> {
         let catalog = super::catalog::Catalog::open(manifest).map_err(|e| match e {
             TranscriptionError::Io(ref cause) if cause.kind() == io::ErrorKind::NotFound => {
@@ -85,6 +94,12 @@ impl ModelFile {
             .into_iter()
             .find(|m| m.id == id)
             .ok_or_else(|| TranscriptionError::Manifest(format!("unknown model {id}")))?;
+        if model.engine != "muscriptor.cpp" {
+            return Err(TranscriptionError::Manifest(format!(
+                "the standalone CLI does not support the {} engine",
+                model.engine
+            )));
+        }
         let path = manifest.with_file_name(&model.file_name);
         Self::at_path(&model, path)
     }
@@ -92,15 +107,13 @@ impl ModelFile {
     /// A revision may live in a separate managed directory. Its size and
     /// expected digest stay pinned to this exact catalog entry.
     pub fn at_path(model: &super::catalog::Model, path: PathBuf) -> Result<Self> {
-        if model.engine != "muscriptor.cpp" {
-            let id = &model.id;
-            return Err(TranscriptionError::Manifest(format!(
-                "unsupported engine for {id}"
-            )));
-        }
         Ok(Self {
             id: model.id.clone(),
             revision: model.revision.clone(),
+            engine: model.engine.clone(),
+            output_rate: model.sample_rate().ok_or(TranscriptionError::Options(
+                "unsupported worker sample rate",
+            ))?,
             path,
             bytes: model.bytes,
             sha256: model.sha256.clone(),
@@ -114,6 +127,8 @@ impl ModelFile {
             path,
             id,
             revision,
+            engine: "muscriptor.cpp".into(),
+            output_rate: MODEL_RATE as u32,
             bytes,
             sha256,
         }
@@ -313,9 +328,11 @@ enum Message {
         gpu: bool,
     },
     Note {
+        track: Option<u8>,
         program: u8,
         label: String,
         pitch: u8,
+        velocity: Option<u8>,
         start_us: u64,
         end_us: u64,
     },
@@ -354,9 +371,12 @@ fn read_result(
     let mut input = BufReader::new(input);
     let mut tracks = resume.map(|seed| seed.tracks.clone()).unwrap_or_default();
     let mut slots = BTreeMap::new();
+    let mut indexed = None;
     for (index, track) in tracks.iter().enumerate() {
         if slots.insert(track.program.unwrap_or(128), index).is_some() {
-            return Err(protocol("duplicate resume track"));
+            // Two tracks with the same program can only be addressed by
+            // explicit index, never by the original program-based protocol.
+            indexed = Some(true);
         }
     }
     let mut pending = BTreeMap::<usize, usize>::new();
@@ -387,44 +407,77 @@ fn read_result(
             }
             Message::Paused if loaded && pending.is_empty() => notify(Progress::Paused),
             Message::Note {
+                track,
                 program,
                 label,
                 pitch,
+                velocity,
                 start_us,
                 end_us,
             } if loaded
                 && program <= 128
                 && pitch < 128
+                && velocity.is_none_or(|v| (1..=127).contains(&v))
                 && start_us < end_us
-                && !label.is_empty()
+                && !label.trim().is_empty()
+                && label.chars().count() <= 200
+                && !label.chars().any(char::is_control)
                 && end_us <= duration_us + 5_000_000 =>
             {
-                let index = *slots.entry(program).or_insert_with(|| {
-                    let name = label
-                        .split('_')
-                        .map(|part| {
-                            let mut s = part.to_owned();
-                            if let Some(c) = s.get_mut(..1) {
-                                c.make_ascii_uppercase();
-                            }
-                            s
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" ");
+                let explicit = track.is_some();
+                if indexed
+                    .replace(explicit)
+                    .is_some_and(|prior| prior != explicit)
+                {
+                    return Err(protocol("worker changed track addressing"));
+                }
+                let index = match track {
+                    Some(n) => usize::from(n),
+                    None => *slots.entry(program).or_insert(tracks.len()),
+                };
+                let program = (program != 128).then_some(program);
+                if index > tracks.len() || (explicit && start_us >= duration_us) {
+                    return Err(protocol("invalid worker track index or note start"));
+                }
+                if index == tracks.len() {
+                    let name = if explicit {
+                        label
+                    } else {
+                        label
+                            .split('_')
+                            .map(|part| {
+                                let mut s = part.to_owned();
+                                if let Some(c) = s.get_mut(..1) {
+                                    c.make_ascii_uppercase();
+                                }
+                                s
+                            })
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    };
                     tracks.push(Track {
                         name,
-                        program: (program != 128).then_some(program),
+                        program,
                         notes: Vec::new(),
                     });
-                    tracks.len() - 1
-                });
+                } else if explicit
+                    && (tracks[index].program != program || tracks[index].name != label)
+                {
+                    return Err(protocol("worker changed track name or program"));
+                }
                 let track = &mut tracks[index];
                 pending.entry(index).or_insert(track.notes.len());
                 track.notes.push(Note {
                     start_us,
-                    end_us,
+                    // The resampled frame count can extend very slightly
+                    // beyond the source. Preserve legacy MuScriptor timing.
+                    end_us: if explicit {
+                        end_us.min(duration_us)
+                    } else {
+                        end_us
+                    },
                     pitch,
-                    velocity: None,
+                    velocity,
                 });
                 count += 1;
             }
@@ -493,6 +546,11 @@ pub fn transcribe(
     cancel: &AtomicBool,
     notify: impl FnMut(Progress) + Send,
 ) -> Result<(Transcription, Waveform)> {
+    if job.model.engine() != "muscriptor.cpp" || u64::from(job.model.output_rate()) != MODEL_RATE {
+        return Err(TranscriptionError::Options(
+            "the bundled worker requires a 16 kHz MuScriptor model",
+        ));
+    }
     transcribe_with_worker(&installed_worker()?, job, cancel, notify)
 }
 

@@ -6,7 +6,7 @@ use amp_core::transcription::{
 use devices::{Hardware, Processing};
 use drafts::{Draft, Status, Version};
 use jobs::{Action, Request};
-use models::Revision;
+use models::{Official, Revision};
 use network::Download;
 use sha2::{Digest, Sha256};
 use std::sync::atomic::AtomicUsize;
@@ -18,8 +18,8 @@ fn service() -> (tempfile::TempDir, Converter) {
     (temp, c)
 }
 
-fn manifest() -> Vec<u8> {
-    include_bytes!("default-manifest.json").to_vec()
+async fn manifest(source: Official) -> Result<Vec<u8>> {
+    Ok(source.seed().to_vec())
 }
 
 fn model(store: &Store, rev: &str, bytes: &[u8]) -> Model {
@@ -84,9 +84,9 @@ fn use_daily_catalog_checks(c: &Converter) {
 fn catalog_checks_every_visit_by_default_and_respects_daily_across_restarts() {
     let (temp, c) = service();
     let calls = AtomicUsize::new(0);
-    let get = || async {
+    let get = |source| {
         calls.fetch_add(1, Ordering::Relaxed);
-        Ok(manifest())
+        manifest(source)
     };
     let time = 1000;
     assert_eq!(snapshot(&c.store().unwrap())["defaultModel"], "medium");
@@ -100,8 +100,8 @@ fn catalog_checks_every_visit_by_default_and_respects_daily_across_restarts() {
     assert!(!block_on(reopened.refresh(time + DAY.as_secs() - 1, false, get)).unwrap());
     assert!(block_on(reopened.refresh(time + DAY.as_secs(), false, get)).unwrap());
     assert!(block_on(reopened.refresh(time + DAY.as_secs() + 1, true, get)).unwrap());
-    assert_eq!(calls.load(Ordering::Relaxed), 4);
-    let root = temp.path().join("Models/Default");
+    assert_eq!(calls.load(Ordering::Relaxed), 8);
+    let root = temp.path().join("Models/MuScriptor");
     assert!(root.join("manifest.json").is_file());
     assert_eq!(fs::read_dir(root).unwrap().count(), 2);
     assert!(reopened.progress().unwrap().is_none());
@@ -112,18 +112,26 @@ fn simultaneous_refresh_and_interrupted_checks_keep_the_last_catalog() {
     let (temp, c) = service();
     use_daily_catalog_checks(&c);
     let root = c.store().unwrap().model_dir().unwrap();
-    let original = c.store().unwrap().catalog().unwrap();
+    let original = Official::MuScriptor.catalog(&c.store().unwrap()).unwrap();
     let mut next = original.clone();
     next.version = "0.1.3".into();
-    block_on(c.refresh(200, true, || async {
-        assert!(
-            !c.refresh(200, true, || async { panic!("duplicate request") })
-                .await?
-        );
-        serde_json::to_vec(&next).map_err(|e| e.to_string())
+    block_on(c.refresh(200, true, |source| {
+        let c = &c;
+        let next = &next;
+        async move {
+            assert!(
+                !c.refresh(200, true, |_| async { panic!("duplicate request") })
+                    .await?
+            );
+            if source == Official::Dettato {
+                return manifest(source).await;
+            }
+            serde_json::to_vec(next).map_err(|e| e.to_string())
+        }
     }))
     .unwrap();
-    let good = fs::read(root.join("manifest.json")).unwrap();
+    let good = serde_json::to_vec(&next).unwrap();
+    let cached = fs::read(root.join("manifest.json")).unwrap();
     let mut incompatible = next.clone();
     incompatible.protocol_version = 2;
     let mut wrong = next.clone();
@@ -133,44 +141,62 @@ fn simultaneous_refresh_and_interrupted_checks_keep_the_last_catalog() {
         Ok(vec![1, 2]),
         Ok(serde_json::to_vec(&incompatible).unwrap()),
         Ok(serde_json::to_vec(&wrong).unwrap()),
-        Ok(manifest()),
+        Ok(Official::MuScriptor.seed().to_vec()),
     ] {
-        assert!(block_on(c.refresh(300, true, || async { attempt })).is_err());
-        assert_eq!(fs::read(root.join("manifest.json")).unwrap(), good);
+        assert!(block_on(c.refresh(300, true, |_| async { attempt.clone() })).is_err());
+        assert_eq!(fs::read(root.join("manifest.json")).unwrap(), cached);
     }
     // The latest failed attempt must override the earlier successful check.
-    assert!(block_on(c.refresh(301, false, || async { Ok(good.clone()) })).unwrap());
-    assert!(c.store().unwrap().begin_check(600, true).unwrap());
+    assert!(
+        block_on(c.refresh(301, false, |source| std::future::ready(Ok(
+            if source == Official::MuScriptor {
+                good.clone()
+            } else {
+                source.seed().to_vec()
+            }
+        ))))
+        .unwrap()
+    );
+    assert!(Official::MuScriptor
+        .begin_check(&c.store().unwrap(), 600, true)
+        .unwrap());
     let restarted = Converter::new(temp.path().into());
     use_daily_catalog_checks(&restarted);
     assert_eq!(
-        restarted.store().unwrap().catalog().unwrap().version,
+        Official::MuScriptor
+            .catalog(&restarted.store().unwrap())
+            .unwrap()
+            .version,
         "0.1.3"
     );
-    assert!(block_on(restarted.refresh(601, false, || async { Ok(good) })).unwrap());
-    assert!(!block_on(restarted.refresh(602, false, || async { panic!("duplicate") })).unwrap());
+    assert!(block_on(restarted.refresh(601, false, |source| {
+        assert_eq!(source, Official::MuScriptor);
+        std::future::ready(Ok(good.clone()))
+    }))
+    .unwrap());
+    assert!(!block_on(restarted.refresh(602, false, |_| async { panic!("duplicate") })).unwrap());
 }
 
 #[test]
 fn failed_catalog_check_retries_on_reopen_then_caches_the_success() {
     let (temp, c) = service();
     use_daily_catalog_checks(&c);
-    assert!(block_on(c.refresh(100, false, || async { Err("offline".into()) })).is_err());
+    assert!(block_on(c.refresh(100, false, |_| async { Err("offline".into()) })).is_err());
     assert_eq!(
         snapshot(&c.store().unwrap())["choices"]
             .as_array()
             .unwrap()
             .len(),
-        3
+        4
     );
     let reopened = Converter::new(temp.path().into());
     use_daily_catalog_checks(&reopened);
-    assert!(block_on(reopened.refresh(110, false, || async { Ok(manifest()) })).unwrap());
+    assert!(block_on(reopened.refresh(110, false, manifest)).unwrap());
     let check = &snapshot(&reopened.store().unwrap())["check"];
     assert_eq!(check["lastAttempt"], 110);
     assert_eq!(check["lastSuccess"], 110);
     assert!(check["error"].is_null());
-    assert!(!block_on(reopened.refresh(111, false, || async { panic!("duplicate") })).unwrap());
+    assert!(!block_on(reopened.refresh(111, false, |_| async { panic!("duplicate") })).unwrap());
 }
 
 #[test]
@@ -179,8 +205,8 @@ fn catalog_interval_changes_apply_to_the_last_success_and_keep_manual_refresh_av
     let set = |value| {
         c.configure(&serde_json::json!({"midiTranscription":{"catalogRefreshInterval":value}}));
     };
-    let get = || async { Ok(manifest()) };
-    let skip = || async { panic!("unexpected request") };
+    let get = manifest;
+    let skip = |_| async { panic!("unexpected request") };
     set("manual");
     assert!(!block_on(c.refresh(100, false, skip)).unwrap());
     assert!(block_on(c.refresh(100, true, get)).unwrap());
@@ -193,7 +219,7 @@ fn catalog_interval_changes_apply_to_the_last_success_and_keep_manual_refresh_av
     assert!(block_on(c.refresh(3701, false, get)).unwrap());
     // A forced request can fail in the same second as a successful check.
     set("manual");
-    assert!(block_on(c.refresh(3701, true, || async { Err("offline".into()) })).is_err());
+    assert!(block_on(c.refresh(3701, true, |_| async { Err("offline".into()) })).is_err());
     assert!(!block_on(c.refresh(3702, false, skip)).unwrap());
     set("daily");
     assert!(block_on(c.refresh(3702, false, get)).unwrap());
@@ -205,7 +231,7 @@ fn catalog_interval_changes_apply_to_the_last_success_and_keep_manual_refresh_av
 
 #[test]
 fn separate_release_and_weight_redirect_rules() {
-    for url in ["https://github.com/Jed556/amp-model-default/releases/latest/download/manifest.json",
+    for url in [Official::MuScriptor.url(), Official::Dettato.url(),
         "https://release-assets.githubusercontent.com/github-production-release-asset/1?token=fixture"] {
         assert!(network::allowed(url,true));
         assert!(network::allowed(url,false));
@@ -273,7 +299,7 @@ fn interrupt_or_corrupt_a_download_then_install_and_delete_only_medium() {
         .delete("medium", &medium.sha256, &HashSet::new())
         .unwrap();
     assert!(!path.exists());
-    assert_eq!(snapshot(&store)["choices"].as_array().unwrap().len(), 3);
+    assert_eq!(snapshot(&store)["choices"].as_array().unwrap().len(), 4);
     assert!(root.join("manifest.json").is_file());
 }
 
@@ -283,7 +309,7 @@ fn a_replaced_or_user_managed_file_is_never_deleted() {
     let store = c.store().unwrap();
     let root = store.model_dir().unwrap();
     let medium = model(&store, "v1", b"manual");
-    let mut catalog = store.catalog().unwrap();
+    let mut catalog = Official::MuScriptor.catalog(&store).unwrap();
     catalog.models[1] = medium.clone();
     write(&root.join("manifest.json"), &catalog).unwrap();
     let local = root.join(&medium.file_name);
@@ -377,11 +403,11 @@ fn exact_revisions_are_pinned_across_drafts_and_survive_failed_updates() {
             .unwrap();
         keys.push(key);
     }
-    let mut updated = store.catalog().unwrap();
+    let mut updated = Official::MuScriptor.catalog(&store).unwrap();
     updated.models[1] = next.clone();
     updated.version = "0.2.0".into();
-    store
-        .finish_check(Ok(serde_json::to_vec(&updated).unwrap()))
+    Official::MuScriptor
+        .finish_check(&store, Ok(serde_json::to_vec(&updated).unwrap()))
         .unwrap();
     let choice = &snapshot(&store)["choices"][1];
     assert_eq!(choice["update"], true);
@@ -684,3 +710,109 @@ fn real_desktop_conversion_uses_only_the_linked_file_and_saved_model() {
 
 #[path = "recovery_tests.rs"]
 mod recovery_tests;
+
+#[test]
+fn existing_default_files_move_together_and_instrument_lists_stay_in_the_worker() {
+    let (profile, c) = service();
+    let old = dir(profile.path(), &["Models", "Default"]).unwrap();
+    fs::write(old.join("keep.txt"), b"mine").unwrap();
+    let store = c.store().unwrap();
+    let models = store.catalog().unwrap();
+    let root = store.model_dir().unwrap();
+    assert_eq!(root, profile.path().join("Models/MuScriptor"));
+    assert_eq!(fs::read(root.join("keep.txt")).unwrap(), b"mine");
+    assert!(!old.exists());
+    let other = store.installations("dettato").unwrap().root;
+    assert_eq!(
+        Catalog::open(&root.join("manifest.json"))
+            .unwrap()
+            .models
+            .len(),
+        3
+    );
+    assert_eq!(
+        Catalog::open(&other.join("manifest.json"))
+            .unwrap()
+            .models
+            .len(),
+        1
+    );
+    assert!(models.models.iter().all(|m| m.instruments.is_all()));
+    assert_eq!(models.models[3].sample_rate(), Some(44100));
+    assert_eq!(models.models[0].sample_rate(), Some(16000));
+    assert_eq!(
+        models
+            .models
+            .iter()
+            .map(|m| m.name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "MuScriptor Small",
+            "MuScriptor Medium",
+            "MuScriptor Large",
+            "dettato"
+        ]
+    );
+}
+
+#[test]
+fn default_repositories_update_independently_and_never_replace_each_other() {
+    let (_temp, c) = service();
+    use_daily_catalog_checks(&c);
+    let mut de = Catalog::parse(Official::Dettato.seed()).unwrap();
+    de.version = "1.2.0".into();
+    let update = |source| {
+        std::future::ready(match source {
+            Official::MuScriptor => Err("offline".into()),
+            Official::Dettato => Ok(serde_json::to_vec(&de).unwrap()),
+        })
+    };
+    assert!(block_on(c.refresh(100, false, update)).is_err());
+    assert_eq!(
+        Official::Dettato
+            .catalog(&c.store().unwrap())
+            .unwrap()
+            .version,
+        "1.2.0"
+    );
+    assert!(block_on(c.refresh(101, false, |source| {
+        assert_eq!(source, Official::MuScriptor);
+        manifest(source)
+    }))
+    .unwrap());
+    assert!(snapshot(&c.store().unwrap())["check"]["error"].is_null());
+    assert!(block_on(c.refresh(102, true, |_| manifest(Official::MuScriptor))).is_err());
+    let store = c.store().unwrap();
+    assert_eq!(Official::Dettato.catalog(&store).unwrap().version, "1.2.0");
+    assert_eq!(store.catalog().unwrap().models[3].id, "dettato");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn staging_one_addon_preserves_its_release_cache_and_refreshes_the_other() {
+    let (profile, c) = service();
+    let source = Official::Dettato;
+    let mut staged = Catalog::parse(source.seed()).unwrap();
+    staged.version = "5.2.1".into();
+    fs::write(
+        profile.path().join("dettato.json"),
+        serde_json::to_vec(&staged).unwrap(),
+    )
+    .unwrap();
+    c.store().unwrap().local_catalogs = Some(profile.path().to_owned());
+    assert!(block_on(c.refresh(123, true, |remote| {
+        assert_eq!(remote, Official::MuScriptor);
+        manifest(remote)
+    }))
+    .unwrap());
+    let mut store = c.store().unwrap();
+    assert_eq!(source.catalog(&store).unwrap().version, staged.version);
+    let root = store.installations("dettato").unwrap().root;
+    assert!(root.join("manifest.json").is_file());
+    assert!(!root.join("last-check.json").exists());
+    store.local_catalogs = None;
+    assert_eq!(
+        source.catalog(&store).unwrap().version,
+        Catalog::parse(source.seed()).unwrap().version
+    );
+}

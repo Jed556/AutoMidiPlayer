@@ -208,6 +208,58 @@ test('Adaptive sees page entry, hiding, return and leaving independently of play
   assert.deepEqual(changes, [true, false, true, false]);
 });
 
+test('the picker uses the selected worker and ignores a late response from the previous engine', async () => {
+  const probes = [];
+  const { store, state, choice } = await harness({
+    hardware: (id, digest) => new Promise(resolve => probes.push({ id, digest, resolve })),
+  });
+  const model = (id, engine, sha256) => ({
+    id, engine, sha256, instruments: 'all', capabilities: { instrumentTargeting: true },
+  });
+  const ms = model('medium', 'muscriptor.cpp', 'm'.repeat(64));
+  const de = model('dettato', 'dettato.cpp', 'd'.repeat(64));
+  Object.assign(choice, { entry: ms, installed: { model: ms } });
+  state.models.choices.push({ entry: de, installed: { model: de } });
+  await store.reload();
+  assert.equal(probes[0].id, 'medium');
+  store.chooseModel('dettato');
+  assert.equal(probes[1].id, 'dettato');
+  assert.equal(probes[1].digest, de.sha256);
+  assert.deepEqual(store.targets, []);
+  probes[1].resolve({ instruments: ['piano', 'drums'] });
+  await Promise.resolve();
+  probes[0].resolve({ instruments: ['acoustic_piano'] });
+  await Promise.resolve();
+  assert.deepEqual(store.targets, ['piano', 'drums']);
+  store.manualTargets = true;
+  store.instruments = ['drums'];
+  store.chooseModel('medium');
+  assert.equal(store.manualTargets, false);
+  assert.deepEqual([...store.instruments], []);
+  probes[2].resolve({ instruments: ['acoustic_piano'] });
+  await Promise.resolve();
+  assert.deepEqual(store.targets, ['acoustic_piano']);
+});
+
+test('all waits for the correct add-on while a declared subset is available before installation', async () => {
+  const { store, state } = await harness({ hardware: async () => ({ instruments: ['acoustic_piano'] }) });
+  const entry = { id: 'dettato', engine: 'dettato.cpp', sha256: 'd'.repeat(64), instruments: 'all',
+    capabilities: { instrumentTargeting: true } };
+  state.models.choices.push({ entry, installed: null });
+  await store.reload();
+  store.chooseModel('dettato');
+  await store.detect();
+  assert.deepEqual(store.targets, []);
+  assert.equal(store.awaitingWorker, true);
+  entry.instruments = ['violin', 'drums'];
+  await store.reload();
+  assert.deepEqual(store.targets, ['violin', 'drums']);
+  assert.equal(store.awaitingWorker, false);
+  entry.capabilities.instrumentTargeting = false;
+  await store.reload();
+  assert.deepEqual(store.targets, []);
+});
+
 test('Converter primes only selected local weights without downloading or starting a job', async t => {
   const hints = [];
   const { store, state, choice, calls } = await harness({ prepare: async selection => hints.push(selection) });
@@ -969,7 +1021,7 @@ test('checkboxes show the resting close icon immediately with reduced motion', (
   assert.equal(icons[0].duration, 0);
 });
 
-const { models: defaultModels } = JSON.parse(readFileSync(new URL('../src-tauri/src/converter/default-manifest.json', import.meta.url), 'utf8'));
+const { models: defaultModels } = JSON.parse(readFileSync(new URL('../src-tauri/src/converter/models/muscriptor-manifest.json', import.meta.url), 'utf8'));
 
 function loadModelRequirements(t) {
   return loadControl('Converter/ModelRequirements.svelte', {
@@ -996,7 +1048,8 @@ test('version details summarize manual instruments and distinguish automatic and
   assert.equal(details({ model: null, device: '' }), '2273 notes');
 });
 
-test('model requirements start collapsed and compare both hardware tiers for every Default model', () => {
+test('model requirements start collapsed and compare both hardware tiers for each MuScriptor model', () => {
+  const estimates = defaultModels.filter(model => model.engine === 'muscriptor.cpp');
   for (const locale of [enUS, zhCN]) {
     const t = translateWith(locale);
     const { body } = render(loadModelRequirements(t));
@@ -1005,8 +1058,8 @@ test('model requirements start collapsed and compare both hardware tiers for eve
     assert.match(body, /\binert\b[\s\S]*<table/);
     assert.ok(body.includes(locale.converter.minimum) && body.includes(locale.converter.recommended));
     const rows = body.match(/<tr\b[^>]*>\s*<th scope="row"[\s\S]*?<\/tr>/g);
-    assert.equal(rows.length, defaultModels.length);
-    for (const { name, bytes } of defaultModels) {
+    assert.equal(rows.length, estimates.length);
+    for (const { name, bytes } of estimates) {
       const row = rows.find(row => row.includes(name));
       assert.ok(row.includes(presentation.modelSize(bytes)));
       assert.equal(row.match(/<td\b/g).length, 2);

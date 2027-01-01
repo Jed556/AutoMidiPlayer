@@ -1,6 +1,6 @@
 [package]
 name = "auto-midi-player"
-version = "8.45.11"
+version = "8.46.0"
 description = "MIDI auto player for games"
 authors = ["Jed556 <jguiriba11@gmail.com>"]
 license = "GPL-3.0-or-later"
@@ -23,13 +23,15 @@ tauri-build = { version = "2.7.3", features = [] }
 
 [dependencies]
 sha2 = "0.11"
+ring = "0.17"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 semver = "1"
 base64 = "0.23"
 getrandom = "0.4"
 cookie = "0.18"
 url = "2"
 zeroize = "1"
-tokio = { version = "1", features = ["sync", "time"] }
+tokio = { version = "1", features = ["sync", "time", "macros"] }
 keyring = { version = "3.6.3", default-features = false, features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 tempfile = "3"
 urlencoding = "2"
@@ -59,7 +61,6 @@ webview2-com = "0.39.1"
 # Match the Interface trait implemented by webview2-com's generated types.
 webview2-windows-core = { package = "windows-core", version = "0.62" }
 windows-sys = { version = "0.101", features = ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_Security", "Win32_System_Memory", "Win32_System_Registry"] }
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "3", features = ["v2_16"] }

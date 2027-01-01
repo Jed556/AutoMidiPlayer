@@ -6,6 +6,7 @@ mod drafts;
 mod jobs;
 mod models;
 mod network;
+mod packages;
 mod protection;
 mod published;
 mod recovery;
@@ -110,6 +111,8 @@ fn hex(digest: &[u8]) -> String {
 
 struct Store {
     root: PathBuf,
+    #[cfg(debug_assertions)]
+    local_catalogs: Option<PathBuf>,
     catalog_refresh: RefreshInterval,
 }
 
@@ -175,6 +178,8 @@ impl Converter {
             offer: Mutex::new(None),
             store: Mutex::new(Store {
                 root,
+                #[cfg(debug_assertions)]
+                local_catalogs: (!cfg!(test)).then(packages::staged),
                 catalog_refresh: RefreshInterval::default(),
             }),
             refreshing: AtomicBool::new(false),
@@ -228,7 +233,7 @@ impl Converter {
 
     async fn refresh<F, Fut>(&self, now: u64, manual: bool, fetch: F) -> Result<bool>
     where
-        F: FnOnce() -> Fut,
+        F: Fn(models::Official) -> Fut,
         Fut: std::future::Future<Output = Result<Vec<u8>>>,
     {
         struct Guard<'a>(&'a AtomicBool);
@@ -241,14 +246,33 @@ impl Converter {
             return Ok(false);
         }
         let _guard = Guard(&self.0.refreshing);
-        let c = self.clone();
-        if !background(move || c.store()?.begin_check(now, manual)).await? {
-            return Ok(false);
-        }
-        let bytes = fetch().await;
-        let c = self.clone();
-        background(move || c.store()?.finish_check(bytes)).await?;
-        Ok(true)
+        let fetch = &fetch;
+        let check = |source: models::Official| async move {
+            let c = self.clone();
+            if !background(move || {
+                let store = c.store()?;
+                source.begin_check(&store, now, manual)
+            })
+            .await?
+            {
+                return Ok(false);
+            }
+            let bytes = fetch(source).await;
+            let c = self.clone();
+            background(move || {
+                let store = c.store()?;
+                source.finish_check(&store, bytes)
+            })
+            .await
+            .map_err(|e| format!("{}: {e}", source.id()))?;
+            Ok::<bool, String>(true)
+        };
+        // Run both to completion even when the other publisher is offline.
+        let (ms, de) = tokio::join!(
+            check(models::Official::MuScriptor),
+            check(models::Official::Dettato)
+        );
+        Ok(ms? | de?)
     }
 
     fn import(&self, paths: Vec<PathBuf>) -> drafts::Import {
@@ -549,9 +573,18 @@ pub fn converter_visibility(service: State<'_, Converter>, visible: bool) {
 }
 
 #[tauri::command]
-pub async fn converter_hardware(service: State<'_, Converter>) -> Result<devices::Hardware> {
+pub async fn converter_hardware(
+    service: State<'_, Converter>,
+    model_id: Option<String>,
+    sha256: Option<String>,
+) -> Result<devices::Hardware> {
     let c = service.inner().clone();
-    background(move || Ok(c.0.startup.hardware.detect())).await
+    background(move || match (model_id, sha256) {
+        (Some(key), Some(digest)) => c.engine_hardware(&key, &digest),
+        (None, None) => Ok(c.0.startup.hardware.detect()),
+        _ => Err("Select a model revision first.".into()),
+    })
+    .await
 }
 
 #[tauri::command]

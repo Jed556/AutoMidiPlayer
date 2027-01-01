@@ -12,7 +12,7 @@ use std::{
 
 pub fn worker() -> Result<PathBuf> {
     // Exercise an extracted installer or ZIP in the opt-in desktop tests.
-    // Shipping builds only ever launch the fixed sibling of the running app.
+    // The bundled worker remains available for legacy and linked MuScriptor files.
     #[cfg(test)]
     if let Some(root) = std::env::var_os("AMP_PACKAGED_CONVERTER_DIR") {
         let worker =
@@ -86,12 +86,22 @@ impl Cache {
         let available = thread::available_parallelism()
             .map(NonZeroUsize::get)
             .unwrap_or(1);
-        let result =
-            worker().and_then(|path| self.probe(path, available, |path| query(path, "--runtime")));
+        let result = worker()
+            .and_then(|path| self.probe(path, available, |path| query(path, "--runtime")))
+            .and_then(|hw| hw.for_model("muscriptor.cpp", true, &[]));
         result.unwrap_or_else(|message| Hardware {
             warning: Some(message),
             ..Hardware::from_output("", "", available)
         })
+    }
+
+    pub(super) fn for_package(&self, worker: super::packages::VerifiedWorker) -> Result<Hardware> {
+        let n = thread::available_parallelism()
+            .map(NonZeroUsize::get)
+            .unwrap_or(1);
+        let mut hardware = self.probe(worker.path.clone(), n, |path| query(path, "--runtime"))?;
+        hardware.guard = Some(std::sync::Arc::new(worker));
+        Ok(hardware)
     }
 
     fn probe(
@@ -122,9 +132,9 @@ impl Cache {
             .split_ascii_whitespace()
             .collect::<Vec<_>>();
         let devices = lines.collect::<Vec<_>>();
-        if !id.starts_with("muscriptor/")
-            || !id.ends_with("/amp-2")
-            || names.is_empty()
+        if !id.ends_with("/amp-2")
+            || id.split('/').count() != 3
+            || id.split('/').any(str::is_empty)
             || !devices
                 .iter()
                 .any(|line| line.split("  ").nth(1) == Some("CPU"))
@@ -132,6 +142,9 @@ impl Cache {
             return Err("Update AMP’s transcription worker before converting.".into());
         }
         let mut hardware = Hardware::from_output(&devices.join("\n"), &names.join("\n"), available);
+        if !amp_core::transcription::catalog::valid_targets(&hardware.instruments) {
+            return Err("Invalid worker instrument list.".into());
+        }
         hardware.engine = id.to_owned();
         hardware.worker = Some(path);
         if let Some(stamp) = stamp {
@@ -157,6 +170,8 @@ pub struct Hardware {
     pub(super) worker: Option<PathBuf>,
     #[serde(skip)]
     pub(super) engine: String,
+    #[serde(skip)]
+    pub(super) guard: Option<std::sync::Arc<super::packages::VerifiedWorker>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -209,6 +224,31 @@ fn compatible(backend: &str) -> bool {
 }
 
 impl Hardware {
+    pub(super) fn for_model(
+        mut self,
+        engine: &str,
+        targeting: bool,
+        names: &[String],
+    ) -> Result<Self> {
+        let expected = engine.strip_suffix(".cpp").unwrap_or(engine);
+        if self.engine.split('/').next() != Some(expected) {
+            return Err("The installed engine does not match the selected model.".into());
+        }
+        if !targeting {
+            self.instruments.clear();
+        } else {
+            if self.instruments.is_empty()
+                || names.iter().any(|name| !self.instruments.contains(name))
+            {
+                return Err("The model and worker disagree about supported instruments.".into());
+            }
+            if !names.is_empty() {
+                self.instruments = names.to_vec();
+            }
+        }
+        Ok(self)
+    }
+
     #[cfg(test)]
     pub fn detect() -> Self {
         Cache::default().detect()
@@ -258,6 +298,7 @@ impl Hardware {
             warning: None,
             worker: None,
             engine: String::new(),
+            guard: None,
         }
     }
 

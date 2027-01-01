@@ -1,6 +1,6 @@
 //! One source clock for waveform analysis, preview and model input. Only the
 //! selected audio track is decoded. No temporary PCM file or video decoder.
-use super::wav::{Resampler, Wav, MAX_CHANNELS, MAX_DURATION, MODEL_RATE};
+use super::wav::{Resampler, Wav, MAX_CHANNELS, MAX_DURATION, MODEL_RATE, SAMPLE_RATES};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
@@ -100,7 +100,7 @@ impl<'scope> PcmEncoder<'scope> {
             .name("amp-audio-prepare".into())
             .spawn_scoped(scope, move || {
                 let mut pcm = Vec::new();
-                let mut filter = Resampler::new(rate);
+                let mut filter = Resampler::new(rate, MODEL_RATE);
                 for block in blocks {
                     filter.push_interleaved(&block, channels);
                     filter.encode(false, &mut pcm);
@@ -496,7 +496,7 @@ impl AudioReader {
                 .decode(&packet)
                 .map_err(|e| invalid(format!("Could not decode audio. {e}")))?;
             let (rate, channels) = (audio.spec().rate(), audio.spec().channels().count());
-            if !(4_000..=384_000).contains(&rate)
+            if !SAMPLE_RATES.contains(&rate)
                 || !(1..=MAX_CHANNELS as usize).contains(&channels)
                 || self.rate != 0 && (rate, channels) != (self.rate, self.channels)
             {

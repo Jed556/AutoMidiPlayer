@@ -4,11 +4,18 @@
 
 Choose **Transcribe** below Studio, then **Open Audio**, or drop recordings anywhere in AMP. Mixed drops send MIDI and Guitar Pro files to Songs and preserve the target playlist. Each supported recording opens as a linked draft. Keep the source file available at its original path.
 
-Desktop packages include the local worker and a catalog. Model weights download separately. Use a recording you own or have permission to transcribe. See **About → Licenses → AI Models** for each model’s attribution and terms, including the Default models’ noncommercial license.
+AMP includes an offline model catalog and a bundled MuScriptor fallback for linked GGUF files and older installations. The first download installs the selected weights and a signed worker for your platform. After installation, recordings stay on your device and both default add-ons work offline. Use recordings you own or have permission to transcribe. See **About → Licenses → AI Models** for the noncommercial MuScriptor terms and the Apache 2.0 notice for dettato.
 
 The desktop decoder accepts MP3, WAV, AIFF, FLAC, Ogg Vorbis, Ogg Opus, AAC, M4A (AAC or ALAC) and WebM with Vorbis or Opus audio. WebM video frames are skipped. Opening a file never starts inference.
 
-**Models** lists Small, Medium (default) and Large. Click a name to choose a model, the download icon to install it, or the trash icon to remove an AMP-managed installation. A highlighted row marks the selection. **Download & Transcribe** installs the selected model and starts transcribing. If the model is already installed, choose **Transcribe**. Leave automatic instrument detection on or select the instruments to look for. The native job continues when you leave the page.
+Open **Models** to choose **MuScriptor Small**, **MuScriptor Medium** (default), **MuScriptor Large** or **dettato**. Click the download icon to install a model or the trash icon to remove a managed installation. **Download & Transcribe** installs the selected model and starts transcribing. If already installed, choose **Transcribe**. Leave automatic instrument detection on or select instruments from the installed worker’s list. The native job continues when you leave the page.
+
+| Model | Audio sent to the worker | Review and controls |
+| --- | --- | --- |
+| MuScriptor Small, Medium and Large | 16 kHz mono | Listen as notes arrive. Pause, continue across restarts or stop the job. |
+| [dettato](https://github.com/kobimusic/dettato) | 44.1 kHz mono | Review all tracks together at completion. Stop is available during transcription. |
+
+For drum detection with dettato, use a recording made at **40 kHz or higher**. AMP passes the original decoded sample rate along with the resampled audio so the worker can skip the drum model for lower-rate recordings. Pitched instruments still work.
 
 On your first visit, the **Local AI transcription** dialog lets you check **Model requirements** or open **MIDI Transcription** settings. **Auto** uses a compatible GPU when available and the CPU otherwise. Click **Proceed** to continue. To see the reminder once per session, uncheck **Never show this again** first. You can turn it back on in **Settings → Alerts**.
 
@@ -18,7 +25,7 @@ Reopening unfinished work prepares the saved model revision and processing devic
 
 ### Pause, continue and recover a draft
 
-Use **Pause** beside the model picker to pause transcription. The player’s **Pause** button only pauses listening. Local models keep the notes already shown and interrupt the unfinished section. **Continue** picks up from the last saved update, or from the beginning if you paused before the first update. A manual pause stays paused until you continue it, even after starting AMP again.
+For a model that supports pausing, use **Pause** beside the model picker. The player’s **Pause** button only pauses listening. MuScriptor keeps the notes already shown and interrupts the unfinished section. **Continue** picks up from the last saved update, or from the beginning if you paused before the first update. A manual pause stays paused until you continue it, even after starting AMP again.
 
 - AMP runs one transcription at a time. You can browse any draft while another runs. To switch jobs, choose whether to pause the current version or return to it. A job without recovery needs to stop before another can start. **Stop** discards the unfinished result after confirmation. Earlier versions keep their notes and Save selections.
 - After an interruption, select the draft and version and choose **Continue**. AMP may redo an incomplete step. You can start a **New version** with different settings and keep the existing one.
@@ -101,22 +108,22 @@ Combine starts with each version’s **Save** choices. Keep tracks from at least
 - **About → Licenses → AI Models** lists the attribution, source and full terms for each default model, even offline.
 - **Settings → MIDI Transcription** controls the processing device and CPU thread limit. Auto uses half the available logical processors, with a minimum of one. Manual thread counts are capped at the current machine's capacity.
 - **Settings → Storage → Delete Models** shows how much space you can free before you confirm. AMP removes downloaded models and keeps drafts, manually added files and models needed for unfinished transcriptions. The storage chart includes everything in the Models folder, so some usage can remain.
-- AMP reads `Models/Default/manifest.json` under app data, starting with a bundled catalog when needed. Checking a catalog fetches metadata only. An unavailable or incompatible release leaves the last working catalog usable.
-- By default, AMP checks the Default catalog and published model add-ons every time you open **Transcription**. Under **Settings → MIDI Transcription → Model catalog refresh interval**, you can also choose every 10 minutes, hourly, daily, weekly or **Manual only**. If the interval expires while the page is open, AMP waits until your next visit.
+- AMP stores the two catalogs independently under `Models/MuScriptor/` and `Models/dettato/`. Each contains a `manifest.json` and the engine’s installed files. When the MuScriptor folder is absent, AMP moves a previous `Models/Default/` installation into it. The three MuScriptor sizes share a worker. A catalog refresh fetches only metadata and keeps the previous catalog on failure.
+- By default, AMP checks both built-in catalogs and any published model add-ons every time you open **Transcription**. Under **Settings → MIDI Transcription → Model catalog refresh interval**, you can also choose every 10 minutes, hourly, daily, weekly or **Manual only**. If the interval expires while the page is open, AMP waits until your next visit.
 - Each catalog starts its own wait after a successful check. If a check fails, AMP retries that catalog the next time you open **Transcription**, unless you selected **Manual only**. Use **Models → Refresh now** to check immediately with any setting.
-- Before installing model weights, AMP checks their length and SHA-256. It keeps revisions referenced by unfinished transcriptions. A matching file copied under its original catalog filename is verified in the background and stays user-managed. AMP never deletes those files.
+- AMP checks the size and SHA-256 of the weights, the worker ZIP and the extracted worker. A downloaded worker must be signed by a trusted publisher. AMP verifies the executable again before launch. It keeps revisions referenced by unfinished transcriptions. A matching file copied under its original catalog filename is verified in the background and stays user-managed.
 
 ### Local model add-ons
 
-Open **Transcription → Models → Add Custom**. A local add-on works independently of the Default catalog. Choose the model you want and press **Transcribe** when ready.
+Open **Transcription → Models → Add Custom**. Local add-ons work independently of the built-in catalogs. Choose the model you want and press **Transcribe** when ready.
 
-- **Choose file** links a standalone MuScriptor v1 GGUF or a JSON manifest. **Choose folder** opens its `manifest.json`. File entries name weights alongside the manifest. AMP checks compatibility, size and the declared SHA-256. A standalone GGUF gets a fingerprint on first use. Other architectures need a compatible local provider.
+- **Choose file** links a standalone MuScriptor v1 GGUF or a JSON manifest. **Choose folder** opens its `manifest.json`. File entries name weights alongside the manifest. AMP checks compatibility, size and the declared SHA-256. A standalone GGUF gets a fingerprint on first use. AMP uses its bundled MuScriptor worker for linked GGUF files.
 - **Local API** connects to a program you start and trust. Enter a loopback address such as `http://127.0.0.1:8765`. AMP reads the service manifest. A local manifest can also list a service. Select its model and confirm the displayed address to connect. A changed address needs fresh approval. AMP never executes a command from a manifest.
-- AMP looks for JSON manifests and GGUF files in `Models` and add-on folders one level below it. Use **Settings → Locations → Transcription Models → Open Models Folder**. Each time you open **Transcription**, AMP rescans files and checks approved services regardless of the catalog refresh interval. **Refresh now** also retries unavailable sources. No audio is sent during discovery. When you choose **Transcribe** or **Continue** for a local service, AMP sends normalized mono audio and job settings to that program. It receives no file paths or song library.
+- AMP looks for JSON manifests and GGUF files in `Models` and add-on folders one level below it. Use **Settings → Locations → Transcription Models → Open Models Folder**. Each time you open **Transcription**, AMP rescans files and checks approved services regardless of the catalog refresh interval. **Refresh now** also retries unavailable sources. No audio is sent during discovery. When you choose **Transcribe** or **Continue** for a local service, AMP sends mono audio at the requested sample rate and job settings to that program. It receives no file paths or song library.
 - **Remove** unlinks the add-on and all its entries. It leaves the original files, completed reviews and the provider process intact. Link a removed file again with Add Custom. Resolve unfinished recoverable transcriptions before removing their add-on. Only a managed download has a trash action. Available model attribution appears under **About → Licenses → AI Models**.
 - A service can supply progressive notes or return a complete score. Pause, Stop, restart and instrument targeting are separate capabilities. After a restart, a compatible draft waits for **Continue**. Reopen it with the same recording, provider and model revision. A live-only preview may remain playable after an error even when the model cannot continue. A service manages its own CPU and GPU. AMP keeps the job connected while you switch views or minimize the window.
 
-The companion `amp-model-template` repository includes `PROVIDER.md`, the schema, and a dependency-free local service. Run `npm run example` there and connect to `http://127.0.0.1:8765`. From a second terminal run `npm run example:audio` to create the test tone. Open the generated WAV to compare **Pitch · Progressive** and **Pitch · Final only**. These examples demonstrate control and timing with a simple detector. Use the Default models for multi-instrument transcription.
+The companion `amp-model-template` repository includes `PROVIDER.md`, the schema, and a dependency-free local service. Run `npm run example` there and connect to `http://127.0.0.1:8765`. From a second terminal run `npm run example:audio` to create the test tone. Open the generated WAV to compare **Pitch · Progressive** and **Pitch · Final only**. These examples demonstrate control and timing with a simple detector. Use MuScriptor or dettato for multi-instrument transcription.
 
 <a id="published-models-and-hosted-conversion"></a>
 
@@ -124,7 +131,7 @@ The companion `amp-model-template` repository includes `PROVIDER.md`, the schema
 
 Use **Transcription → Models → Add Custom** and enter the public HTTPS URL of a manifest or a GitHub repository. AMP looks for the repository’s [latest release attachment](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) named `manifest.json`. Add only publishers you trust. A single catalog can list downloadable models and hosted services.
 
-- **On this device** runs locally. The download button retrieves the selected GGUF. AMP checks the byte count, SHA-256 and MuScriptor format before installing it under `Models/Published` in a separate folder for each source. The trash button removes a managed installation. An unfinished transcription keeps the revision it needs.
+- **On this device** runs locally. AMP installs the selected weights and trusted platform worker in a separate folder for each source under `Models/Published`. The trash button removes a managed installation. An unfinished transcription keeps the revision it needs.
 - **Hosted** shows the service host. Choosing **Transcribe** opens a confirmation with the recording, model, publisher, HTTPS destination and any supplied privacy and retention terms. Closing the dialog or choosing Cancel leaves the audio on your device. AMP asks again for every new upload. Recheck the destination when a catalog changes. Terms describe the publisher’s practices.
 - **Upload & Transcribe** sends transcription settings and the selected audio track as 16 kHz mono samples. File paths, video, other audio tracks and other drafts stay on your device. Local CPU and GPU settings do not control a hosted service. The service determines which controls and instrument choices are available.
 - **Manage sources** shows the saved catalog and any update error. Use **Retry** to recheck one source or **Refresh now** for all sources. AMP checks provider availability on every visit, even when the catalog is cached. Discovery and download requests never upload audio.
@@ -146,11 +153,11 @@ The companion `amp-model-template` repository includes `examples/hosted.json` an
 | --- | --- |
 | Models shows a saved catalog | Reopen **Transcription** when connected, or select **Models → Refresh now** to retry immediately. In **Manual only** mode, use **Refresh now**. Installed models and completed versions remain available. |
 | **Download & Transcribe** appears | AMP needs the selected revision. Select an installed model for offline work. A local API still needs its program running. |
-| Missing or incompatible transcription worker | Reinstall AMP or extract the entire portable ZIP to a new folder. Keep `amp-muscriptor.exe` beside the Windows app. A GGUF download cannot repair a missing worker. In development, run `pnpm build:transcriber`. |
+| Missing or incompatible transcription worker | Open **Models → Refresh now**, then download the model to install the worker for your platform. If AMP cannot verify the signature, check for an AMP update or contact the publisher. |
 | Original audio unavailable | Choose **Locate File** and point to the same recording. A different file starts a separate draft. Completed versions can still play as MIDI. |
 | Preview waits at the dashed line | If the button shows **Pause**, playback will continue when more MIDI is ready. Choose **Song** on the mix slider to listen ahead. A final-only model provides MIDI at the end. |
 | Game stutters while transcribing on the GPU | Try **Pause and unload if supported**. Throttle inserts waits between batches, so a single batch can still use the GPU heavily. Choose CPU and cap threads if you want to reserve the GPU. |
-| No GPU appears | Check the selected device, installed drivers and worker backend. A CPU-only package lists CPU. Windows and Linux release workers support Vulkan. Apple Silicon uses Metal and Intel Mac builds use CPU. |
+| No GPU appears | Check the selected model, installed drivers and worker backend. CPU-only builds list CPU. Windows and Linux release workers support Vulkan. Compatible macOS builds use Metal. |
 | Paused after returning to AMP | A song or a held live note still takes priority over window focus. End playback and release keys to start the timer. Resume a manual or interrupted version with **Continue**. |
 | A provider is unavailable | Start the local service or verify the published endpoint. Retry in **Models**. Use **Check status** for an interrupted hosted upload before requesting a new version. |
 
@@ -160,10 +167,10 @@ Run `amp-convert --help` in this kit. Keep the `amp-muscriptor` worker next to t
 
 Use audio that you own or have permission to transcribe. The optional MuScriptor Small, Medium and Large weights are CC BY-NC 4.0. Read the bundled third-party notices before downloading or using them. They are separate from the application and from the MIT-licensed inference engine.
 
-Place the verified Default release's `manifest.json` and the chosen GGUF file together in the AMP app data directory under `Models/Default/`. On Windows this is `%LOCALAPPDATA%\Jed556\AutoMIDIPlayer\Models\Default`. A local build of the official add-on can generate the same manifest with `npm ci --ignore-scripts` followed by `npm run build`. See its `dist/manifest.json` for pinned download URLs, sizes and SHA-256 hashes. A separate directory also works with `--catalog`.
+For the standalone MuScriptor CLI, place a copy of the verified `manifest.json` beside the chosen GGUF file and pass its path with `--catalog`. Use a separate directory to keep the desktop catalog intact. A local build of the official add-on generates a manifest with `npm ci --ignore-scripts` followed by `npm run build`. See its `dist/manifest.json` for pinned download URLs, sizes and SHA-256 hashes.
 
 ```sh
-amp-convert --catalog Models/Default/manifest.json input.wav output.mid
+amp-convert --catalog Models/MuScriptor/manifest.json input.wav output.mid
 amp-convert --instrument acoustic_piano --threads 4 input.wav piano.mid
 amp-muscriptor --instruments
 amp-muscriptor --devices
@@ -177,6 +184,14 @@ The exported Type 1 file uses a separate tempo track at 120 BPM, 1,000 ticks per
 
 ## Build from the AMP repository
 
+### Desktop models
+
+The two default add-ons, [amp-model-muscriptor](https://github.com/Jed556/amp-model-muscriptor) and [amp-model-dettato](https://github.com/Jed556/amp-model-dettato), each own a native build and release workflow. In each repository, run `npm ci --ignore-scripts`, `npm run build` and `npm run build:workers`. Each produces `dist/manifest.json` and one host ZIP under `dist/workers/`. Return to Auto MIDI Player and run `node scripts/stage-model-addons.mjs` to sign and stage the ZIPs with a disposable development key. The script expects both checkouts under `../AutoMidiPlayer-Models/` or a parent folder passed as the first argument. Rebuild the debug app to trust the disposable public key. While a staged manifest is present, debug builds use it in place of GitHub refreshes for that add-on and keep the release catalog cache separate. Remove its JSON file from `target/transcription/local-packages/` to resume live refreshes. Release builds ignore local staging and use the trusted, comma-separated public keys in `AMP_MODEL_PUBLIC_KEYS`. Keep each private key in its add-on’s `AMP_MODEL_SIGNING_KEY` release secret. See the [verification guide](VERIFICATION.md#native-model-packages) to check each installation.
+
+The publisher signs the worker metadata for each platform. Official AMP builds receive only trusted public keys via `AMP_MODEL_PUBLIC_KEYS`. See [the signing guide](https://github.com/Jed556/amp-model-template/blob/main/PROVIDER.md#signing-and-trust) for the archive layout, key format and verification steps.
+
+### Standalone MuScriptor CLI
+
 Use Node 22+, Git, Rust, CMake 3.24+, Ninja and a C++23 toolchain with `std::expected`. Windows uses the Visual Studio C++ desktop tools. On Linux use GCC 14 or later. On macOS use a current Xcode toolchain. The default build is CPU only.
 
 ```sh
@@ -184,7 +199,7 @@ pnpm build:transcriber
 pnpm build:transcriber --offline
 ```
 
-The first build fetches the three exact Git revisions in [the worker pins](../../scripts/transcriber-package.mjs) and compiles the helper with static inference libraries. Cached source trees are checked for changes before use. The CLI kit lands in `dist/transcriber/<host-triple>/` with license texts and a build record. The desktop debug build can load the target-suffixed worker from `src-tauri/binaries/` after this step. `pnpm build` and `pnpm build:portable` use this staged worker, or compile a baseline CPU worker automatically on a clean checkout. Run `pnpm build:transcriber --worker-only` to stage just the desktop backend. Dev mode, the editor and the ordinary unit tests need no engine build.
+The first build fetches the three exact Git revisions in [the worker pins](../../scripts/transcriber-package.mjs) and compiles the helper with static inference libraries. Cached source trees are checked for changes before use. The CLI kit lands in `dist/transcriber/<host-triple>/` with license texts and a build record. Use `pnpm build:transcriber --worker-only` to stage the MuScriptor fallback under `src-tauri/binaries/` without building the CLI. Dev mode, the editor and the ordinary unit tests need no engine build.
 
 Local builds reuse the pinned checkouts in `target/transcription/`, including for `--offline`. GitHub Actions uses `dist/transcriber-build/` so Cargo cache cleanup cannot strip files from the source repositories.
 
@@ -192,7 +207,7 @@ Use `--variants` for runtime selection among x86-64-v2, F16C and x86-64-v3. This
 
 The baseline build also runs on older x86-64 CPUs and can be much slower. Use `--host` for a local benchmark only. Host builds use the build computer's instruction set, live in a separate kit and never stage a release sidecar. Windows workers link their C++ runtime statically. The standalone CLI is built independently.
 
-Use `--gpu` with a Vulkan SDK on Windows/Linux, or Metal on Apple Silicon. Use CPU on Intel Macs. Accelerated kits have a `-vulkan` or `-metal` directory suffix. Each portable build stages its own worker in the same Tauri sidecar location, so build the desired backend last. Use `amp-muscriptor --devices` from the chosen kit to see that build's device indices.
+Use `--gpu` with a Vulkan SDK on Windows/Linux, or Metal on Apple Silicon. Use CPU on Intel Macs. Accelerated kits have a `-vulkan` or `-metal` directory suffix. Use `amp-muscriptor --devices` from the chosen kit to see that build's device indices.
 
 The CLI accepts `--device cpu`, `auto` or an explicit device index. The CPU budget defaults to half the available logical threads rounded down, with a minimum of one. A manual value is capped at the current available count. GPU jobs use this budget for CPU-side work. `--gpu-duty 25` experiments with waiting for three times the preceding chunk's work after flushing its notes. It leaves the final chunk untouched. This is a processing-time target. Initialization and individual kernels may still cause spikes. CPU jobs do not wait for a GPU budget.
 
@@ -204,7 +219,7 @@ After changing the reader, rebuild the staged worker before packaging. For a Win
 
 ## Protocol and checks
 
-AMP checks byte length and SHA-256 before starting the fixed sibling worker. Its arguments are the weights path, thread count, device, duty target, optional `--resume` and optional instrument groups. When resuming, standard input begins with a little-endian unsigned 32-bit length and the matching binary engine state. Every invocation then reads a little-endian unsigned 64-bit sample count and mono little-endian float32 samples.
+The standalone MuScriptor CLI checks weight length and SHA-256 before starting its sibling worker. Its arguments are the weights path, thread count, device, duty target, optional `--resume` and optional instrument groups. When resuming, standard input begins with a little-endian unsigned 32-bit length and the matching binary engine state. Every invocation then reads a little-endian unsigned 64-bit sample count and mono little-endian float32 samples.
 
 The host keeps the pipe open until completion. A subsequent byte of zero interrupts decoding at the next cancellation check. The worker sends `paused` after all completed updates and keeps the model and audio until the host releases them. Bytes 1 through 100 resume from the last complete update or adjust duty, with 100 ending a pacing wait. Closing the pipe cancels the worker. `--engine-id` identifies the engine and protocol revision. `--session-features` reports `interruptible-pause` independently of the checkpoint format.
 
@@ -212,7 +227,7 @@ The desktop service stores note changes and their engine resume point together i
 
 Standard output is newline-delimited JSON for loaded, finalized note, progress and done events. Standard error is reserved for diagnostics. Both a successful exit and a matching final count are required. A chunk can reach 100% before the last notes are flushed. Use the finalized time for preview readiness and wait for the completion message before saving.
 
-The desktop worker groups notes by first-seen instrument, preserving the same slots through completion. Each progress callback commits one batch, including silent batches. The renderer polls a small progress summary. Only a visible review requests the active draft and version’s notes after its last revision. A cursor of zero requests a snapshot. The stored result replaces the live score at completion. The preview shares the player's SoundFonts, runs its own voices on a common audio clock and queues three 10 ms stereo blocks. The MIDI waveform uses eight-second tiles and discards distant tiles as the viewport moves.
+The MuScriptor worker groups notes by first-seen instrument, preserving the same slots through completion. Each progress callback commits one batch, including silent batches. The renderer polls a small progress summary. Only a visible review requests the active draft and version’s notes after its last revision. A cursor of zero requests a snapshot. The stored result replaces the live score at completion. The preview shares the player's SoundFonts, runs its own voices on a common audio clock and queues three 10 ms stereo blocks. The MIDI waveform uses eight-second tiles and discards distant tiles as the viewport moves.
 
 ```sh
 cargo test -p amp-core --locked --test transcription --test transcription_catalog --test transcription_offline

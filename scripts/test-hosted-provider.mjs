@@ -10,8 +10,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { once } from 'node:events';
 
+const withDettato = process.argv.includes('--with-dettato');
+const staged = new URL('../target/transcription/local-packages/', import.meta.url);
+const dettato = withDettato ? JSON.parse(readFileSync(new URL('dettato.json', staged))).models[0] : null;
+const worker = dettato && Object.values(dettato.packages)[0];
 const withMedium = process.argv.includes('--with-medium');
-const shipped = JSON.parse(readFileSync(new URL('../src-tauri/src/converter/default-manifest.json', import.meta.url)));
+const shipped = JSON.parse(readFileSync(new URL('../src-tauri/src/converter/models/muscriptor-manifest.json', import.meta.url)));
 const medium = shipped.models.find(m => m.id === 'medium');
 const invalidWeights = Buffer.from('Not a compatible GGUF');
 let weightsPath;
@@ -65,6 +69,13 @@ function manifest(name, job) {
     }
     doc.models = [file];
   }
+  if (name === 'native-package') {
+    const file = structuredClone(dettato);
+    file.id = 'demo';
+    file.downloadUrl = base + '/' + name + '/weights.gguf';
+    Object.values(file.packages)[0].downloadUrl = base + '/' + name + '/worker.zip';
+    doc.models = [file];
+  }
   return doc;
 }
 
@@ -95,6 +106,15 @@ async function handle(req, res) {
       return reply({models:[]});
     }
     return reply(manifest(name, job));
+  }
+  if (name === 'native-package' && ['weights.gguf', 'worker.zip'].includes(route)) {
+    assert.equal(req.method, 'GET');
+    const exe = route === 'worker.zip';
+    if (exe) job.workers = (job.workers ?? 0) + 1;
+    else job.downloads++;
+    const file = new URL(exe ? worker.sha256 + '.zip' : '../models/dettato-f16.gguf', staged);
+    res.writeHead(200, { 'content-length': exe ? worker.bytes : dettato.bytes });
+    return pipeline(createReadStream(file), res);
   }
   if (route === 'weights.gguf') {
     assert.equal(req.method, 'GET');
@@ -242,12 +262,12 @@ try {
     'hosted_https_contract','--','--ignored','--nocapture'], {
     stdio:'inherit',windowsHide:true,timeout:300000,
     env:{...process.env,AMP_TEST_HOSTED_BASE:base,AMP_TEST_HOSTED_CERT:cert,AMP_TEST_HOSTED_AUDIO:audio,
-      AMP_TEST_HOSTED_WEIGHTS:withMedium?'yes':'no'}
+      AMP_TEST_HOSTED_WEIGHTS:withMedium?'yes':'no', AMP_TEST_HOSTED_DETTATO:withDettato?'yes':'no'}
   });
   const [status] = await once(test,'exit');
   if (failures.length) throw new AggregateError(failures, 'Provider contract failed');
   assert.equal(status,0);
-  assert.equal(cases.size, withMedium ? 31 : 30, 'Unexpected number of HTTPS scenarios');
+  assert.equal(cases.size, 30 + Number(withMedium) + Number(withDettato), 'Unexpected number of HTTPS scenarios');
   assert.equal(cases.get('changed')?.audio ?? 0,0);
   console.log('Checked ' + cases.size + ' scenarios using an isolated HTTPS provider.');
 } finally {

@@ -89,7 +89,7 @@ fn manifest_services_need_approval_and_new_addresses_lose_it() {
     c.addon(Action::Add { path: path.clone() }).unwrap();
     c.addon(Action::Scan).unwrap();
     assert!(requests.lock().unwrap().is_empty());
-    let source = choices(&c)[3]["local"]["source"]
+    let source = choices(&c)[0]["local"]["source"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -98,27 +98,96 @@ fn manifest_services_need_approval_and_new_addresses_lose_it() {
         endpoint: server.endpoint.clone(),
     })
     .unwrap();
-    assert_eq!(choices(&c)[3]["local"]["available"], true);
+    assert_eq!(choices(&c)[0]["local"]["available"], true);
     assert_eq!(requests.lock().unwrap().len(), 1);
     let reopened = Converter::new(dir.path().into());
-    assert_eq!(choices(&reopened)[3]["local"]["available"], false);
+    assert_eq!(choices(&reopened)[0]["local"]["available"], false);
     reopened.addon(Action::Scan).unwrap();
-    assert_eq!(choices(&reopened)[3]["local"]["available"], true);
+    assert_eq!(choices(&reopened)[0]["local"]["available"], true);
     assert_eq!(requests.lock().unwrap().len(), 2);
     drop(server);
     reopened.addon(Action::Scan).unwrap();
     let offline = choices(&reopened);
-    assert_eq!(offline[3]["local"]["available"], false);
-    assert!(offline[3]["local"]["error"]
+    assert_eq!(offline[0]["local"]["available"], false);
+    assert!(offline[0]["local"]["error"]
         .as_str()
         .unwrap()
         .contains("provider"));
     let replacement = Server::new(|_, _, _| panic!("contacted an unapproved address"));
     write(&path, &example(&replacement.endpoint)).unwrap();
     reopened.addon(Action::Scan).unwrap();
-    assert_eq!(choices(&reopened)[3]["local"]["requiresApproval"], true);
+    assert_eq!(choices(&reopened)[0]["local"]["requiresApproval"], true);
     reopened.addon(Action::Remove { source }).unwrap();
     assert!(path.is_file());
+}
+
+#[test]
+fn provider_rate_is_bound_to_the_selected_revision_before_upload() {
+    let mut first = true;
+    let server = Server::new(move |host, route, _| {
+        assert_eq!(route, "GET /manifest.json");
+        let mut doc = example(host);
+        if !first {
+            doc["models"][0]["input"] = json!("pcm-f32le-44100-mono");
+        }
+        first = false;
+        doc
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let c = Converter::new(dir.path().into());
+    let key = recording(&c, dir.path());
+    c.addon(Action::Connect {
+        address: server.endpoint.clone(),
+    })
+    .unwrap();
+    let list = choices(&c);
+    let req = request(&key, &list[0]["entry"], None);
+    let result = block_on(c.execute(req, Processing::default()));
+    assert!(result.unwrap_err().contains("provider changed"));
+}
+
+#[test]
+fn local_provider_receives_requested_rate_and_original_rate() {
+    let mut attempt = String::new();
+    let mut received = 0;
+    let server = Server::new(move |host, route, bytes| {
+        let mut doc = example(host);
+        doc["models"][0]["input"] = json!("pcm-f32le-44100-mono");
+        if route == "GET /manifest.json" {
+            return doc;
+        }
+        if route == "POST /jobs" {
+            let job: Value = serde_json::from_slice(bytes).unwrap();
+            assert_eq!(job["input"], "pcm-f32le-44100-mono");
+            assert_eq!(job["sourceSampleRate"], 16000);
+            assert_eq!(job["sampleCount"], 441000);
+            assert_eq!(job["durationUs"], 10000000);
+            attempt = job["attempt"].as_str().unwrap().to_string();
+            return json!({"attempt":attempt, "state":"ready","capabilities":doc["models"][0]["capabilities"]});
+        }
+        if route == format!("PUT /jobs/{attempt}/audio?offset={received}") {
+            assert_eq!(bytes.len() % 4, 0);
+            received += bytes.len() / 4;
+            return json!({"attempt":attempt, "state":"accepted", "receivedFrames":received});
+        }
+        if route == format!("POST /jobs/{attempt}/start") {
+            assert_eq!(received, 441000);
+            return json!({"attempt":attempt, "state":"running"});
+        }
+        assert_eq!(route, format!("GET /jobs/{attempt}/events?after=0"));
+        json!({"attempt":attempt,"kind":"complete","sequence":1,"fraction":1,"throughUs":10000000,
+               "tracks":[{"index":0,"name":"Piano","program":0,"notes":[{"startUs":0,"endUs":900000,"pitch":69}]}]})
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let c = Converter::new(dir.path().into());
+    let key = recording(&c, dir.path());
+    c.addon(Action::Connect {
+        address: server.endpoint.clone(),
+    })
+    .unwrap();
+    let list = choices(&c);
+    let req = request(&key, &list[0]["entry"], None);
+    block_on(c.execute(req, Processing::default())).unwrap();
 }
 
 #[test]
@@ -147,7 +216,7 @@ fn a_changed_handshake_sends_no_audio_or_paths() {
     .unwrap();
     let list = choices(&c);
     let result = block_on(c.execute(
-        request(&key, &list[3]["entry"], None),
+        request(&key, &list[0]["entry"], None),
         Processing::default(),
     ));
     assert!(result.unwrap_err().contains("No audio was sent"));
@@ -204,7 +273,7 @@ fn confirmed_notes_survive_a_live_only_provider_failure() {
     })
     .unwrap();
     let list = choices(&c);
-    let req = request(&key, &list[3]["entry"], None);
+    let req = request(&key, &list[0]["entry"], None);
     let result = block_on(c.execute(req, Processing::default()));
     assert!(result.unwrap_err().contains("Fixture disconnected"));
     drop(server);
@@ -236,7 +305,7 @@ fn a_refused_stop_does_not_confirm_game_playback_or_discard_the_preview() {
     })
     .unwrap();
     let list = choices(&c);
-    let req = request(&key, &list[3]["entry"], None);
+    let req = request(&key, &list[0]["entry"], None);
     thread::scope(|scope| {
         let task = scope.spawn(|| block_on(c.execute(req, Processing::default())));
         let status = wait(&c, |p| p["live"]["notes"] == 1);

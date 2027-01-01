@@ -22,3 +22,26 @@ fn only_successful_current_probes_are_shared() {
     cache.clear();
     assert!(detect("invalid").is_err());
 }
+
+#[test]
+fn worker_names_are_scoped_to_the_selected_model() {
+    let mut hardware = Hardware::from_output("", "piano\nflute\ndrums", 4);
+    hardware.engine = "dettato/test/amp-2".into();
+    let names = |engine, targeting, names: &[String]| {
+        hardware
+            .clone()
+            .for_model(engine, targeting, names)
+            .map(|hw| hw.instruments)
+    };
+    assert_eq!(
+        names("dettato.cpp", true, &[]).unwrap(),
+        ["piano", "flute", "drums"]
+    );
+    assert_eq!(
+        names("dettato.cpp", true, &["drums".into()]).unwrap(),
+        ["drums"]
+    );
+    assert!(names("dettato.cpp", true, &["banjo".into()]).is_err());
+    assert!(names("dettato.cpp", false, &[]).unwrap().is_empty());
+    assert!(names("muscriptor.cpp", true, &[]).is_err());
+}

@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver};
 
 pub(super) const MODEL_RATE: u64 = 16_000;
+pub(super) const SAMPLE_RATES: std::ops::RangeInclusive<u32> = 4_000..=384_000;
 const BLOCK: usize = 4096;
 pub(super) const MAX_CHANNELS: u16 = 32;
 pub(super) const MAX_DURATION: u64 = 24 * 3600;
@@ -35,7 +36,7 @@ impl Format {
         }
         let mut kind = u16le(bytes);
         let channels = u16le(&bytes[2..]);
-        let rate = u32le(&bytes[4..]) as u64;
+        let rate = u32le(&bytes[4..]);
         let bits = u16le(&bytes[14..]);
         if kind == 0xfffe {
             // WAVE_FORMAT_EXTENSIBLE, PCM or IEEE float sub-format GUID.
@@ -48,14 +49,14 @@ impl Format {
             kind = u16le(&bytes[24..]);
         }
         if !(1..=MAX_CHANNELS).contains(&channels)
-            || !(4_000..=384_000).contains(&rate)
+            || !SAMPLE_RATES.contains(&rate)
             || !matches!((kind, bits), (1, 8 | 16 | 24 | 32) | (3, 32))
             || u16le(&bytes[12..]) != channels * (bits / 8)
         {
             return Err(invalid("expected 8/16/24/32-bit PCM or 32-bit float WAV"));
         }
         Ok(Self {
-            rate,
+            rate: rate.into(),
             channels: channels as usize,
             width: (bits / 8) as usize,
             float: kind == 3,
@@ -93,6 +94,7 @@ pub struct Wav<R> {
     reader: R,
     format: Format,
     frames: u64,
+    output_rate: u64,
 }
 
 /// Min and max values in consecutive 10 ms bins of the original time axis.
@@ -192,6 +194,7 @@ impl<R: Read + Seek> Wav<R> {
                     reader,
                     format,
                     frames,
+                    output_rate: MODEL_RATE,
                 });
             }
             pos += size + size % 2;
@@ -213,6 +216,7 @@ impl<R: Read> Wav<R> {
                 float: true,
             },
             frames,
+            output_rate: MODEL_RATE,
         }
     }
 
@@ -224,32 +228,50 @@ impl<R: Read> Wav<R> {
             reader: Box::new(self.reader),
             format: self.format,
             frames: self.frames,
+            output_rate: self.output_rate,
         }
+    }
+
+    pub(super) fn source_rate(&self) -> u32 {
+        self.format.rate as u32
     }
 
     pub fn duration_us(&self) -> u64 {
         (self.frames * 1_000_000 + self.format.rate / 2) / self.format.rate
     }
 
-    pub fn sample_count(&self) -> u64 {
-        (self.frames * MODEL_RATE).div_ceil(self.format.rate)
+    /// Choose the mono PCM rate requested by a local provider. Preview and
+    /// duration always use the source clock. The built-in worker keeps 16 kHz.
+    pub fn with_output_rate(mut self, rate: u32) -> io::Result<Self> {
+        if !SAMPLE_RATES.contains(&rate) {
+            return Err(invalid("Unsupported output sample rate."));
+        }
+        self.output_rate = rate.into();
+        Ok(self)
     }
 
-    /// Stream 16 kHz mono float samples to the worker without any full-length
+    pub fn sample_count(&self) -> u64 {
+        (self.frames * self.output_rate).div_ceil(self.format.rate)
+    }
+
+    /// Stream mono float samples at the selected rate without any full-length
     /// copies. The symmetric kernel is centered at the source timestamp.
     pub fn stream(mut self, mut output: impl Write, cancel: &AtomicBool) -> io::Result<Waveform> {
         let mut waveform = Waveform::default();
         let rate = self.format.rate;
         let stride = self.format.width * self.format.channels;
-        let mut buffer = vec![0; BLOCK * stride];
-        let mut resampler = Resampler::new(rate);
+        // Limit expansion to about 16K output frames per block even for
+        // extreme ratios. The last block also includes the filter tail.
+        let block_frames = (BLOCK as u64).min(BLOCK as u64 * 4 * rate / self.output_rate);
+        let mut buffer = vec![0; block_frames as usize * stride];
+        let mut resampler = Resampler::new(rate, self.output_rate);
         let mut consumed = 0u64;
         let mut encoded = Vec::with_capacity(BLOCK * 16);
         while consumed < self.frames {
             if cancel.load(Ordering::Relaxed) {
                 return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
             }
-            let frames = (self.frames - consumed).min(BLOCK as u64) as usize;
+            let frames = (self.frames - consumed).min(block_frames) as usize;
             let block = &mut buffer[..frames * stride];
             self.reader.read_exact(block)?;
             for bytes in block.chunks_exact(stride) {
@@ -285,8 +307,8 @@ pub(super) struct Resampler {
 }
 
 impl Resampler {
-    pub fn new(rate: u64) -> Self {
-        let filter = Filter::new(rate);
+    pub fn new(rate: u64, output_rate: u64) -> Self {
+        let filter = Filter::new(rate, output_rate);
         Self {
             window: vec![0.; filter.radius],
             filter,
@@ -327,20 +349,23 @@ impl Resampler {
         if last {
             self.window.resize(self.window.len() + radius, 0.);
         }
-        let count = (consumed * MODEL_RATE).div_ceil(self.rate);
+        let output_rate = self.filter.output_rate;
+        let count = (consumed * output_rate).div_ceil(self.rate);
         while self.produced < count {
             let time = self.produced * self.rate;
-            let center = time / MODEL_RATE;
+            let center = time / output_rate;
             if !last && center + radius as u64 >= consumed {
                 break;
             }
             let index = (center - self.base) as usize;
-            let sample = self.filter.sample(&self.window[index..], time % MODEL_RATE);
+            let sample = self
+                .filter
+                .sample(&self.window[index..], time % output_rate);
             encoded.extend_from_slice(&sample.to_le_bytes());
             self.produced += 1;
         }
         if !last {
-            let next = self.produced * self.rate / MODEL_RATE;
+            let next = self.produced * self.rate / output_rate;
             self.window.drain(..(next - self.base) as usize);
             self.base = next;
         }
@@ -351,25 +376,27 @@ impl Resampler {
 // calculating trigonometric functions per sample. Integer source positions
 // avoid accumulated drift at rates like 44.1 kHz.
 struct Filter {
+    output_rate: u64,
     radius: usize,
     phases: Vec<Vec<f32>>,
 }
 impl Filter {
-    fn new(rate: u64) -> Self {
-        if rate == MODEL_RATE {
+    fn new(rate: u64, output_rate: u64) -> Self {
+        if rate == output_rate {
             return Self {
+                output_rate,
                 radius: 0,
                 phases: vec![vec![1.0]],
             };
         }
-        let scale = (MODEL_RATE as f64 / rate as f64).min(1.0);
+        let scale = (output_rate as f64 / rate as f64).min(1.0);
         let radius = (12.0 / scale).ceil() as usize;
         let mut a = rate;
-        let mut b = MODEL_RATE;
+        let mut b = output_rate;
         while b != 0 {
             (a, b) = (b, a % b);
         }
-        let count = (MODEL_RATE / a).min(1024);
+        let count = (output_rate / a).min(1024);
         let phases = (0..count)
             .map(|phase| {
                 let mut taps: Vec<_> = (0..=2 * radius)
@@ -390,11 +417,15 @@ impl Filter {
                 taps
             })
             .collect();
-        Self { radius, phases }
+        Self {
+            output_rate,
+            radius,
+            phases,
+        }
     }
 
     fn sample(&self, samples: &[f32], remainder: u64) -> f32 {
-        let taps = &self.phases[(remainder * self.phases.len() as u64 / MODEL_RATE) as usize];
+        let taps = &self.phases[(remainder * self.phases.len() as u64 / self.output_rate) as usize];
         taps.iter()
             .zip(&samples[..taps.len()])
             .map(|(k, v)| k * v)

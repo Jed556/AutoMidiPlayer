@@ -136,6 +136,7 @@ pub(super) struct Resolved {
     pub name: String,
     pub caps: Capabilities,
     pub runtime: Runtime,
+    pub instruments: Vec<String>,
 }
 
 pub(super) enum Runtime {
@@ -282,6 +283,7 @@ impl Registry {
                     _ => return Err("Approve the local provider before converting.".into()),
                 };
                 return Ok(Resolved {
+                    instruments: m.instruments.clone(),
                     revision,
                     name: m.name.clone(),
                     caps: m.capabilities.clone(),

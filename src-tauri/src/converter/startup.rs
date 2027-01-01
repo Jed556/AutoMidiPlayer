@@ -557,7 +557,7 @@ impl Converter {
         let Some(file) = self.selection_file(selected, exact.as_ref())? else {
             return Ok(());
         };
-        let hw = self.0.startup.hardware.detect();
+        let hw = self.engine_hardware(&selected.model_id, &selected.sha256)?;
         let Some(path) = hw.worker.as_deref() else {
             return Ok(());
         };
@@ -586,8 +586,14 @@ impl Converter {
             return Ok(());
         }
         state.opening = None;
-        let worker = WorkerSession::preload(self.0.startup.verifier.clone(), path, file, device)
-            .map_err(|e| e.to_string())?;
+        let worker = WorkerSession::preload_with_guard(
+            self.0.startup.verifier.clone(),
+            path,
+            file,
+            device,
+            hw.guard,
+        )
+        .map_err(|e| e.to_string())?;
         state.idle = Some(Idle {
             worker,
             model: selected.clone(),

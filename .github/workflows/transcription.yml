@@ -15,7 +15,7 @@ on:
       - 'scripts/stage-windows-llvm.mjs'
       - '.github/actions/desktop-transcriber/**'
       - 'src-tauri/tauri.transcriber.conf.json'
-      - 'src-tauri/src/converter/default-manifest.json'
+      - 'src-tauri/src/converter/models/*-manifest.json'
       - '.github/workflows/transcription.yml'
   workflow_dispatch:
 

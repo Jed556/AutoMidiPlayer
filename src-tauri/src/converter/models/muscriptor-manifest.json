@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "protocolVersion": 1,
   "templateVersion": "0.1.0",
-  "id": "default",
-  "name": "Default",
+  "id": "muscriptor",
+  "name": "MuScriptor",
   "defaultModel": "medium",
   "models": [
     {
       "id": "small",
-      "name": "Small",
+      "name": "MuScriptor Small",
       "engine": "muscriptor.cpp",
       "revision": "d7045f94e8b19427f4ff9542975035e66596e51c",
       "fileName": "muscriptor-small-f16.gguf",
@@ -27,11 +27,13 @@
         "resume": true,
         "cancel": true,
         "instrumentTargeting": true
-      }
+      },
+      "input": "pcm-f32le-16000-mono",
+      "instruments": "all"
     },
     {
       "id": "medium",
-      "name": "Medium",
+      "name": "MuScriptor Medium",
       "engine": "muscriptor.cpp",
       "revision": "d7045f94e8b19427f4ff9542975035e66596e51c",
       "fileName": "muscriptor-medium-f16.gguf",
@@ -50,11 +52,13 @@
         "resume": true,
         "cancel": true,
         "instrumentTargeting": true
-      }
+      },
+      "input": "pcm-f32le-16000-mono",
+      "instruments": "all"
     },
     {
       "id": "large",
-      "name": "Large",
+      "name": "MuScriptor Large",
       "engine": "muscriptor.cpp",
       "revision": "d7045f94e8b19427f4ff9542975035e66596e51c",
       "fileName": "muscriptor-large-f16.gguf",
@@ -73,7 +77,9 @@
         "resume": true,
         "cancel": true,
         "instrumentTargeting": true
-      }
+      },
+      "input": "pcm-f32le-16000-mono",
+      "instruments": "all"
     }
   ],
   "version": "0.1.0"

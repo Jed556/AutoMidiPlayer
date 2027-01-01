@@ -3,7 +3,7 @@
 use super::network::Verified;
 use super::{dir, read, regular_file, write, Converter, Result, Store};
 use amp_core::transcription::{
-    catalog::{Catalog, Model, RefreshInterval},
+    catalog::{Model, RefreshInterval},
     ModelFile,
 };
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,8 @@ use std::{
     time::Duration,
 };
 
-const SEED: &[u8] = include_bytes!("default-manifest.json");
+mod official;
+pub(super) use official::Official;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "camelCase")]
@@ -108,7 +109,8 @@ impl Check {
 pub(super) struct ModelChoice {
     entry: Model,
     installed: Option<Installed>,
-    update: bool,
+    #[serde(flatten)]
+    plan: super::packages::Plan,
     in_use: bool,
     local_candidate: bool,
 }
@@ -148,91 +150,21 @@ impl Models {
     }
 }
 
-fn default_catalog(data: &[u8]) -> Result<Catalog> {
-    let mut catalog = Catalog::parse(data).map_err(|e| e.to_string())?;
-    let order = ["small", "medium", "large"];
-    if catalog.id != "default"
-        || catalog.default_model != "medium"
-        || catalog.models.len() != order.len()
-        || catalog.models.iter().any(|m| {
-            !order.contains(&m.id.as_str())
-                || m.engine != "muscriptor.cpp"
-                || m.bytes > 16 * 1024 * 1024 * 1024
-                || !super::network::allowed(&m.download_url, false)
-        })
-    {
-        return Err("Incompatible Default model catalog.".into());
-    }
-    catalog
-        .models
-        .sort_by_key(|m| order.iter().position(|id| *id == m.id));
-    Ok(catalog)
-}
-
 impl Store {
     pub fn model_dir(&self) -> Result<PathBuf> {
-        dir(
-            &self.root,
-            &[
-                amp_core::paths::MODELS_DIR,
-                amp_core::paths::DEFAULT_MODELS_DIR,
-            ],
-        )
-    }
-
-    pub fn catalog(&self) -> Result<Catalog> {
-        let path = self.model_dir()?.join("manifest.json");
-        if regular_file(&path)?
-            && fs::metadata(&path).map_err(|e| e.to_string())?.len()
-                <= amp_core::transcription::catalog::MAX_BYTES
+        use amp_core::paths::{DEFAULT_MODELS_DIR, MODELS_DIR, MUSCRIPTOR_MODELS_DIR};
+        let root = dir(&self.root, &[MODELS_DIR])?;
+        let old = root.join(DEFAULT_MODELS_DIR);
+        let new = root.join(MUSCRIPTOR_MODELS_DIR);
+        if !new.try_exists().map_err(|e| e.to_string())?
+            && old.try_exists().map_err(|e| e.to_string())?
         {
-            if let Ok(catalog) = fs::read(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|bytes| default_catalog(&bytes))
-            {
-                return Ok(catalog);
-            }
+            dir(&root, &[DEFAULT_MODELS_DIR])?;
+            // Same-volume rename preserves managed and manually supplied files.
+            fs::rename(&old, &new)
+                .map_err(|e| format!("Could not move the MuScriptor installation. {e}"))?;
         }
-        // A new offline install can still list the official models and terms.
-        // Never install weights or execute a worker during catalog discovery.
-        let seed = default_catalog(SEED)?;
-        write(&path, &seed)?;
-        Ok(seed)
-    }
-
-    fn check_path(&self) -> Result<PathBuf> {
-        Ok(self.model_dir()?.join("last-check.json"))
-    }
-
-    pub fn begin_check(&self, now: u64, manual: bool) -> Result<bool> {
-        let path = self.check_path()?;
-        let mut check = read::<Check>(&path)?.unwrap_or_default();
-        if !check.begin(now, self.refresh_interval(manual)) {
-            return Ok(false);
-        }
-        // An interrupted request remains eligible on the next visit.
-        write(&path, &check)?;
-        Ok(true)
-    }
-
-    pub fn finish_check(&self, data: Result<Vec<u8>>) -> Result<()> {
-        let path = self.check_path()?;
-        let mut check = read::<Check>(&path)?.unwrap_or_default();
-        let refresh = data.and_then(|bytes| {
-            let candidate = default_catalog(&bytes)?;
-            let current = self.catalog()?;
-            let version = |v: &str| semver::Version::parse(v).map_err(|e| e.to_string());
-            if version(&candidate.version)? < version(&current.version)? {
-                return Err("Ignored an older release of the model catalog.".into());
-            }
-            write(&self.model_dir()?.join("manifest.json"), &candidate)
-        });
-        if refresh.is_ok() {
-            check.last_success = check.last_attempt;
-        }
-        check.error = refresh.as_ref().err().cloned();
-        write(&path, &check)?;
-        refresh
+        dir(&root, &[MUSCRIPTOR_MODELS_DIR])
     }
 
     pub fn installations(&self, key: &str) -> Result<Installations> {
@@ -246,39 +178,50 @@ impl Store {
             return Err("Invalid published model ID.".into());
         }
         Ok(Installations {
-            root: self.model_dir()?,
+            root: if key == "dettato" {
+                dir(&self.root, &[amp_core::paths::MODELS_DIR, "dettato"])?
+            } else {
+                self.model_dir()?
+            },
             source: "default".into(),
         })
     }
 
     fn receipts(&self) -> Result<Vec<Installed>> {
-        self.installations("default")?.receipts()
+        let mut files = self.installations("medium")?.receipts()?;
+        files.extend(self.installations("dettato")?.receipts()?);
+        Ok(files)
     }
 
     pub fn models(&self, used: &HashSet<Revision>) -> Result<Models> {
         let catalog = self.catalog()?;
         let files = self.receipts()?;
         let root = self.model_dir()?;
+        let dettato = self.installations("dettato")?.root;
         let choices = catalog
             .models
             .into_iter()
             .map(|entry| {
+                let folder = if entry.id == "dettato" {
+                    &dettato
+                } else {
+                    &root
+                };
                 let installed = files
                     .iter()
                     .find(|i| i.current && i.model.id == entry.id)
                     .cloned();
-                let update = installed
-                    .as_ref()
-                    .is_some_and(|i| !i.model.same_weights(&entry));
+                let plan =
+                    super::packages::plan(folder, installed.as_ref().map(|i| &i.model), &entry);
                 let in_use = installed
                     .as_ref()
                     .is_some_and(|i| used.contains(&Revision::of(&i.model)));
-                let local_candidate = local_candidate(&root, &files, &entry);
+                let local_candidate = local_candidate(folder, &files, &entry);
                 Choice::Download(Box::new(ModelChoice {
                     local_candidate,
                     entry,
                     installed,
-                    update,
+                    plan,
                     in_use,
                 }))
             })
@@ -287,7 +230,7 @@ impl Store {
             version: catalog.version,
             default_model: catalog.default_model,
             choices,
-            check: read(&self.check_path()?)?.unwrap_or_default(),
+            check: self.catalog_check()?,
             sources: vec![],
         })
     }
@@ -308,7 +251,7 @@ impl Store {
     }
 
     pub fn install(&self, verified: Verified) -> Result<()> {
-        self.installations("default")?.install(verified)
+        self.installations(&verified.model.id)?.install(verified)
     }
 
     pub fn delete(&self, key: &str, digest: &str, used: &HashSet<Revision>) -> Result<()> {
@@ -317,7 +260,8 @@ impl Store {
     }
 
     pub fn prune(&self, used: &HashSet<Revision>) -> Result<()> {
-        self.installations("default")?.prune(used)?;
+        self.installations("medium")?.prune(used)?;
+        self.installations("dettato")?.prune(used)?;
         // A damaged add-on must not prevent a different source from committing.
         for source in super::published::source_keys(&self.root).unwrap_or_default() {
             if let Ok(files) = self.installations(&format!("{source}:weights")) {
@@ -345,9 +289,16 @@ impl Installations {
         let mut list = read::<Vec<Installed>>(&root.join("installed.json"))?.unwrap_or_default();
         let mut current = HashSet::new();
         let mut seen = HashSet::new();
-        for item in &list {
+        for item in &mut list {
+            if self.source == "default"
+                && item.model.engine == "muscriptor.cpp"
+                && matches!(item.model.name.as_str(), "Small" | "Medium" | "Large")
+            {
+                item.model.name.insert_str(0, "MuScriptor ");
+            }
             if !item.model.valid()
-                || item.model.engine != "muscriptor.cpp"
+                || (item.model.packages.is_empty()
+                    && !matches!(item.model.engine.as_str(), "muscriptor.cpp" | "dettato.cpp"))
                 || !seen.insert(self.revision(&item.model))
                 || (item.current && !current.insert(item.model.id.clone()))
             {
@@ -363,6 +314,27 @@ impl Installations {
                 && fs::metadata(path).is_ok_and(|m| m.len() == record.model.bytes)
         });
         Ok(list)
+    }
+
+    pub(super) fn update_worker(&self, model: &Model, cancel: &AtomicBool) -> Result<bool> {
+        let mut files = self.receipts()?;
+        let Some(entry) = files
+            .iter_mut()
+            .find(|i| i.current && i.model.same_weights(model))
+        else {
+            return Ok(false);
+        };
+        entry
+            .file(&self.root)?
+            .verify(cancel)
+            .map_err(|e| e.to_string())?;
+        let original = entry.model.file_name.clone();
+        entry.model = model.clone();
+        if !entry.managed {
+            entry.model.file_name = original;
+        }
+        write(&self.root.join("installed.json"), &files)?;
+        Ok(true)
     }
 
     fn installed(&self, id: &str, exact: Option<&Revision>) -> Result<Installed> {
@@ -479,15 +451,15 @@ impl Converter {
     pub(super) fn verify_local(&self) -> Result<bool> {
         let candidates = {
             let store = self.store()?;
-            let root = store.model_dir()?;
             let files = store.receipts()?;
-            store
-                .catalog()?
-                .models
-                .into_iter()
-                .filter(|model| local_candidate(&root, &files, model))
-                .map(|model| (root.join(&model.file_name), model))
-                .collect::<Vec<_>>()
+            let mut candidates = vec![];
+            for model in store.catalog()?.models {
+                let root = store.installations(&model.id)?.root;
+                if local_candidate(&root, &files, &model) {
+                    candidates.push((root.join(&model.file_name), model));
+                }
+            }
+            candidates
         };
 
         let mut changed = false;
@@ -504,8 +476,9 @@ impl Converter {
             }
             // A download or a refresh can finish while verification runs.
             let store = self.store()?;
-            let root = store.model_dir()?;
-            let mut list = store.receipts()?;
+            let library = store.installations(&model.id)?;
+            let mut list = library.receipts()?;
+            let root = library.root;
             if !local_candidate(&root, &list, &model)
                 || !store
                     .catalog()?

@@ -131,28 +131,33 @@ fn standalone(path: &Path, prior: Option<&Source>) -> Result<Source> {
     })
 }
 
-fn service(entry: Entry, endpoint: String) -> Result<Model> {
+fn service_digest(entry: &Entry, endpoint: &str) -> Result<String> {
     let identity = serde_json::to_vec(&(
         "amp-provider/1",
-        &endpoint,
+        endpoint,
         &entry.id,
         &entry.revision,
         &entry.engine,
         &entry.input,
         &entry.capabilities,
-        &entry.instruments,
+        entry.instruments.names(),
     ))
     .map_err(|e| e.to_string())?;
+    Ok(hex(&Sha256::digest(identity)))
+}
+
+fn service(entry: Entry, endpoint: String) -> Result<Model> {
+    let sha256 = service_digest(&entry, &endpoint)?;
     Ok(Model {
         id: entry.id,
         name: entry.name,
         revision: entry.revision,
         engine: entry.engine,
         bytes: 0,
-        sha256: hex(&Sha256::digest(identity)),
+        sha256,
         license: Some(entry.license),
         capabilities: entry.capabilities,
-        instruments: entry.instruments,
+        instruments: entry.instruments.into_names(),
         endpoint: Some(endpoint),
         path: None,
         modified: None,
@@ -201,7 +206,7 @@ fn from_manifest(location: &Location, doc: Manifest, prior: Option<&Source>) -> 
             sha256,
             license: Some(entry.license),
             capabilities: entry.capabilities,
-            instruments: vec![],
+            instruments: entry.instruments.into_names(),
             path: Some(path),
             endpoint: None,
             connected: false,
@@ -239,18 +244,20 @@ fn remote_description(base: &str, api: &http::Api) -> Result<Source> {
 
 impl Service {
     /// Check the service identity again before transmitting any samples.
-    pub(in crate::converter) fn connect(&self) -> Result<http::Api> {
+    pub(in crate::converter) fn connect(&self) -> Result<(http::Api, Entry)> {
         let api = http::Api::new(&self.endpoint)?;
-        let description = remote_description(&self.endpoint, &api)?;
-        if description.id != self.catalog
-            || !description
-                .models
-                .iter()
-                .any(|m| m.id == self.id && m.sha256 == self.digest)
+        let description = api.manifest()?;
+        let changed = "The local provider changed. Refresh Models before converting.";
+        let entry = description
+            .models
+            .into_iter()
+            .find(|m| m.id == self.id)
+            .ok_or(changed)?;
+        if description.id != self.catalog || service_digest(&entry, &self.endpoint)? != self.digest
         {
-            return Err("The local provider changed. Refresh Models before converting.".into());
+            return Err(changed.into());
         }
-        Ok(api)
+        Ok((api, entry))
     }
 }
 
@@ -276,7 +283,7 @@ pub(super) fn approve(item: &mut Source, endpoint: &str) -> Result<()> {
             })
     {
         return Err(
-            "The running provider does not match this manifest's ID, revision or capabilities."
+            "The running provider does not match this manifest's ID, revision, input or capabilities."
                 .into(),
         );
     }
@@ -328,9 +335,13 @@ fn candidates(root: &Path) -> Result<Vec<PathBuf>> {
             continue;
         };
         if crate::storage::is_link(&meta)
-            || entry
-                .file_name()
-                .eq_ignore_ascii_case(amp_core::paths::DEFAULT_MODELS_DIR)
+            || [
+                amp_core::paths::DEFAULT_MODELS_DIR,
+                amp_core::paths::MUSCRIPTOR_MODELS_DIR,
+                "dettato",
+            ]
+            .iter()
+            .any(|reserved| entry.file_name().eq_ignore_ascii_case(reserved))
         {
             continue;
         }

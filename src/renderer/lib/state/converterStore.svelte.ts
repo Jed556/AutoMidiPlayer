@@ -72,7 +72,22 @@ class ConverterStore {
   selected = $derived(this.catalog?.choices.find(m => m.entry.id === this.selectedModel));
   readonly service = $derived(this.selected?.published?.endpoint ? this.selected.published
     : this.selected?.local?.endpoint ? this.selected.local : undefined);
-  readonly targets = $derived(this.service?.instruments ?? this.hardware?.instruments ?? []);
+  private nativeModel = $derived(this.service || this.selected?.needsWorker ? undefined
+    : this.selected?.local ? this.selected.entry : this.selected?.installed?.model);
+  private targetModel = $derived(this.nativeModel ?? this.selected?.entry);
+  private runtimeTargets = $derived(!this.service && (!!this.nativeModel ||
+    (!Array.isArray(this.targetModel?.instruments) && (this.targetModel?.engine ?? 'muscriptor.cpp') === 'muscriptor.cpp')));
+  readonly targets = $derived.by(() => {
+    const model = this.targetModel;
+    if (!model || model.capabilities?.instrumentTargeting === false) return [];
+    if (this.service) return this.service.instruments;
+    // Installed engines report their own list, restricted by the installed
+    // manifest. Before download only MuScriptor can use the bundled list.
+    if (this.runtimeTargets) return this.hardware?.instruments ?? [];
+    return Array.isArray(model.instruments) ? model.instruments : [];
+  });
+  readonly awaitingWorker = $derived(!this.service && !this.nativeModel && !this.runtimeTargets && this.targetModel?.instruments === 'all');
+  readonly engineWarning = $derived(this.nativeModel ? this.hardware?.warning : undefined);
   readonly recoveryModel = $derived.by(() => {
     const saved = this.version?.model;
     if (!saved) return;
@@ -94,12 +109,13 @@ class ConverterStore {
   readonly recoveryDownload = $derived.by(() => {
     const saved = this.version?.model;
     if (!saved || this.version?.remote || (saved.source !== 'default' && !saved.source.startsWith('published:'))) return;
-    return this.catalog?.choices.find(({ entry, installed }) => !installed &&
+    return this.catalog?.choices.find(({ entry, installed, needsWorker }) => (!installed || needsWorker) &&
       entry.id === saved.model && entry.revision === saved.revision && entry.sha256 === saved.sha256);
   });
   instruments = $state<string[]>([]);
   manualTargets = $state(false);
-  needsTarget = $derived(this.manualTargets && !this.instruments.length);
+  needsTarget = $derived(this.manualTargets &&
+    (!this.instruments.length || this.instruments.some(name => !this.targets.includes(name))));
   checkingLocal = $state(false);
   private checkedLocal = new Set<string>();
   operation = $state.raw<ConverterProgress | null>(null);
@@ -187,9 +203,42 @@ class ConverterStore {
   private preparedKey?: string;
   private openingPath?: string;
 
-  async detect() {
-    try { this.hardware = await api.converter.hardware(); }
-    catch (error) { report(error); }
+  private hardwareKey?: string;
+  private probe = 0;
+
+  async detect(force = true) {
+    const choice = this.selected;
+    const model = choice?.local?.available === false ? undefined : this.nativeModel;
+    // A worker or its allowed instruments can change without new weights.
+    const key = model ? JSON.stringify([choice?.entry.id, model, choice?.local?.instruments]) : '';
+    if (!force && this.hardwareKey === key) return;
+    if (this.hardwareKey !== key) this.hardware = null;
+    this.hardwareKey = key;
+    const token = ++this.probe;
+    try {
+      const hardware = model && choice ? await api.converter.hardware(choice.entry.id, model.sha256)
+        : await api.converter.hardware();
+      if (token !== this.probe) return;
+      this.hardware = hardware;
+      this.checkTargets();
+    } catch (error) {
+      if (token !== this.probe) return;
+      this.hardware = null;
+      report(error);
+    }
+  }
+
+  private checkTargets() {
+    if (!this.manualTargets || !this.targetModel) return;
+    // Defer pruning a restored selection until its engine has replied.
+    if (this.runtimeTargets && !this.hardware && this.targetModel.capabilities?.instrumentTargeting !== false) return;
+    if (!this.targets.length) {
+      this.instruments = [];
+      this.manualTargets = false;
+    } else if (this.instruments.some(name => !this.targets.includes(name))) {
+      // Keep manual mode when a refresh removes the last chosen target.
+      this.instruments = this.instruments.filter(name => this.targets.includes(name));
+    }
   }
 
   enter() {
@@ -200,7 +249,7 @@ class ConverterStore {
     const visibility = () => this.setBackgrounded(document.hidden);
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibility);
     this.checkedLocal.clear();
-    void this.detect();
+    this.hardwareKey = undefined;
     void this.scanModels(false);
     // A hidden visit still reconnects providers. reload() defers waveform and score work.
     void this.restore().then(() => this.refresh(false)).catch(report);
@@ -260,7 +309,7 @@ class ConverterStore {
   private prepareSelection() {
     if (!this.attached || this.backgrounded) return;
     const choice = this.selected;
-    const model = this.service ? undefined : choice?.local ? choice.entry : choice?.installed?.model;
+    const model = this.nativeModel;
     let selection = model ? { modelId: choice!.entry.id, sha256: model.sha256 } : null;
     let opening: { draftId?: string; versionId?: string } | null = null;
     if (!this.operation && !this.executing && settingsStore.settings?.midiTranscription.preloadModels !== false) {
@@ -291,13 +340,15 @@ class ConverterStore {
   chooseModel(id: string) {
     if (this.selectedModel === id || !this.catalog?.choices.some(c => c.entry.id === id)) return;
     const previous = this.selected;
+    const engine = this.targetModel?.engine;
     this.selectedModel = id;
+    void this.detect(false);
     this.prepareSelection();
     if (!previous || previous.local?.endpoint || previous.published?.endpoint || this.service ||
-        !this.selected?.entry.capabilities?.instrumentTargeting) {
+        engine !== this.targetModel?.engine || !this.targetModel?.capabilities?.instrumentTargeting) {
       this.instruments = [];
       this.manualTargets = false;
-    }
+    } else this.checkTargets();
   }
 
   private async scanModels(manual: boolean) {
@@ -381,6 +432,8 @@ class ConverterStore {
       else notificationCenter.success(title, t('settings.modelsDeleted', { size }));
       await settingsStore.refreshStorage();
       this.catalog = (await api.converter.snapshot()).models;
+      void this.detect(false);
+      this.checkTargets();
     } catch (error) {
       notificationCenter.error(title, String(error));
     } finally {
@@ -405,6 +458,7 @@ class ConverterStore {
       if (manual) report(error);
     } finally {
       this.refreshing = false;
+      if (manual) this.hardwareKey = undefined;
       await this.reload().catch(report);
     }
   }
@@ -496,21 +550,12 @@ class ConverterStore {
       this.warning = state.warning ?? '';
       this.review.forget(state.drafts);
       this.catalog = state.models;
-      // Reconnecting can change the instruments for the same model ID.
-      // Keep manual mode if targeting still exists, even if it now needs
-      // a fresh selection. Never submit an option hidden by a refresh.
-      if (this.service && this.selected && this.manualTargets) {
-        if (!this.selected.entry.capabilities.instrumentTargeting) {
-          this.instruments = [];
-          this.manualTargets = false;
-        } else if (this.instruments.some(name => !this.targets.includes(name))) {
-          this.instruments = this.instruments.filter(name => this.targets.includes(name));
-        }
-      }
       if (this.attached) void this.verifyLocal(state.models.choices);
       if (!this.selected && !/^(local|published):/.test(this.selectedModel) && state.models.defaultModel) {
         this.chooseModel(state.models.defaultModel);
       }
+      void this.detect(false);
+      this.checkTargets();
       if (!this.executing || state.operation) this.operation = state.operation;
       else if (this.operation?.live) this.operation = { ...this.operation, live: null };
       if (this.backgrounded && !preferred) {
@@ -586,9 +631,8 @@ class ConverterStore {
     if (changed) {
       this.transport.attach(draft);
       const targets = this.version?.instruments ?? [];
-      this.instruments = this.service || this.version?.remote || this.version?.model?.source?.startsWith('local:')
-        ? targets.filter(name => this.targets.includes(name) && this.selected?.entry.capabilities.instrumentTargeting)
-        : [...targets];
+      this.instruments = this.runtimeTargets && !this.hardware && this.version?.model?.model === this.selectedModel
+        ? [...targets] : targets.filter(name => this.targets.includes(name));
       this.manualTargets = this.instruments.length > 0;
     }
     if (changed || fresh) this.waveform = fresh ?? null;

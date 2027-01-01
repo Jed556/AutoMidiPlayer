@@ -1,10 +1,31 @@
 # Transcription verification
 
+## Native model packages
+
+Use a temporary profile and a catalog with workers signed by a key the AMP build trusts. For local development, follow [the desktop staging guide](README.md#desktop-models). Test each worker with a recording you own or a generated test signal.
+
+1. Open **Transcription → Models**. Verify that MuScriptor Small, MuScriptor Medium, MuScriptor Large and dettato appear. Refresh the catalog and check that discovery alone downloads no weights or executables.
+2. Install MuScriptor Small, then Medium. Inspect `Models/MuScriptor` for both weight files, a catalog and one worker shared by both sizes. Switch to dettato and confirm that its files are in `Models/dettato`. Check the corresponding attribution and license terms in **About → Licenses → AI Models**.
+3. Disconnect from the network. Transcribe the same clip with each engine. Confirm MuScriptor offers progressive review and recovery, while dettato returns one complete score and supports Stop. Compare the available instrument names with each installed worker's `--instruments` output and try a subset.
+4. For dettato, compare a high-rate source with a low-rate copy. Confirm the worker gets 44.1 kHz mono and the original rate. Sources below 40 kHz must skip drum detection. Check that MuScriptor still gets 16 kHz mono.
+5. In a disposable copy only, verify that a damaged archive, invalid signature or changed executable fails before inference. Confirm completed results still open. Test an older `Models/Default` installation separately and verify that its MuScriptor files survive the folder move.
+
+### Automated package checks
+
+After staging both worker ZIPs, put the pinned [dettato GGUF](https://huggingface.co/kobimusic/dettato-gguf/resolve/44af4cb592043d2ab71fdff422df70d8750b4fd9/dettato-f16.gguf) in `target/transcription/models/`. Set `AMP_TRANSCRIBER_CATALOG` to a local manifest beside `muscriptor-medium-f16.gguf`. Run these commands from the AMP repository root.
+
+```sh
+cargo test --locked -p auto-midi-player --lib converter::addons::tests::native_ -- --ignored --test-threads=1
+node scripts/test-hosted-provider.mjs --with-dettato
+```
+
+The native tests use temporary installations and a 48 kHz test signal to exercise instrument discovery and local transcription. The HTTPS fixture also checks a clean download of dettato, reuse after restart and the absence of audio uploads for the local job.
+
 ## Local conversion
 
 Windows x64 was exercised with a Ryzen 7 5800H (16 logical CPUs), an NVIDIA RTX 3060 Laptop GPU, a 44.1 kHz stereo test signal and the verified Medium GGUF. The CPU and Vulkan kits were built from the revisions in [the build script](../../scripts/build-transcriber.mjs). The [reproduction steps](README.md) use the packaged executables, AMP's parser and its GeneralUser GS preview synthesizer. Neither the CLI nor its worker needs network access.
 
-The locally built Default catalog was installed under `Models/Default` in app data. The pinned [GGUF weights](https://huggingface.co/DamRsn/muscriptor-gguf/tree/d7045f94e8b19427f4ff9542975035e66596e51c/v1) have the following identities.
+The original Windows tests installed the MuScriptor catalog under `Models/Default` in app data. The pinned [GGUF weights](https://huggingface.co/DamRsn/muscriptor-gguf/tree/d7045f94e8b19427f4ff9542975035e66596e51c/v1) have the following identities.
 
 | Size | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -46,7 +67,7 @@ node --test tests/converter.test.mjs tests/library.test.mjs tests/licenses.test.
 
 ## Model catalog refresh
 
-Use a temporary profile and inspect `Models/Default/last-check.json` after each visit to **Transcription**. A successful fetch has matching `lastAttempt` and `lastSuccess` timestamps and no error. The bundled manifest also works offline, so seeing three models alone cannot confirm a live fetch.
+Use a temporary profile and inspect `Models/MuScriptor/last-check.json` after each visit to **Transcription**. A successful fetch has matching `lastAttempt` and `lastSuccess` timestamps and no error. The bundled manifest also works offline, so seeing the four models alone cannot confirm a live fetch.
 
 On Windows, a profile without a saved interval started with **Every time Transcription opens**. Reopening Transcription two seconds after a successful check refreshed the Default catalog and both published test catalogs. Selecting **Daily** kept those timestamps on the next visit and after restarting AMP.
 
@@ -200,7 +221,7 @@ Renderer tests use controlled game, device and IPC responses. A local browser fi
 
 ## Local model add-ons
 
-The regular tests exercise discovery, approval, changed addresses, malformed files and provider events with temporary storage and loopback servers. The core catalog tests parse the bundled Default manifest and local fixtures. The live check below reads the example provider’s own manifest. Run the template and Default repositories' own `npm test` suites after installing their development tools with `npm ci`.
+The regular tests exercise discovery, approval, changed addresses, malformed files and provider events with temporary storage and loopback servers. The core tests parse both bundled manifests and local fixtures. The live check below reads the example provider’s own manifest. Run the template, MuScriptor and dettato repositories’ own `npm test` suites after installing their development tools with `npm ci`.
 
 For a live check, start `npm run example` in the `amp-model-template` checkout using Node.js 22 or later. With the default port, run the following from Auto MIDI Player in a separate PowerShell window.
 
@@ -211,7 +232,7 @@ cargo test --locked -p auto-midi-player --lib converter::addons::tests::local_ap
 
 The test uses a generated ten-second tone. It inspects live notes, pauses and continues, releases a job, reopens the draft in a fresh Converter, compares the resumed result with the final-only provider and checks that Stop was confirmed. Set `AMP_PROVIDER_LONG_PAUSE` to `yes` to hold the job for 325 seconds, longer than the example provider's idle expiry. Remove that variable for the short run.
 
-For the offline file path, stage the transcription worker and set `AMP_TRANSCRIBER_CATALOG` to a local Default manifest with the Medium GGUF beside it. This check links the installed file, transcribes a generated tone, removes only the link, and reads the same file through its manifest.
+For the offline file path, stage the transcription worker and set `AMP_TRANSCRIBER_CATALOG` to a local MuScriptor manifest with the Medium GGUF beside it. This check links the installed file, transcribes a generated tone, removes only the link, and reads the same file through its manifest.
 
 ```sh
 cargo test --locked -p auto-midi-player --lib converter::addons::tests::local_medium_ -- --ignored --nocapture
@@ -229,7 +250,7 @@ cargo test --locked -p auto-midi-player --lib converter::published
 node scripts/test-hosted-provider.mjs
 ```
 
-For a real managed download and CPU conversion, stage the desktop worker. Set `AMP_TRANSCRIBER_CATALOG` to a local Default manifest alongside the pinned Medium file. Then run the command below. The test checks the original hash, serves those weights over loopback, installs into a temporary profile and deletes only the test installation. Allow room for one additional copy of Medium.
+For a real managed download and CPU conversion, stage the desktop worker. Set `AMP_TRANSCRIBER_CATALOG` to a local MuScriptor manifest alongside the pinned Medium file. Then run the command below. The test checks the original hash, serves those weights over loopback, installs into a temporary profile and deletes only the test installation. Allow room for one additional copy of Medium.
 
 ```powershell
 node scripts/test-hosted-provider.mjs --with-medium
@@ -264,7 +285,7 @@ pnpm test:release
 node scripts/test-desktop-packages.mjs
 ```
 
-The package check generates a disposable updater key under `target/desktop-verification`, builds the native formats, reopens each package and starts the extracted application with a temporary data directory. The launcher sets `AMP_SKIP_PROTOCOL_REGISTRATION=1` in the test process so the extracted app leaves the system’s `automidiplayer://` handler alone. It refuses an older build that lacks that option. For an AppImage it invokes `AppRun` from the extraction root so WebKit can find its helper processes. The package check verifies the bundled defaults, documents, host architecture, worker engine ID, CPU fallback, instrument list and absence of model weights. The Windows check also applies the real ZIP to a temporary portable installation and tests rollback. On macOS the bundle and helper signatures are checked with codesign. The release workflow additionally verifies Windows Authenticode when a certificate is configured. Keep test packages private. Their updater signatures cannot authenticate production releases.
+The package check generates a disposable updater key under `target/desktop-verification`, builds the native formats, reopens each package and starts the extracted application with a temporary data directory. The launcher sets `AMP_SKIP_PROTOCOL_REGISTRATION=1` in the test process so the extracted app leaves the system’s `automidiplayer://` handler alone. It refuses an older build that lacks that option. For an AppImage it invokes `AppRun` from the extraction root so WebKit can find its helper processes. The package check verifies the bundled defaults, documents, host architecture, MuScriptor fallback, CPU availability, instrument list and absence of model weights. Check installed workers separately using the native model package steps above. The Windows check also applies the real ZIP to a temporary portable installation and tests rollback. On macOS the bundle and helper signatures are checked with codesign. The release workflow additionally verifies Windows Authenticode when a certificate is configured. Keep test packages private. Their updater signatures cannot authenticate production releases.
 
 To exercise conversion with an installed Medium file, set `AMP_TRANSCRIBER_CATALOG` to the absolute path of its local manifest, then run `node scripts/test-desktop-packages.mjs --with-medium`. This generates a seven-second piano and percussion recording and uses the worker from each extraction with the Rust desktop service. The test compares live notes to the saved results on CPU and Auto, combines versions, removes the temporary copy of the weights, reopens the draft, switches versions 100 times and parses the resulting MIDI. The user’s original weights stay in place. The test uses Cargo’s offline mode for this step. Cache the Rust test dependencies first.
 
@@ -289,7 +310,7 @@ Use a quiet machine and record the worker build, hardware, device, thread limit,
 ```powershell
 cargo run --locked --release -p amp-core --example transcription_probe -- probe-21.wav --seconds 21
 $env:AMP_CONVERTER_PROBE = (Resolve-Path probe-21.wav).Path
-$env:AMP_TRANSCRIBER_CATALOG = (Resolve-Path "$env:LOCALAPPDATA/Jed556/AutoMIDIPlayer/Models/Default/manifest.json").Path
+$env:AMP_TRANSCRIBER_CATALOG = (Resolve-Path "$env:LOCALAPPDATA/Jed556/AutoMIDIPlayer/Models/MuScriptor/manifest.json").Path
 $env:AMP_PROBE_DEVICE = 'auto'
 $env:AMP_PROBE_MODE = 'normal'
 cargo test --release --locked -p auto-midi-player --lib measure_packaged_converter -- --ignored --nocapture --test-threads=1

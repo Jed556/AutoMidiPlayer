@@ -13,7 +13,7 @@ The main pieces are:
 * `src/renderer` - the Svelte interface, with shared types and defaults in `src/shared`.
 * `src-tauri` - desktop integration, including MIDI devices, game detection, media controls, and the system tray.
 * `crates/amp-core` - MIDI parsing, playback, synthesis, note mapping, transcription and library storage.
-* [`native/transcriber`](native/transcriber/README.md) - the local audio-to-MIDI worker and its build instructions. The desktop service, draft recovery, catalog management and provider clients live under [`src-tauri/src/converter`](src-tauri/src/converter).
+* [`native/transcriber`](native/transcriber/README.md) - the MuScriptor CLI worker and build instructions. [amp-model-muscriptor](https://github.com/Jed556/amp-model-muscriptor) and [amp-model-dettato](https://github.com/Jed556/amp-model-dettato) each build their own native worker. The desktop service, draft recovery, catalog management and provider clients live under [`src-tauri/src/converter`](src-tauri/src/converter).
 
 Adding a game, instrument, or keyboard layout? Edit the bundled JSON under `src-tauri/resources/defaults/`. You can try custom mappings in the installed app first; the Wiki explains where to put them.
 
@@ -21,7 +21,9 @@ Adding a game, instrument, or keyboard layout? Edit the bundled JSON under `src-
 
 Start from [amp-model-template](https://github.com/Jed556/amp-model-template). Run `npm run example` in one terminal and `npm run example:audio` in another. In **Transcription → Models → Add Custom**, connect to `http://127.0.0.1:8765`. Transcribe the generated tone with the progressive and final-only entries. Both should produce the same three notes. The [verification guide](native/transcriber/VERIFICATION.md#local-model-add-ons) covers saved checkpoints, linked models and hosted jobs.
 
-For changes to the Default models, keep the bundled [catalog](src-tauri/src/converter/default-manifest.json) in sync with the [Default repository](https://github.com/Jed556/amp-model-default). Check download addresses, sizes, hashes, capabilities, attribution and license terms. Keep model weights out of source control and desktop archives. When updating the engine or a native dependency, update its pin and the manual entries in [the consolidated notices](THIRD-PARTY-LICENSES.md), regenerate the file and review the changes in **About → Licenses**.
+Keep the bundled [MuScriptor](src-tauri/src/converter/models/muscriptor-manifest.json) and [dettato](src-tauri/src/converter/models/dettato-manifest.json) catalogs in sync with the offline manifests from their respective add-on repositories. Check the requested PCM rate, instrument selection, capabilities, weight URLs, sizes and hashes. In each repository, generate its offline manifest with `npm run build` and build its worker with `npm run build:workers`, then run `node scripts/stage-model-addons.mjs` here to test a local build. The [verification guide](native/transcriber/VERIFICATION.md#native-model-packages) covers installation, switching engines and offline use.
+
+The model release signs each platform worker. Supply the trusted publishers’ public keys to the AMP build in `AMP_MODEL_PUBLIC_KEYS` as comma-separated base64 values. Keep signing keys in the model publisher's release environment. Keep weights and worker ZIPs out of source control and desktop archives. The desktop package still bundles a MuScriptor fallback for linked GGUF files and older installations. When updating a model, engine or native dependency, update its pin and the manual entries in [the consolidated notices](THIRD-PARTY-LICENSES.md), regenerate the file and review the changes in **About → Licenses**.
 
 ## Source manifest versions
 

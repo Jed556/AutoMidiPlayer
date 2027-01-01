@@ -30,7 +30,10 @@ fn choices(c: &Converter) -> Vec<Value> {
     serde_json::to_value(c.snapshot().unwrap().models).unwrap()["choices"]
         .as_array()
         .unwrap()
-        .clone()
+        .iter()
+        .filter(|v| v.get("local").is_some())
+        .cloned()
+        .collect()
 }
 
 #[test]
@@ -46,8 +49,8 @@ fn scan_never_probes_unapproved_manifests_or_deletes_linked_files() {
     write(&file, &original).unwrap();
     c.addon(Action::Scan).unwrap();
     let items = choices(&c);
-    assert_eq!(items.len(), 4);
-    let custom = &items[3];
+    assert_eq!(items.len(), 1);
+    let custom = &items[0];
     let key = custom["entry"]["id"].as_str().unwrap();
     assert!(key.starts_with("local:") && key.ends_with(":default:medium"));
     assert_eq!(custom["local"]["requiresApproval"], true);
@@ -67,7 +70,7 @@ fn scan_never_probes_unapproved_manifests_or_deletes_linked_files() {
     c.addon(Action::Remove { source }).unwrap();
     let next = Converter::new(dir.path().into());
     next.addon(Action::Scan).unwrap();
-    assert_eq!(choices(&next).len(), 3);
+    assert_eq!(choices(&next).len(), 0);
     assert_eq!(read::<Value>(&file).unwrap().unwrap(), original);
     for path in [folder, file] {
         assert_eq!(
@@ -77,7 +80,7 @@ fn scan_never_probes_unapproved_manifests_or_deletes_linked_files() {
                 .as_deref(),
             Some(key)
         );
-        assert_eq!(choices(&next).len(), 4);
+        assert_eq!(choices(&next).len(), 1);
     }
 }
 
@@ -100,14 +103,14 @@ fn an_unavailable_file_stays_unavailable_before_the_first_scan_on_restart() {
     let c = Converter::new(root.path().into());
     c.addon(Action::Add { path }).unwrap();
     let before = choices(&c);
-    assert_eq!(before[4]["local"]["available"], false);
-    assert!(before[4]["local"]["error"]
+    assert_eq!(before[1]["local"]["available"], false);
+    assert!(before[1]["local"]["error"]
         .as_str()
         .unwrap()
         .contains("missing"));
     drop(c);
     let reopened = Converter::new(root.path().into());
-    assert_eq!(choices(&reopened)[4]["local"], before[4]["local"]);
+    assert_eq!(choices(&reopened)[1]["local"], before[1]["local"]);
 }
 
 #[test]
@@ -155,7 +158,7 @@ fn reject_remote_endpoints_commands_directory_escape_and_invalid_models() {
     fs::write(&wrong, [0; 128]).unwrap();
     let message = c.addon(Action::Add { path: wrong }).err().unwrap();
     assert!(message.contains("MuScriptor") && message.contains("local API"));
-    assert_eq!(choices(&c).len(), 3);
+    assert_eq!(choices(&c).len(), 0);
 }
 
 #[test]
@@ -182,23 +185,38 @@ fn no_redirects_when_adding_services() {
     );
 }
 
+fn choices_medium(c: &Converter) -> Value {
+    serde_json::to_value(c.snapshot().unwrap().models).unwrap()["choices"][1]["entry"].clone()
+}
+
 fn recording(c: &Converter, dir: &Path) -> String {
     // One isolated A4 test signal, no music or external files.
+    signal(c, dir, 16000, 10, |t| {
+        (t * 440. * std::f64::consts::TAU).sin() * 8000.
+    })
+}
+
+fn signal(
+    c: &Converter,
+    dir: &Path,
+    rate: u32,
+    seconds: u32,
+    mut sample: impl FnMut(f64) -> f64,
+) -> String {
     let path = dir.join("private source name.wav");
-    let length = 16000u32 * 10 * 2;
+    let length = rate * seconds * 2;
     let mut wav = b"RIFF".to_vec();
     wav.extend((length + 36).to_le_bytes());
     wav.extend(b"WAVEfmt ");
     wav.extend(16u32.to_le_bytes());
     wav.extend([1, 0, 1, 0]);
-    wav.extend(16000u32.to_le_bytes());
-    wav.extend(32000u32.to_le_bytes());
+    wav.extend(rate.to_le_bytes());
+    wav.extend((rate * 2).to_le_bytes());
     wav.extend([2, 0, 16, 0]);
     wav.extend(b"data");
     wav.extend(length.to_le_bytes());
     for i in 0..length / 2 {
-        let wave = (i as f64 * 440. * std::f64::consts::TAU / 16000.).sin();
-        wav.extend(((wave * 8000.) as i16).to_le_bytes());
+        wav.extend((sample(i as f64 / rate as f64) as i16).to_le_bytes());
     }
     fs::write(&path, wav).unwrap();
     c.import(vec![path]).ids.remove(0)
@@ -230,6 +248,160 @@ fn wait(c: &Converter, check: impl Fn(&Value) -> bool) -> Value {
     }
 }
 
+#[cfg(debug_assertions)]
+fn native_signal(c: &Converter, dir: &Path) -> String {
+    let mut seed = 1u32;
+    // A4 with decaying harmonics and two short white noise bursts. The
+    // original 48 kHz signal exercises resampling for both native engines.
+    signal(c, dir, 48000, 3, |t| {
+        let mut x = 0.;
+        for start in [0.1, 1.1, 2.1] {
+            let dt = (t - start).max(0.);
+            let a = dt * 440. * std::f64::consts::TAU;
+            x += 0.25 * (-3. * dt).exp() * (a.sin() + 0.3 * (2. * a).sin() + 0.2 * (3. * a).sin());
+        }
+        for start in [0.8, 1.8] {
+            if t > start {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let noise = seed as i32 as f64 / i32::MAX as f64;
+                x += 0.78 * noise * (-20. * (t - start)).exp();
+            }
+        }
+        32767. * x
+    })
+}
+
+#[cfg(debug_assertions)]
+fn stage_addons(c: &Converter) {
+    use crate::converter::{models::Official, packages};
+    for source in [Official::MuScriptor, Official::Dettato] {
+        let bytes = fs::read(packages::staged().join(format!("{}.json", source.id()))).unwrap();
+        source.finish_check(&c.store().unwrap(), Ok(bytes)).unwrap();
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[ignore = "stage signed workers and set AMP_TRANSCRIBER_CATALOG with the pinned Medium file"]
+fn native_muscriptor_reuses_linked_weights_and_reports_its_own_instruments() {
+    let temp = tempfile::tempdir().unwrap();
+    let c = Converter::new(temp.path().into());
+    let key = native_signal(&c, temp.path());
+    stage_addons(&c);
+    let catalog = c.store().unwrap().catalog().unwrap();
+    let entry = &catalog.models[1];
+    let root = c.store().unwrap().model_dir().unwrap();
+    let manifest = std::path::PathBuf::from(std::env::var_os("AMP_TRANSCRIBER_CATALOG").unwrap());
+    fs::copy(
+        manifest.with_file_name(&entry.file_name),
+        root.join(&entry.file_name),
+    )
+    .unwrap();
+    assert!(c.verify_local().unwrap());
+    let before = serde_json::to_value(c.snapshot().unwrap().models).unwrap();
+    assert_eq!(before["choices"][1]["needsWorker"], true);
+    let mut job = request(&key, &json!(entry), None);
+    job.action = jobs::Action::DownloadAndConvert;
+    block_on(c.execute(job, Processing::default())).unwrap();
+    let after = serde_json::to_value(c.snapshot().unwrap().models).unwrap();
+    assert_eq!(after["choices"][1]["needsWorker"], false);
+    assert_eq!(after["choices"][1]["installed"]["managed"], false);
+    assert_eq!(
+        after["choices"][2]["downloadBytes"],
+        catalog.models[2].bytes
+    );
+    let hw = c.engine_hardware(&entry.id, &entry.sha256).unwrap();
+    assert!(hw.worker.unwrap().starts_with(root.join("workers")));
+    assert_eq!(hw.instruments.len(), 35);
+    assert!(hw.instruments.iter().any(|s| s == "acoustic_piano"));
+    let store = c.store().unwrap();
+    let draft = store.draft(&key).unwrap();
+    assert_eq!(draft.versions[0].status, Status::Complete);
+    let score = store.result(&key, &draft.versions[0].id).unwrap();
+    for track in &score.tracks {
+        println!(
+            "{} ({:?}): {:?}",
+            track.name,
+            track.program,
+            track.notes.iter().map(|n| n.pitch).collect::<Vec<_>>()
+        );
+    }
+    assert!(score
+        .tracks
+        .iter()
+        .any(|t| t.notes.iter().any(|n| n.pitch == 69)));
+}
+
+#[test]
+#[cfg(debug_assertions)]
+#[ignore = "stage signed workers and target/transcription/models/dettato-f16.gguf first"]
+fn native_dettato_reviews_pitched_and_percussion_tracks() {
+    use crate::converter::packages;
+    use std::sync::atomic::AtomicBool;
+    let dir = tempfile::tempdir().unwrap();
+    let c = Converter::new(dir.path().into());
+    let key = native_signal(&c, dir.path());
+    stage_addons(&c);
+    let catalog = c.store().unwrap().catalog().unwrap();
+    let entry = catalog.models.iter().find(|m| m.id == "dettato").unwrap();
+    let root = c.store().unwrap().installations(&entry.id).unwrap().root;
+    fs::copy(
+        packages::staged().join("../models").join(&entry.file_name),
+        root.join(&entry.file_name),
+    )
+    .unwrap();
+    assert!(c.verify_local().unwrap());
+    let before = serde_json::to_value(c.snapshot().unwrap().models).unwrap();
+    assert_eq!(before["choices"][3]["needsWorker"], true);
+    let model = json!(entry);
+    let mut download = request(&key, &model, None);
+    download.action = jobs::Action::DownloadAndConvert;
+    block_on(c.execute(download, Processing::default())).unwrap();
+    let hw = c.engine_hardware(&entry.id, &entry.sha256).unwrap();
+    assert_eq!(hw.instruments.len(), 74);
+    assert!(hw.instruments.iter().any(|name| name == "drums"));
+    assert!(hw.worker.unwrap().starts_with(root.join("workers")));
+    let muscriptor = &catalog.models[0];
+    let other = c
+        .store()
+        .unwrap()
+        .installations(&muscriptor.id)
+        .unwrap()
+        .root;
+    block_on(packages::ensure(
+        &other,
+        muscriptor,
+        false,
+        &AtomicBool::new(false),
+        |_| {},
+    ))
+    .unwrap();
+    assert!(other.ends_with("MuScriptor"));
+    assert!(root.ends_with("dettato"));
+    let store = c.store().unwrap();
+    let draft = store.draft(&key).unwrap();
+    let version = &draft.versions[0];
+    assert_eq!(version.status, Status::Complete);
+    let score = store.result(&key, &version.id).unwrap();
+    assert_eq!(score.duration_us, 3_000_000);
+    for track in &score.tracks {
+        println!(
+            "{} ({:?}), {} notes",
+            track.name,
+            track.program,
+            track.notes.len()
+        );
+    }
+    assert!(score
+        .tracks
+        .iter()
+        .any(|t| t.program.is_some() && t.notes.iter().any(|n| n.pitch == 69)));
+    assert!(score
+        .tracks
+        .iter()
+        .any(|t| t.program.is_none() && !t.notes.is_empty()));
+}
+
 #[test]
 #[ignore = "run the local amp-model-template example and supply AMP_PROVIDER_DEMO"]
 fn local_api_examples_share_review_pause_restart_and_cancel() {
@@ -239,9 +411,9 @@ fn local_api_examples_share_review_pause_restart_and_cancel() {
     let address = std::env::var("AMP_PROVIDER_DEMO").unwrap();
     c.addon(Action::Connect { address }).unwrap();
     let list = choices(&c);
-    let progressive = &list[3]["entry"];
-    let final_only = &list[4]["entry"];
-    assert_eq!(list[3]["local"]["available"], true);
+    let progressive = &list[0]["entry"];
+    let final_only = &list[1]["entry"];
+    assert_eq!(list[0]["local"]["available"], true);
     let id = thread::scope(|scope| {
         let task = scope
             .spawn(|| block_on(c.execute(request(&key, progressive, None), Processing::default())));
@@ -276,7 +448,7 @@ fn local_api_examples_share_review_pause_restart_and_cancel() {
         .tracks
         .is_empty());
     let c = Converter::new(temp.path().into());
-    assert_eq!(choices(&c)[3]["local"]["available"], false);
+    assert_eq!(choices(&c)[0]["local"]["available"], false);
     c.addon(Action::Scan).unwrap();
     assert!(c.progress().unwrap().is_none());
     assert_eq!(
@@ -333,10 +505,10 @@ fn local_medium_links_and_converts_without_copying_weights() {
     })
     .unwrap();
     let list = choices(&c);
-    assert_eq!(list[3]["local"]["available"], true);
-    assert_eq!(list[3]["entry"]["sha256"], list[1]["entry"]["sha256"]);
+    assert_eq!(list[0]["local"]["available"], true);
+    assert_eq!(list[0]["entry"]["sha256"], choices_medium(&c)["sha256"]);
     block_on(c.execute(
-        request(&key, &list[3]["entry"], None),
+        request(&key, &list[0]["entry"], None),
         Processing::default(),
     ))
     .unwrap();
@@ -345,13 +517,13 @@ fn local_medium_links_and_converts_without_copying_weights() {
         Status::Complete
     );
     c.addon(Action::Remove {
-        source: list[3]["local"]["source"].as_str().unwrap().into(),
+        source: list[0]["local"]["source"].as_str().unwrap().into(),
     })
     .unwrap();
     assert!(medium.is_file());
     c.addon(Action::Add { path: catalog }).unwrap();
     let list = choices(&c);
-    assert_eq!(list[4]["local"]["available"], true);
-    assert_eq!(list[4]["entry"]["sha256"], list[1]["entry"]["sha256"]);
-    assert_ne!(list[4]["entry"]["id"], list[1]["entry"]["id"]);
+    assert_eq!(list[1]["local"]["available"], true);
+    assert_eq!(list[1]["entry"]["sha256"], choices_medium(&c)["sha256"]);
+    assert_ne!(list[1]["entry"]["id"], choices_medium(&c)["id"]);
 }

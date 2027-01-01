@@ -11,7 +11,11 @@ fn validate_the_whole_catalog_before_selecting_a_model() {
     let read = |v: &Value| Catalog::parse(&serde_json::to_vec(v).unwrap());
     let base = example();
     assert!(read(&base).is_ok());
+    assert_eq!(read(&base).unwrap().models[0].sample_rate(), Some(16_000));
     for patch in [
+        json!({"input":"pcm-f32le-44100-mono"}),
+        json!({"input":"pcm-f32le-3999-mono","engine":"another-engine"}),
+        json!({"packages":{"../worker":{}}}),
         json!({"fileName":"AUX.gguf"}),
         json!({"fileName":"../other.gguf"}),
         json!({"downloadUrl":"http://example.org/weights"}),
@@ -45,6 +49,58 @@ fn validate_the_whole_catalog_before_selecting_a_model() {
     duplicate["models"][1]["fileName"] = "TEST.gguf".into();
     assert!(read(&duplicate).is_err());
     assert!(Catalog::parse(&vec![b' '; 1024 * 1024 + 1]).is_err());
+}
+
+#[test]
+fn native_targeting_preserves_runtime_lists_and_rejects_invalid_subsets() {
+    use amp_core::transcription::catalog::local::Manifest;
+    let validate = |doc: &Value, valid: bool| {
+        let data = serde_json::to_vec(doc).unwrap();
+        let catalog = Catalog::parse(&data);
+        assert_eq!(catalog.is_ok(), valid);
+        assert_eq!(Manifest::parse(&data).is_ok(), valid);
+        if let Ok(catalog) = catalog {
+            let roundtrip = serde_json::to_value(catalog).unwrap();
+            assert_eq!(
+                roundtrip["models"][0].get("instruments"),
+                doc["models"][0].get("instruments")
+            );
+        }
+    };
+    let mut doc = example();
+    validate(&doc, true);
+    let targets: Vec<_> = (0..256)
+        .map(|i| {
+            format!(
+                "piano_{}{}",
+                (b'a' + (i / 26) as u8) as char,
+                (b'a' + (i % 26) as u8) as char
+            )
+        })
+        .collect();
+    for good in [
+        json!("all"),
+        json!(["grand_piano", "drums"]),
+        json!(&targets[..74]),
+        json!(&targets[..255]),
+    ] {
+        doc["models"][0]["instruments"] = good;
+        validate(&doc, true);
+        doc["models"][0]["capabilities"]["instrumentTargeting"] = json!(false);
+        validate(&doc, false);
+        doc["models"][0]["capabilities"]["instrumentTargeting"] = json!(true);
+    }
+    for bad in [
+        json!("custom"),
+        json!([]),
+        json!(["piano", "piano"]),
+        json!(["Piano"]),
+        json!(["a".repeat(65)]),
+        json!(targets),
+    ] {
+        doc["models"][0]["instruments"] = bad;
+        validate(&doc, false);
+    }
 }
 
 #[test]
@@ -135,8 +191,22 @@ fn local_manifests_keep_release_downloads_files_and_provider_locations_distinct(
     m.insert("instruments".into(), json!(["piano"]));
     assert!(parse(&service).is_ok());
     assert!(Catalog::parse(&serde_json::to_vec(&service).unwrap()).is_err());
+    for rate in [4_000, 16_000, 22_050, 44_100, 48_000, 384_000] {
+        let mut requested = service.clone();
+        requested["models"][0]["input"] = json!(format!("pcm-f32le-{rate}-mono"));
+        assert_eq!(
+            parse(&requested).unwrap().models[0].sample_rate(),
+            Some(rate)
+        );
+    }
     for patch in [
         json!({"input":"paths"}),
+        json!({"input":"pcm-f32le-3999-mono"}),
+        json!({"input":"pcm-f32le-384001-mono"}),
+        json!({"input":"pcm-f32le-044100-mono"}),
+        json!({"input":"pcm-f32le-+44100-mono"}),
+        json!({"input":"pcm-f32le-44100-stereo"}),
+        json!({"instruments":"all"}),
         json!({"instruments":["flute","flute"]}),
         json!({"localPath":"weights.gguf"}),
         json!({"fileName":"weights.gguf"}),
@@ -158,14 +228,64 @@ fn local_manifests_keep_release_downloads_files_and_provider_locations_distinct(
 #[test]
 fn local_reader_accepts_the_same_official_catalog_and_does_not_grant_official_status() {
     use amp_core::transcription::catalog::local::Manifest;
-    let bytes = include_bytes!("../../../src-tauri/src/converter/default-manifest.json");
-    let local = Manifest::parse(bytes).unwrap();
-    let official = Catalog::parse(bytes).unwrap();
-    assert_eq!(local.default_model, official.default_model);
-    assert_eq!(local.models.len(), 3);
-    for (left, right) in local.models.iter().zip(official.models.iter()) {
-        assert_eq!(left.id, right.id);
-        assert_eq!(left.sha256.as_ref(), Some(&right.sha256));
-        assert_eq!(left.capabilities, right.capabilities);
+    use amp_core::transcription::ModelFile;
+    for (bytes, default, count) in [
+        (
+            &include_bytes!("../../../src-tauri/src/converter/models/muscriptor-manifest.json")[..],
+            "medium",
+            3,
+        ),
+        (
+            &include_bytes!("../../../src-tauri/src/converter/models/dettato-manifest.json")[..],
+            "dettato",
+            1,
+        ),
+    ] {
+        let local = Manifest::parse(bytes).unwrap();
+        let official = Catalog::parse(bytes).unwrap();
+        assert_eq!(local.default_model, official.default_model);
+        assert_eq!(official.default_model, default);
+        assert_eq!(local.models.len(), count);
+        assert_eq!(official.models.len(), count);
+        for (left, right) in local.models.iter().zip(official.models.iter()) {
+            assert_eq!(left.id, right.id);
+            assert_eq!(left.sha256.as_ref(), Some(&right.sha256));
+            assert_eq!(left.capabilities, right.capabilities);
+            assert_eq!(left.input, right.input);
+            assert_eq!(left.packages, right.packages);
+            assert_eq!(left.instruments, right.instruments);
+            assert!(right.instruments.is_all());
+            assert!(right.capabilities.instrument_targeting);
+            let file = ModelFile::at_path(right, right.file_name.clone().into()).unwrap();
+            assert_eq!(file.engine(), right.engine);
+            match right.id.as_str() {
+                "small" | "medium" | "large" => {
+                    assert_eq!(file.engine(), "muscriptor.cpp");
+                    assert_eq!(file.output_rate(), 16_000);
+                }
+                "dettato" => {
+                    assert_eq!(file.engine(), "dettato.cpp");
+                    assert_eq!(file.output_rate(), 44_100);
+                    assert!(right.capabilities.cancel);
+                    assert!(!right.capabilities.progressive && !right.capabilities.resume);
+                    assert!(!right.capabilities.pause);
+                }
+                other => panic!("unexpected Default model {other}"),
+            }
+        }
     }
+}
+
+#[test]
+fn standalone_cli_cannot_send_another_engine_to_muscriptor() {
+    use amp_core::transcription::ModelFile;
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../src-tauri/src/converter/models/muscriptor-manifest.json");
+    assert_eq!(ModelFile::installed(&manifest, None).unwrap().id, "medium");
+    let err = ModelFile::installed(
+        &manifest.with_file_name("dettato-manifest.json"),
+        Some("dettato"),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("dettato.cpp"));
 }

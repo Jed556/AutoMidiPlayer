@@ -14,7 +14,7 @@ use std::{
 };
 
 const HELP: &str = "amp-convert [options] INPUT.wav OUTPUT.mid
-  --catalog PATH          Installed manifest.json (default: app data/Models/Default)
+  --catalog PATH          Installed manifest.json (default: app data/Models/MuScriptor)
   --model ID              Default catalog selection if omitted
   --instrument NAME       Target a MuScriptor group, e.g. acoustic_piano (repeatable)
   --threads N             CPU thread limit (default: half of available threads)
@@ -29,6 +29,33 @@ fn main() {
         eprintln!("amp-convert: {e}");
         std::process::exit(1);
     }
+}
+
+fn default_manifest(models: PathBuf) -> std::io::Result<PathBuf> {
+    let preferred = models
+        .join(amp_core::paths::MUSCRIPTOR_MODELS_DIR)
+        .join("manifest.json");
+    let legacy = models
+        .join(amp_core::paths::DEFAULT_MODELS_DIR)
+        .join("manifest.json");
+    if !preferred.try_exists()? && legacy.try_exists()? {
+        return Ok(legacy);
+    }
+    Ok(preferred)
+}
+
+#[test]
+fn choose_muscriptor_manifest_before_legacy_default() {
+    let root = std::env::temp_dir().join(format!("amp-catalog-{}", uuid::Uuid::new_v4()));
+    let current = root.join("MuScriptor").join("manifest.json");
+    let legacy = root.join("Default").join("manifest.json");
+    assert_eq!(default_manifest(root.clone()).unwrap(), current);
+    for manifest in [&legacy, &current] {
+        std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+        std::fs::write(manifest, b"{}").unwrap();
+        assert_eq!(&default_manifest(root.clone()).unwrap(), manifest);
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 fn convert() -> Result<(), Box<dyn Error>> {
@@ -77,12 +104,12 @@ fn convert() -> Result<(), Box<dyn Error>> {
     if output.try_exists()? {
         return Err(format!("output already exists: {}", output.display()).into());
     }
-    let manifest = catalog.unwrap_or_else(|| {
-        amp_core::paths::app_data_dir()
-            .join(amp_core::paths::MODELS_DIR)
-            .join(amp_core::paths::DEFAULT_MODELS_DIR)
-            .join("manifest.json")
-    });
+    let manifest = match catalog {
+        Some(path) => path,
+        None => {
+            default_manifest(amp_core::paths::app_data_dir().join(amp_core::paths::MODELS_DIR))?
+        }
+    };
     let model = ModelFile::installed(&manifest, id.as_deref())?;
     let mut job = Job::new(&model, audio);
     job.instruments = &instruments;

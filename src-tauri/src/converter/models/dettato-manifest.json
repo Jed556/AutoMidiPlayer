@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "protocolVersion": 1,
+  "templateVersion": "0.1.0",
+  "id": "dettato",
+  "name": "dettato",
+  "defaultModel": "dettato",
+  "models": [
+    {
+      "id": "dettato",
+      "name": "dettato",
+      "engine": "dettato.cpp",
+      "revision": "44af4cb592043d2ab71fdff422df70d8750b4fd9",
+      "fileName": "dettato-f16.gguf",
+      "downloadUrl": "https://huggingface.co/kobimusic/dettato-gguf/resolve/44af4cb592043d2ab71fdff422df70d8750b4fd9/dettato-f16.gguf",
+      "bytes": 73685536,
+      "sha256": "73f08bfcad22c401c1e584229f2b49cb8097a9b539cc81fd29dca573d7585480",
+      "license": {
+        "id": "Apache-2.0",
+        "url": "https://github.com/kobimusic/dettato/blob/097b0bd3061ff367e36d4f9a1b9970aa0a62ae1a/LICENSE",
+        "attribution": "Dettato by Nathan Mills, © 2026 KobiMusic.",
+        "noticeUrl": "https://github.com/kobimusic/dettato/blob/097b0bd3061ff367e36d4f9a1b9970aa0a62ae1a/NOTICE"
+      },
+      "capabilities": {
+        "progressive": false,
+        "pause": false,
+        "resume": false,
+        "cancel": true,
+        "instrumentTargeting": true
+      },
+      "input": "pcm-f32le-44100-mono",
+      "instruments": "all"
+    }
+  ],
+  "version": "0.1.0"
+}

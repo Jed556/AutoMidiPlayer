@@ -37,7 +37,7 @@ export function checkOfflineConversion(app, env, run = execFileSync) {
 
 async function prepareProbe(folder, env, download) {
   if (download) {
-    const manifest = readFileSync('src-tauri/src/converter/default-manifest.json');
+    const manifest = readFileSync('src-tauri/src/converter/models/muscriptor-manifest.json');
     const model = JSON.parse(manifest).models.find(item => item.id === 'medium');
     if (model?.fileName !== 'muscriptor-medium-f16.gguf' || !model.downloadUrl.startsWith(
       'https://huggingface.co/DamRsn/muscriptor-gguf/resolve/')) throw Error('Invalid default Medium catalog');

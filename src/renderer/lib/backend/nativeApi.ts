@@ -150,7 +150,8 @@ export function createAppApi(): AppWindowApi {
         return invokeTauri('Converter', 'converter_save', { request });
       },
       discard: (draftId) => invokeTauri('Converter', 'converter_discard', { draftId }),
-      hardware: () => invokeTauri('Converter', 'converter_hardware', undefined),
+      hardware: (modelId, sha256) => invokeTauri('Converter', 'converter_hardware',
+        modelId ? { modelId, sha256 } : undefined),
       visibility: visible => invokeTauri<void>('Converter', 'converter_visibility', { visible }),
       prepare: async (selection, opening) => {
         await settingsWrites;

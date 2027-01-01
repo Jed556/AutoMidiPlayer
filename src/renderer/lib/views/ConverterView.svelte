@@ -60,10 +60,10 @@
     : needsLocal && !resumeChoice ? t('converter.originalModel') : '');
   const modelIssue = $derived(model?.local && !model.local.available
     ? t('converter.offline') : model?.published?.endpoint ? model.published.error
-      : model?.local?.endpoint ? '' : converter.hardware?.warning);
+      : converter.engineWarning);
   const issue = $derived(localIssue || (!interrupted && !model && /^(local|published):/.test(converter.selectedModel)
     ? t('converter.originalModel') : current?.published?.endpoint ? current.published.error
-      : current?.local?.endpoint ? '' : converter.hardware?.warning));
+      : current === model ? converter.engineWarning : ''));
   const remoteNotice = $derived.by(() => {
     if (!remote || !version || version.status === 'complete' || version.status === 'stopped') return '';
     if (remote.stop === 'pending') return t('converter.pendingStop');
@@ -76,7 +76,7 @@
     if (sameRun && !remote.capabilities.cancel) return t('converter.cannotCancelRemote');
     return '';
   });
-  const download = $derived(!!model && !model.local && !model.published?.endpoint && !model.installed);
+  const download = $derived(!!model && !model.local && !model.published?.endpoint && (!model.installed || model.needsWorker));
   const verifying = $derived((interrupted ? restoreModel : model)?.localCandidate && converter.checkingLocal);
   const openLabel = $derived(t(converter.importing ? 'converter.importing' : 'converter.open'));
   const canLocate = $derived(missing && (draft?.id !== operation?.draftId || converter.canPark));
@@ -94,20 +94,20 @@
   const caption = $derived.by(() => {
     if (verifying) return t('converter.verifying');
     if (restoreModel) return t('converter.downloadContinue', {
-      name: restoreModel.entry.name, size: modelSize(restoreModel.entry.bytes),
+      name: restoreModel.entry.name, size: modelSize(restoreModel.downloadBytes ?? restoreModel.entry.bytes),
     });
     if (interrupted) return t('converter.continue');
     return model && download
-      ? t('converter.downloadConvert', { size: modelSize(model.entry.bytes) }) : t('converter.convert');
+      ? t('converter.downloadConvert', { size: modelSize(model.downloadBytes ?? model.entry.bytes) }) : t('converter.convert');
   });
   const newVersion = $derived(model && download
-    ? t('converter.newVersion') + ' · ' + t('converter.downloadConvert', { size: modelSize(model.entry.bytes) })
+    ? t('converter.newVersion') + ' · ' + t('converter.downloadConvert', { size: modelSize(model.downloadBytes ?? model.entry.bytes) })
     : t('converter.newVersion'));
   let rollWidth = $state(0);
   const compactAction = $derived(rollWidth < (restoreModel ? 395 : 250));
   const showSecondaryLabels = $derived(rollWidth > (restoreModel ? 590 : 430));
   const actionLabel = $derived(restoreModel && !verifying && rollWidth <= 555
-    ? t('converter.downloadContinueShort', { size: modelSize(restoreModel.entry.bytes) }) : caption);
+    ? t('converter.downloadContinueShort', { size: modelSize(restoreModel.downloadBytes ?? restoreModel.entry.bytes) }) : caption);
   const collapsed = $derived(uiStore.converterSidebarCollapsed);
   const stackedControls = $derived(rollWidth <= 390);
   let instruments: ReturnType<typeof Instruments> | undefined = $state();

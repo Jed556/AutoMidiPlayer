@@ -10,43 +10,50 @@ use std::{
 };
 
 enum Input<'a> {
-    Stream(Wav<Box<dyn Read + Send>>),
+    Stream {
+        wav: Wav<Box<dyn Read + Send>>,
+        source_rate: Option<u32>,
+    },
     Prepared(&'a [u8], u64),
 }
 
 impl<'a> Input<'a> {
     fn open(job: &Job<'_>, prepared: Option<&'a PreparedAudio>) -> Result<Self> {
-        if job.instruments.len() > u8::MAX as usize
-            || job.instruments.iter().any(|s| {
-                s.is_empty()
-                    || s.len() > 64
-                    || !s.bytes().all(|v| v == b'_' || v.is_ascii_lowercase())
-            })
-        {
+        if !crate::transcription::catalog::valid_targets(job.instruments) {
             return Err(TranscriptionError::Options("invalid instrument name"));
         }
-        if let Some(info) = job.source {
-            if let Some(audio) = prepared.filter(|a| a.matches(info)) {
+        let rate = job.model.output_rate();
+        let standard = u64::from(rate) == MODEL_RATE;
+        let wav = if let Some(info) = job.source {
+            if let Some(audio) = prepared.filter(|a| standard && a.matches(info)) {
                 info.validate_link(job.audio)?;
                 return Ok(Self::Prepared(audio.as_bytes(), info.duration_us));
             }
-            return Ok(Self::Stream(info.inference_input(job.audio)?));
-        }
-        Ok(Self::Stream(
-            Wav::open(BufReader::new(File::open(job.audio)?))?.boxed(),
-        ))
+            info.inference_input(job.audio)?
+        } else {
+            Wav::open(BufReader::new(File::open(job.audio)?))?.boxed()
+        };
+        Ok(Self::Stream {
+            source_rate: (!standard).then(|| wav.source_rate()),
+            wav: wav.with_output_rate(rate)?,
+        })
     }
 
     fn duration_us(&self) -> u64 {
         match self {
-            Self::Stream(wav) => wav.duration_us(),
+            Self::Stream { wav, .. } => wav.duration_us(),
             Self::Prepared(_, us) => *us,
         }
     }
 
-    fn send(self, mut pipe: ChildStdin, cancel: &AtomicBool) -> io::Result<(ChildStdin, Waveform)> {
+    fn send<W: Write>(self, mut pipe: W, cancel: &AtomicBool) -> io::Result<(W, Waveform)> {
         let waveform = match self {
-            Self::Stream(wav) => {
+            Self::Stream { wav, source_rate } => {
+                // Only alternate-rate workers expect this field. Keep the
+                // original 16 kHz count and PCM framing byte-for-byte.
+                if let Some(rate) = source_rate {
+                    pipe.write_all(&rate.to_le_bytes())?;
+                }
                 pipe.write_all(&wav.sample_count().to_le_bytes())?;
                 wav.stream(&mut pipe, cancel)?
             }
@@ -78,6 +85,10 @@ pub(super) fn run_once(
     notify(Progress::Loading);
     Process::spawn(worker, job.model, job.device, Some(job))?.exchange(input, job, cancel, notify)
 }
+
+#[cfg(test)]
+#[path = "input_tests.rs"]
+mod input_tests;
 
 /// A single local engine that can be re-used across completed jobs. The
 /// desktop owns its idle deadline. Dropping it releases all native resources.
@@ -150,6 +161,18 @@ impl WorkerSession {
         model: ModelFile,
         device: Device,
     ) -> Result<Self> {
+        Self::preload_with_guard(verifier, worker, model, device, ())
+    }
+
+    /// Keep the caller's verified executable handle alive across background
+    /// weight verification and process creation, even if the hint is cancelled.
+    pub fn preload_with_guard(
+        verifier: Arc<ModelVerifier>,
+        worker: &Path,
+        model: ModelFile,
+        device: Device,
+        guard: impl Send + 'static,
+    ) -> Result<Self> {
         let mut session = Self::new(verifier.clone());
         let key = SessionKey::new(worker, &model, device);
         let path = key.path.clone();
@@ -159,6 +182,7 @@ impl WorkerSession {
         thread::Builder::new()
             .name("model-preload".into())
             .spawn(move || {
+                let _guard = guard;
                 // A failed hint just closes the channel. Only a user request
                 // reports errors, using the normal verification and retry path.
                 if verifier.verify(&model, &stop).is_err() || stop.load(Ordering::Acquire) {
@@ -374,7 +398,7 @@ impl Process {
             let ack = scope.spawn(|| {
                 let mut byte = [0];
                 self.stdout.read_exact(&mut byte)?;
-                if byte != [b'P'] {
+                if byte != *b"P" {
                     return Err(protocol("invalid preload acknowledgement"));
                 }
                 Ok(())

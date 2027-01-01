@@ -1,6 +1,38 @@
 use super::*;
 
 #[test]
+fn preload_retains_worker_guard_while_waiting_for_weight_verification() {
+    use std::sync::{mpsc, Arc};
+
+    let verifier = Arc::new(ModelVerifier::default());
+    let held = verifier.0.lock().unwrap();
+    let model = ModelFile::linked(
+        "missing.gguf".into(),
+        "id".into(),
+        "rev".into(),
+        1,
+        "0".repeat(64),
+    );
+    // The last sender drops when the preload thread releases the guard.
+    let (guard, released) = mpsc::channel::<()>();
+    let session = WorkerSession::preload_with_guard(
+        verifier.clone(),
+        Path::new("unused-worker"),
+        model,
+        Device::Cpu,
+        guard,
+    )
+    .unwrap();
+    assert_eq!(released.try_recv(), Err(mpsc::TryRecvError::Empty));
+    drop(session);
+    assert_eq!(
+        released.recv_timeout(Duration::from_secs(5)),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    );
+    drop(held);
+}
+
+#[test]
 fn same_length_rewrite_replacement_and_catalog_changes_invalidate_verification() {
     let path = std::env::temp_dir().join(format!("amp-model-{}", uuid::Uuid::new_v4()));
     std::fs::write(&path, b"right").unwrap();

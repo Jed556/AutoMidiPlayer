@@ -35,7 +35,15 @@ fn repository_and_manifest_addresses_do_not_grant_local_access() {
 }
 
 fn document() -> Vec<u8> {
-    include_bytes!("../default-manifest.json").to_vec()
+    let mut combined: serde_json::Value =
+        serde_json::from_slice(crate::converter::models::Official::MuScriptor.seed()).unwrap();
+    let other: serde_json::Value =
+        serde_json::from_slice(crate::converter::models::Official::Dettato.seed()).unwrap();
+    combined["models"]
+        .as_array_mut()
+        .unwrap()
+        .push(other["models"][0].clone());
+    serde_json::to_vec(&combined).unwrap()
 }
 
 #[test]
@@ -94,17 +102,17 @@ fn published_refresh_is_daily_per_source_and_preserves_last_working_catalog() {
     }
     let before = serde_json::to_value(c.snapshot().unwrap()).unwrap();
     let choices = before["models"]["choices"].as_array().unwrap();
-    assert_eq!(choices.len(), 9);
-    assert_ne!(choices[1]["entry"]["id"], choices[4]["entry"]["id"]);
-    assert_ne!(choices[4]["entry"]["id"], choices[7]["entry"]["id"]);
-    assert_eq!(choices[4]["entry"]["sha256"], choices[7]["entry"]["sha256"]);
+    assert_eq!(choices.len(), 12);
+    assert_ne!(choices[1]["entry"]["id"], choices[5]["entry"]["id"]);
+    assert_ne!(choices[5]["entry"]["id"], choices[9]["entry"]["id"]);
+    assert_eq!(choices[5]["entry"]["sha256"], choices[9]["entry"]["sha256"]);
     write(
         &record_path(root, &key("https://one.example/manifest.json")).unwrap(),
         &true,
     )
     .unwrap();
     let after = serde_json::to_value(c.snapshot().unwrap()).unwrap();
-    assert_eq!(after["models"]["choices"].as_array().unwrap().len(), 6);
+    assert_eq!(after["models"]["choices"].as_array().unwrap().len(), 8);
     assert_eq!(after["models"]["sources"].as_array().unwrap().len(), 2);
 }
 
@@ -163,7 +171,7 @@ fn mixed_catalog_validates_every_field_before_using_any_entry() {
     hosted["retention"] = json!("One hour");
     doc["models"].as_array_mut().unwrap().push(hosted);
     let parse = |value: &Value| Catalog::parse(&serde_json::to_vec(value).unwrap());
-    assert_eq!(parse(&doc).unwrap().entries.len(), 4);
+    assert_eq!(parse(&doc).unwrap().entries.len(), 5);
     let mut record = Record {
         url: "https://catalog.example/manifest.json".into(),
         check: Check::default(),
@@ -188,6 +196,7 @@ fn mixed_catalog_validates_every_field_before_using_any_entry() {
     assert_eq!(record.check.last_success, Some(1));
     for patch in [
         json!({"endpoint":"http://127.0.0.1:8765"}),
+        json!({"input":"pcm-f32le-44100-mono"}),
         json!({"endpoint":"https://192.168.1.1/" }),
         json!({"endpoint":"https://other.example/api?token=private"}),
         json!({"endpoint":"https://try.example/../other"}),
@@ -198,7 +207,7 @@ fn mixed_catalog_validates_every_field_before_using_any_entry() {
         json!({"capabilities":{}}),
     ] {
         let mut bad = doc.clone();
-        bad["models"][3]
+        bad["models"][4]
             .as_object_mut()
             .unwrap()
             .extend(patch.as_object().unwrap().clone());

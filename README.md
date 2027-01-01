@@ -145,14 +145,14 @@ Live input works with Listen Mode or game output, including note velocity and su
 
 ### Transcribe Audio to MIDI
 
-Have a recording but no MIDI? Drop it into AMP or choose **Transcribe → Open Audio**. Start with **Medium** or [compare minimum and recommended specs for each model][wiki-transcription-requirements] before you click **Download & Transcribe**. Once installed, the model works offline. By default, AMP starts loading it while preparing the waveform so you can get started sooner.
+Have a recording but no MIDI? Drop it into AMP or choose **Transcribe → Open Audio**. Start with **MuScriptor Medium**, [compare MuScriptor sizes][wiki-transcription-requirements] or try **dettato**. Choose **Download & Transcribe** to install the selected model and its transcription engine. After that, you can transcribe offline.
 
-* **Listen as the notes appear** - Use the **Song / MIDI** slider to compare the recording with the detected notes. Slow down the preview to check a tricky passage.
-* **Pick up where you left off** - With any Default model, **Pause** and **Continue** work across restarts. Keep the original recording in place so your draft can find it.
+* **Listen as the notes appear** - MuScriptor shows notes while it works. Use the **Song / MIDI** slider to compare the recording with the detected notes. **Pause** and **Continue** work across restarts if you keep the original recording in place.
+* **Review a full performance** - dettato returns all tracks together when it finishes. For drum detection, use a recording with an original sample rate of at least 40 kHz.
 * **Compare versions** - Transcribe the same recording again with a different model or instrument selection. Like the piano from one version and the bass from another? **Combine** them into a new version.
 * **Keep the parts you want** - Green **Save** icons mark the tracks to include. Choose **Add to Songs** to play them in AMP or **Export MIDI** to save a separate file.
 
-Use recordings you have permission to transcribe. The [Default models][wiki-transcription-models] run on your device and have [noncommercial terms](THIRD-PARTY-LICENSES.md#notice-73f622ef0e26a8487a5d). AMP asks before uploading audio to a hosted provider.
+Use recordings you have permission to transcribe. The [Default models][wiki-transcription-models] run on your device. MuScriptor weights have [noncommercial terms](THIRD-PARTY-LICENSES.md#notice-73f622ef0e26a8487a5d), and [dettato by KobiMusic](https://github.com/kobimusic/dettato) uses Apache 2.0. AMP asks before uploading audio to a hosted provider.
 
 [Step through your first transcription](https://jed556.github.io/AutoMidiPlayer/#transcription) or see the [Transcription guide][wiki-transcription] for supported formats, custom models, and settings.
 
@@ -204,7 +204,7 @@ There is no guarantee that a game permits automated input or that using AMP will
 * [Node.js](https://nodejs.org) (v24+) & [pnpm](https://pnpm.io)
 * [Rust](https://www.rust-lang.org) (MSVC toolchain on Windows, native toolchain on Linux/macOS)
 * [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/)
-* [CMake](https://cmake.org/) 3.24+, Ninja and a C++23 compiler for the desktop transcription worker
+* [CMake](https://cmake.org/) 3.24+, Ninja and a C++23 compiler if building the transcription workers or standalone CLI locally
 
 ### Build and run
 
@@ -227,7 +227,7 @@ pnpm build:portable
 
 `pnpm dev` starts both the frontend and native backend. `pnpm dev:frontend` starts Vite alone for frontend work; the app's library, settings, and playback require Tauri and do not work as a standalone browser app.
 
-Run `pnpm build:transcriber` for the standalone CLI and a worker usable in development. Native packages automatically include a worker. A clean build compiles the CPU version. See the [worker build guide](native/transcriber/README.md#build-from-the-amp-repository) to stage a GPU build or use cached sources.
+Desktop transcription engines install with their models. AMP also bundles a MuScriptor worker for legacy installations and linked GGUF files. For development, build the workers in [amp-model-muscriptor](https://github.com/Jed556/amp-model-muscriptor) and [amp-model-dettato](https://github.com/Jed556/amp-model-dettato), then run `node scripts/stage-model-addons.mjs` here. Run `pnpm build:transcriber` for the standalone MuScriptor CLI. See the [worker build guide](native/transcriber/README.md#build-from-the-amp-repository) for details.
 
 For platform prerequisites, package formats, and custom game or instrument definitions, see [Getting Started][wiki-getting-started]. Windows, macOS, X11, and Wayland have different permission and focus requirements; a successful build does not verify physical MIDI or in-game behavior on every platform.
 

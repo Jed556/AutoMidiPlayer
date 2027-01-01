@@ -40,6 +40,8 @@ export interface Hardware {
 export interface Model {
   id: string;
   name: string;
+  engine?: string;
+  instruments?: 'all' | string[];
   revision: string;
   bytes: number;
   sha256: string;
@@ -110,6 +112,8 @@ export interface ModelChoice {
   published?: PublishedModel;
   installed?: { model: Model; managed: boolean } | null;
   update?: boolean;
+  downloadBytes?: number;
+  needsWorker?: boolean;
   inUse: boolean;
   localCandidate?: boolean;
 }
@@ -290,7 +294,7 @@ export interface ConverterApi {
   removeVersion: (draftId: string, versionId: string) => Promise<void>;
   save: (request: SaveRequest) => Promise<SaveOutcome>;
   discard: (draftId: string) => Promise<void>;
-  hardware: () => Promise<Hardware>;
+  hardware: (modelId?: string, sha256?: string) => Promise<Hardware>;
   visibility: (visible: boolean) => Promise<void>;
   prepare: (selection: Pick<ModelRequest, 'modelId' | 'sha256'> | null,
     opening?: { draftId?: string; versionId?: string } | null) => Promise<void>;

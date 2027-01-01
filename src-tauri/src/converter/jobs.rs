@@ -399,49 +399,20 @@ impl Converter {
             _ => None,
         });
         let provider = service.is_some();
-        let hardware = if converting {
+        if converting {
             let key = request
                 .draft_id
                 .clone()
                 .ok_or("Select a recording first.")?;
-            let hw = background(move || {
+            background(move || {
                 let (info, path) = {
                     let store = c.store()?;
                     (store.info(&key)?, store.draft(&key)?.path)
                 };
-                info.verify_source(&path).map_err(|e| e.to_string())?;
-                if provider {
-                    return Ok(None);
-                }
-                let hw = c.0.startup.hardware.detect();
-                if let Some(message) = hw.warning {
-                    return Err(message);
-                }
-                Ok(Some(hw))
+                info.verify_source(&path).map_err(|e| e.to_string())
             })
             .await?;
-            let instruments = service
-                .map(|s| &s.instruments)
-                .or_else(|| hw.as_ref().map(|h| &h.instruments))
-                .ok_or("The selected model is unavailable.")?;
-            if request.instruments.len() > instruments.len()
-                || request
-                    .instruments
-                    .iter()
-                    .any(|name| !instruments.contains(name))
-                || request
-                    .instruments
-                    .iter()
-                    .collect::<std::collections::HashSet<_>>()
-                    .len()
-                    != request.instruments.len()
-            {
-                return Err("An instrument is not supported by this model.".into());
-            }
-            hw
-        } else {
-            None
-        };
+        }
 
         if matches!(
             request.action,
@@ -452,7 +423,7 @@ impl Converter {
             let digest = request.sha256.clone();
             let retry = request.version_id.clone().zip(request.draft_id.clone());
             let custom = super::published::split(&id).is_some();
-            let (root, entry) = background(move || {
+            let (library, entry, weight, package) = background(move || {
                 let store = c.store()?;
                 let entry = if custom {
                     match store.published_entry(&id)? {
@@ -478,37 +449,99 @@ impl Converter {
                         );
                     }
                 }
-                Ok((store.installations(&id)?.root, entry))
-            })
-            .await?;
-            self.report("downloading", 0., None);
-            let report = |p| self.report("downloading", p, None);
-            let verified = if custom {
-                network::fetch_weight(&root, entry, &cancel, report, true).await?
-            } else {
-                network::download(&root, entry, &cancel, report).await?
-            };
-            if cancel.load(Ordering::Relaxed) {
-                return Err("Download cancelled.".into());
-            }
-            let c = self.clone();
-            let id = request.model_id.clone();
-            background(move || {
-                if custom {
-                    amp_core::transcription::gguf::inspect(verified.file.path())
-                        .map_err(str::to_string)?;
-                }
-                let store = c.store()?;
-                if custom {
-                    store.installations(&id)?.install(verified)?;
+                let library = store.installations(&id)?;
+                let files = library.receipts()?;
+                let current = files
+                    .iter()
+                    .find(|f| f.current && f.model.id == entry.id)
+                    .map(|f| &f.model);
+                let plan = super::packages::plan(&library.root, current, &entry);
+                let weight = if current.is_some_and(|m| m.same_weights(&entry)) {
+                    0
                 } else {
-                    store.install(verified)?;
-                }
-                store.prune_unused()
+                    entry.bytes
+                };
+                Ok((
+                    library,
+                    entry,
+                    weight as f32,
+                    (plan.download_bytes - weight) as f32,
+                ))
             })
             .await?;
+            let root = library.root.clone();
+            let total = (weight + package).max(1.);
+            self.report("downloading", 0., None);
+            super::packages::ensure(&root, &entry, custom, &cancel, |p| {
+                self.report("downloading", p * package / total, None);
+            })
+            .await?;
+            // A new worker can reuse already verified weights. In particular,
+            // never replace a manually supplied GGUF with a managed download.
+            let model = entry.clone();
+            let token = cancel.clone();
+            let reused = background(move || library.update_worker(&model, &token)).await?;
+            if !reused {
+                let report = |p| self.report("downloading", (p * weight + package) / total, None);
+                let verified = if custom {
+                    network::fetch_weight(&root, entry, &cancel, report, true).await?
+                } else {
+                    network::download(&root, entry, &cancel, report).await?
+                };
+                if cancel.load(Ordering::Relaxed) {
+                    return Err("Download cancelled.".into());
+                }
+                let c = self.clone();
+                let id = request.model_id.clone();
+                background(move || {
+                    if custom && verified.model.engine == "muscriptor.cpp" {
+                        amp_core::transcription::gguf::inspect(verified.file.path())
+                            .map_err(str::to_string)?;
+                    }
+                    let store = c.store()?;
+                    if custom {
+                        store.installations(&id)?.install(verified)?;
+                    } else {
+                        store.install(verified)?;
+                    }
+                    store.prune_unused()
+                })
+                .await?;
+            }
             log::info!(target: "transcription", "Model downloaded");
         }
+        let hardware = if converting {
+            let hw = if provider {
+                None
+            } else {
+                let c = self.clone();
+                let key = request.model_id.clone();
+                let digest = request.sha256.clone();
+                Some(background(move || c.engine_hardware(&key, &digest)).await?)
+            };
+            let instruments = service
+                .map(|s| &s.instruments)
+                .or_else(|| hw.as_ref().map(|h| &h.instruments))
+                .ok_or("The selected model is unavailable.")?;
+            if request.instruments.len() > instruments.len()
+                || request
+                    .instruments
+                    .iter()
+                    .any(|name| !instruments.contains(name))
+                || request
+                    .instruments
+                    .iter()
+                    .collect::<std::collections::HashSet<_>>()
+                    .len()
+                    != request.instruments.len()
+            {
+                return Err("An instrument is not supported by this model.".into());
+            }
+            hw
+        } else {
+            None
+        };
+
         if converting {
             let c = self.clone();
             background(move || c.convert(request, settings, hardware.as_ref(), local, &cancel))
@@ -556,6 +589,7 @@ impl Converter {
             } else {
                 let record = store.installed(&request.model_id, expected_revision)?;
                 Resolved {
+                    instruments: record.model.instruments.names().to_vec(),
                     revision: Revision::scoped(&request.model_id, &record.model),
                     runtime: Runtime::File(
                         record.file(&store.installations(&request.model_id)?.root)?,

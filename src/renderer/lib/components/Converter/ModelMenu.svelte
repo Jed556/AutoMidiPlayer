@@ -110,7 +110,7 @@
       value: entry.id,
       label: entry.name,
       description: verifying ? t('converter.verifying') : [
-        t('converter.onDevice'), modelSize(installed?.model.bytes ?? entry.bytes),
+        t('converter.onDevice'), modelSize(installed?.model.bytes ?? choice.downloadBytes ?? entry.bytes),
         installed ? status : '', publisher?.name,
       ].filter(Boolean).join(' · '),
       actionIcon: busy || verifying ? undefined : !installed ? 'ArrowDownload' : deletable ? 'Delete' : undefined,
@@ -122,10 +122,10 @@
   const options = $derived.by((): DropdownOption[] => {
     if (!catalog) return [];
     const choices = catalog.choices.filter(choice => !choice.local && !choice.published).map(row);
-    for (const { entry, update } of catalog.choices) {
+    for (const { entry, update, downloadBytes } of catalog.choices) {
       if (update) choices.push({
         value: 'update-' + entry.id, icon: 'ArrowDownload', disabled: busy,
-        label: t('converter.update', { model: entry.name, size: modelSize(entry.bytes) }),
+        label: t('converter.update', { model: entry.name, size: modelSize(downloadBytes ?? entry.bytes) }),
       });
     }
     choices.push({

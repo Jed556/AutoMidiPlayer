@@ -1,13 +1,22 @@
-//! The local release manifest is data. It never chooses the helper executable.
+//! Catalogs describe weights and signed platform packages, never commands.
 //! The caller owns I/O and persistence, so an offline job never refreshes a catalog.
 use super::TranscriptionError;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, fs::File, io::Read, path::Path, time::Duration};
+use std::{
+    collections::{BTreeMap, HashSet},
+    fs::File,
+    io::Read,
+    path::Path,
+    time::Duration,
+};
 
 pub mod local;
 
-pub const DEFAULT_CATALOG_URL: &str =
-    "https://github.com/Jed556/amp-model-default/releases/latest/download/manifest.json";
+pub const MUSCRIPTOR_CATALOG_URL: &str =
+    "https://github.com/Jed556/amp-model-muscriptor/releases/latest/download/manifest.json";
+pub const DETTATO_CATALOG_URL: &str =
+    "https://github.com/Jed556/amp-model-dettato/releases/latest/download/manifest.json";
+pub const DEFAULT_CATALOG_URL: &str = MUSCRIPTOR_CATALOG_URL;
 pub const MAX_BYTES: u64 = 1024 * 1024;
 pub const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -63,6 +72,12 @@ pub struct Model {
     pub id: String,
     pub name: String,
     pub engine: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub packages: BTreeMap<String, WorkerPackage>,
+    #[serde(default, skip_serializing_if = "Instruments::is_unspecified")]
+    pub instruments: Instruments,
     pub revision: String,
     pub file_name: String,
     pub download_url: String,
@@ -70,6 +85,114 @@ pub struct Model {
     pub sha256: String,
     pub license: License,
     pub capabilities: Capabilities,
+}
+
+/// Native models may defer to the engine's runtime list. Preserve the
+/// distinction between that choice and a catalog predating this field.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Instruments {
+    #[default]
+    #[serde(skip)]
+    Unspecified,
+    All,
+    #[serde(untagged)]
+    Names(Vec<String>),
+}
+
+impl<'de> Deserialize<'de> for Instruments {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Selection {
+            Mode(String),
+            Names(Vec<String>),
+        }
+        match Selection::deserialize(deserializer)? {
+            Selection::Mode(s) if s == "all" => Ok(Self::All),
+            Selection::Mode(_) => Err(serde::de::Error::custom("expected all or instrument names")),
+            Selection::Names(names) => Ok(Self::Names(names)),
+        }
+    }
+}
+
+impl Instruments {
+    pub fn is_unspecified(&self) -> bool {
+        matches!(self, Self::Unspecified)
+    }
+
+    pub fn is_all(&self) -> bool {
+        matches!(self, Self::All)
+    }
+
+    pub fn names(&self) -> &[String] {
+        match self {
+            Self::Names(names) => names,
+            _ => &[],
+        }
+    }
+
+    pub fn into_names(self) -> Vec<String> {
+        match self {
+            Self::Names(names) => names,
+            _ => vec![],
+        }
+    }
+
+    fn valid_native(&self, targeting: bool) -> bool {
+        match self {
+            Self::Unspecified => true,
+            Self::All => targeting,
+            Self::Names(names) => targeting && !names.is_empty() && valid_targets(names),
+        }
+    }
+}
+
+/// Worker sessions encode the count and each ASCII target length in one byte.
+pub fn valid_targets(names: &[String]) -> bool {
+    names.len() <= u8::MAX as usize
+        && names.iter().all(|name| {
+            (1..=64).contains(&name.len())
+                && name.bytes().all(|b| b == b'_' || b.is_ascii_lowercase())
+        })
+        && names.iter().collect::<HashSet<_>>().len() == names.len()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkerPackage {
+    pub download_url: String,
+    pub bytes: u64,
+    pub sha256: String,
+    pub worker_bytes: u64,
+    pub worker_sha256: String,
+    pub signature: String,
+}
+
+pub const MAX_PACKAGE_BYTES: u64 = 256 * 1024 * 1024;
+
+fn digest(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+fn valid_packages(packages: &BTreeMap<String, WorkerPackage>) -> bool {
+    packages.len() <= 32
+        && packages.iter().all(|(target, p)| {
+            !target.is_empty()
+                && target.len() <= 80
+                && target
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                && https(&p.download_url)
+                && (1..=MAX_PACKAGE_BYTES).contains(&p.bytes)
+                && (1..=MAX_PACKAGE_BYTES).contains(&p.worker_bytes)
+                && digest(&p.sha256)
+                && digest(&p.worker_sha256)
+                && p.signature.len() == 88
+                && p.signature.is_ascii()
+        })
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -155,6 +278,10 @@ impl License {
 }
 
 impl Model {
+    pub fn sample_rate(&self) -> Option<u32> {
+        local::sample_rate(self.input.as_deref().unwrap_or(local::PCM))
+    }
+
     /// Catalog descriptions and release URLs can change without replacing a model.
     pub fn same_weights(&self, other: &Self) -> bool {
         self.id == other.id
@@ -167,18 +294,27 @@ impl Model {
     pub fn valid(&self) -> bool {
         valid_id(&self.id)
             && valid_file_name(&self.file_name)
-            && (self.engine != "muscriptor.cpp" || self.file_name.ends_with(".gguf"))
+            && (self.engine != "muscriptor.cpp"
+                || (self.file_name.ends_with(".gguf") && self.sample_rate() == Some(16_000)))
+            && (self.engine != "dettato.cpp"
+                || (self.file_name.ends_with(".gguf")
+                    && self.sample_rate() == Some(44_100)
+                    && !self.capabilities.pause
+                    && !self.capabilities.resume
+                    && !self.capabilities.progressive))
+            && self.sample_rate().is_some()
+            && self
+                .instruments
+                .valid_native(self.capabilities.instrument_targeting)
+            && valid_packages(&self.packages)
+            && !self.engine.chars().any(char::is_control)
             && [&self.name, &self.engine, &self.revision]
                 .iter()
                 .all(|s| text(s, 200))
             && self.license.valid()
             && https(&self.download_url)
             && (1..=9_007_199_254_740_991).contains(&self.bytes)
-            && self.sha256.len() == 64
-            && self
-                .sha256
-                .bytes()
-                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+            && digest(&self.sha256)
     }
 }
 
@@ -240,7 +376,7 @@ impl Catalog {
             return Ok(None);
         }
         let candidate = Self::parse(&fetch(DEFAULT_CATALOG_URL)?)?;
-        if candidate.id != "default" {
+        if !matches!(candidate.id.as_str(), "muscriptor" | "default") {
             return Err(TranscriptionError::Manifest(
                 "unexpected Default catalog identity".into(),
             ));

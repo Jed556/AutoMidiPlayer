@@ -2,7 +2,7 @@
 //! has no access to recordings, custom provider credentials or upload APIs.
 pub(super) mod urls;
 use super::Result;
-use amp_core::transcription::catalog::{Model, DEFAULT_CATALOG_URL, MAX_BYTES};
+use amp_core::transcription::catalog::{Model, MAX_BYTES};
 use reqwest::{redirect::Policy, Client, Response, Url};
 use sha2::{Digest, Sha256};
 use std::{
@@ -68,7 +68,7 @@ pub(super) fn public_client(_address: &str) -> reqwest::ClientBuilder {
     client
 }
 
-async fn get(url: &str, catalog: bool, custom: bool) -> Result<Response> {
+pub(super) async fn get(url: &str, catalog: bool, custom: bool) -> Result<Response> {
     if !custom && !allowed(url, catalog) {
         return Err("Unsupported model download location.".into());
     }
@@ -108,8 +108,8 @@ async fn get(url: &str, catalog: bool, custom: bool) -> Result<Response> {
     Ok(response)
 }
 
-pub async fn catalog() -> Result<Vec<u8>> {
-    read_catalog(DEFAULT_CATALOG_URL, false).await
+pub(super) async fn catalog(source: super::models::Official) -> Result<Vec<u8>> {
+    read_catalog(source.url(), false).await
 }
 
 pub(super) async fn read_catalog(url: &str, custom: bool) -> Result<Vec<u8>> {
@@ -179,7 +179,7 @@ impl Download {
 
 // Keep a pending transfer alive across polls, but drop it promptly on Cancel
 // (including while establishing a connection or stalled between chunks).
-async fn cancellable<T>(
+pub(super) async fn cancellable<T>(
     cancel: &AtomicBool,
     request: impl Future<Output = Result<T>>,
 ) -> Result<T> {

@@ -1,11 +1,12 @@
 //! A local add-on may describe sibling files and/or a loopback service.
 //! Never turn a local catalog into a download request. Network policy and
 //! approval of the exact service address belong to the desktop client.
+use super::super::wav::SAMPLE_RATES;
 use super::{
     https, text, valid_file_name, valid_id, valid_version, Capabilities, License, MAX_BYTES,
 };
 use serde::Deserialize;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 pub const PCM: &str = "pcm-f32le-16000-mono";
 pub const MAX_WEIGHTS: u64 = 16 * 1024 * 1024 * 1024;
@@ -33,8 +34,10 @@ pub struct Entry {
     pub license: License,
     pub capabilities: Capabilities,
     #[serde(default)]
-    pub instruments: Vec<String>,
+    pub instruments: super::Instruments,
     pub input: Option<String>,
+    #[serde(default)]
+    pub packages: BTreeMap<String, super::WorkerPackage>,
     pub endpoint: Option<String>,
     pub privacy: Option<String>,
     pub retention: Option<String>,
@@ -43,6 +46,20 @@ pub struct Entry {
     pub download_url: Option<String>,
     pub bytes: Option<u64>,
     pub sha256: Option<String>,
+}
+
+impl Entry {
+    /// Each local provider requests one exact mono PCM rate. Keep a single
+    /// spelling for each format because the input is part of its identity.
+    pub fn sample_rate(&self) -> Option<u32> {
+        sample_rate(self.input.as_deref()?)
+    }
+}
+
+pub(super) fn sample_rate(input: &str) -> Option<u32> {
+    let digits = input.strip_prefix("pcm-f32le-")?.strip_suffix("-mono")?;
+    let rate = digits.parse::<u32>().ok()?;
+    (SAMPLE_RATES.contains(&rate) && digits == rate.to_string()).then_some(rate)
 }
 
 fn label(s: &str) -> bool {
@@ -79,7 +96,9 @@ impl Manifest {
                 return Err("Check the model IDs, names, revisions and license links.".into());
             }
             if let Some(endpoint) = &entry.endpoint {
-                if entry.input.as_deref() != Some(PCM)
+                if entry.sample_rate().is_none()
+                    || !entry.packages.is_empty()
+                    || (entry.input.as_deref() != Some(PCM) && !endpoint.starts_with("http://"))
                     || [&entry.privacy, &entry.retention]
                         .into_iter()
                         .flatten()
@@ -93,12 +112,13 @@ impl Manifest {
                     || entry.bytes.is_some()
                 {
                     return Err(format!(
-                        "{} needs a service endpoint and {PCM} input only.",
+                        "{} needs a service endpoint and mono float PCM. Hosted services require {PCM}.",
                         entry.name
                     ));
                 }
-                let names = &entry.instruments;
-                if entry.capabilities.instrument_targeting == names.is_empty()
+                let names = entry.instruments.names();
+                if entry.instruments.is_all()
+                    || entry.capabilities.instrument_targeting == names.is_empty()
                     || names.len() > 256
                     || !names.iter().all(|n| label(n))
                     || names.iter().collect::<HashSet<_>>().len() != names.len()
@@ -114,7 +134,11 @@ impl Manifest {
                 (None, Some(name), Some(url)) if https(url) => name,
                 _ => return Err("Expected a localPath, a downloadable file or an endpoint.".into()),
             };
-            if entry.engine != "muscriptor.cpp" || !file.ends_with(".gguf") {
+            if !file.ends_with(".gguf")
+                || (entry.engine != "muscriptor.cpp"
+                    && entry.packages.is_empty()
+                    && entry.engine != "dettato.cpp")
+            {
                 return Err(format!(
                     "{} needs a compatible engine. Link a MuScriptor GGUF or add a local API.",
                     entry.name
@@ -122,10 +146,22 @@ impl Manifest {
             }
             if !valid_file_name(file)
                 || !files.insert(file.to_ascii_lowercase())
-                || entry.input.is_some()
+                || (entry.input.is_some() && entry.sample_rate().is_none())
+                || (entry.engine == "muscriptor.cpp"
+                    && entry.input.as_deref().is_some_and(|s| s != PCM))
+                || (entry.engine == "dettato.cpp"
+                    && (entry.sample_rate() != Some(44_100)
+                        || entry.capabilities.pause
+                        || entry.capabilities.resume
+                        || entry.capabilities.progressive))
+                || !super::valid_packages(&entry.packages)
+                || (entry.local_path.is_some()
+                    && (!entry.packages.is_empty() || entry.engine != "muscriptor.cpp"))
                 || entry.retention.is_some()
                 || entry.privacy.is_some()
-                || !entry.instruments.is_empty()
+                || !entry
+                    .instruments
+                    .valid_native(entry.capabilities.instrument_targeting)
                 || !matches!(entry.bytes, Some(1..=MAX_WEIGHTS))
                 || !entry.sha256.as_ref().is_some_and(|d| {
                     d.len() == 64

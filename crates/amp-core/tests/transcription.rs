@@ -270,6 +270,57 @@ fn resampling_preserves_timestamps_through_block_boundaries_and_silence() {
 }
 
 #[test]
+fn provider_rate_resamples_from_source_and_preserves_high_frequencies() {
+    // 12 kHz lies above the built-in model's Nyquist frequency. A second
+    // conversion of the prepared 16 kHz buffer would have lost this signal.
+    let samples = (0..48_001)
+        .flat_map(|i| [0i16, 20000, 0, -20000][i % 4].to_le_bytes())
+        .collect::<Vec<_>>();
+    let input = wave(48_000, 1, 16, 1, &samples);
+    let wav = Wav::open(Cursor::new(&input)).unwrap();
+    assert_eq!(wav.sample_count(), 16_001);
+    let duration = wav.duration_us();
+    let wav = wav.with_output_rate(44_100).unwrap();
+    assert_eq!(wav.duration_us(), duration);
+    assert_eq!(wav.sample_count(), 44_101);
+    let mut out = vec![];
+    wav.stream(&mut out, &AtomicBool::new(false)).unwrap();
+    assert_eq!(out.len(), 44_101 * 4);
+    let samples = out
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(f32::from_le_bytes);
+    assert!(samples.filter(|s| s.abs() > 0.4).count() > 20_000);
+}
+
+#[test]
+fn high_ratio_provider_upsampling_bounds_each_write() {
+    #[derive(Default)]
+    struct Sink(usize);
+    impl std::io::Write for Sink {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            assert!(bytes.len() <= 256 * 1024 && bytes.len().is_multiple_of(4));
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let input = wave(4_000, 1, 16, 1, &[0; 2_000]);
+    let mut out = Sink::default();
+    Wav::open(Cursor::new(input))
+        .unwrap()
+        .with_output_rate(384_000)
+        .unwrap()
+        .stream(&mut out, &AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(out.0, 96_000 * 4);
+}
+
+#[test]
 fn anti_alias_filter_and_invalid_source_handling() {
     let samples = (0..48_000)
         .flat_map(|i| [0i16, 20000, 0, -20000][i % 4].to_le_bytes())

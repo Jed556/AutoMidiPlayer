@@ -38,11 +38,12 @@
   // A manual tab choice lasts until the sidebar actually changes modes.
   let panel: string = $derived(available ? 'tracks' : 'targets');
   const manual = $derived(converter.manualTargets);
-  const targeting = $derived(converter.selected?.entry.capabilities.instrumentTargeting ?? false);
+  const targeting = $derived(manual || converter.targets.length > 0);
   const instruments = $derived(converter.targets
     .filter(name => instrumentName(name).toLowerCase().includes(filter.trim().toLowerCase())));
   $effect(() => {
     converter.draft?.id;
+    converter.selectedModel;
     filter = '';
   });
   $effect(() => {
@@ -98,7 +99,7 @@
         </div>
       {:else}
         <div class="hint">
-          <p>{t('converter.targetHint')}</p>
+          <p>{t(converter.awaitingWorker ? 'converter.downloadTargets' : 'converter.targetHint')}</p>
           <Button variant="ghost" size="sm" icon="List" disabled={!targeting}
             onclick={() => converter.manualTargets = true}>{t('converter.manual')}</Button>
         </div>

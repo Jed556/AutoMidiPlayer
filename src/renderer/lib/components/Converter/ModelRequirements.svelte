@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { models } from '../../../../../src-tauri/src/converter/default-manifest.json';
+  import { models } from '../../../../../src-tauri/src/converter/models/muscriptor-manifest.json';
   import { t } from '../../i18n';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import SettingReveal from '../Settings/SettingReveal.svelte';

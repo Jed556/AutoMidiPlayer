@@ -8,6 +8,69 @@ const END: &str = r#"{"event":"progress","fraction":1,"throughUs":1000}"#;
 const DONE: &str = r#"{"event":"done","count":1}"#;
 
 #[test]
+fn indexed_tracks_keep_duplicate_programs_velocity_and_drum_identity() {
+    let lines = [
+        LOADED,
+        r#"{"event":"progress","fraction":0.4,"throughUs":0,"resumePoint":""}"#,
+        r#"{"event":"note","track":0,"program":0,"label":"Left hand","pitch":45,"velocity":1,"startUs":0,"endUs":600}"#,
+        r#"{"event":"note","track":1,"program":0,"label":"Right hand","pitch":69,"velocity":127,"startUs":20,"endUs":1010}"#,
+        r#"{"event":"note","track":2,"program":128,"label":"Drums","pitch":36,"velocity":80,"startUs":100,"endUs":200}"#,
+        r#"{"event":"note","track":0,"program":0,"label":"Left hand","pitch":45,"velocity":30,"startUs":700,"endUs":900}"#,
+        END,
+        r#"{"event":"done","count":4}"#,
+    ];
+    let mut batches = vec![];
+    let input = lines.join("\n") + "\n";
+    let score = read_events(input.as_bytes(), 1_000, None, &mut |p| {
+        if let Progress::Chunk {
+            resume_point,
+            through_us,
+            tracks,
+            ..
+        } = p
+        {
+            assert!(resume_point.is_empty());
+            batches.push((through_us, tracks.len()));
+        }
+    })
+    .unwrap();
+    assert_eq!(batches, [(0, 0), (1_000, 3)]);
+    let [left, right, drums] = score.tracks.as_slice() else {
+        panic!("expected three tracks")
+    };
+    assert_eq!(left.program, Some(0));
+    assert_eq!(left.notes.len(), 2);
+    assert_eq!(left.notes[0].velocity, Some(1));
+    assert_eq!(left.notes[1].velocity, Some(30));
+    assert_eq!(right.name, "Right hand");
+    assert_eq!(right.program, left.program);
+    assert_eq!(right.notes[0].velocity, Some(127));
+    assert_eq!(right.notes[0].end_us, 1_000);
+    assert_eq!(drums.program, None);
+    assert_eq!(drums.notes[0].pitch, 36);
+}
+
+#[test]
+fn indexed_workers_must_keep_track_identity_and_midi_velocity_in_range() {
+    let first = r#"{"event":"note","track":0,"program":0,"label":"Piano","pitch":69,"velocity":90,"startUs":10,"endUs":90}"#;
+    for bad in [
+        first.replace("\"track\":0", "\"track\":2"),
+        first.replace("\"track\":0", "\"track\":256"),
+        first.replace("\"program\":0", "\"program\":1"),
+        first.replace("Piano", "Guitar"),
+        first.replace("\"velocity\":90", "\"velocity\":0"),
+        first.replace("\"velocity\":90", "\"velocity\":128"),
+        NOTE.to_string(),
+    ] {
+        let input = [LOADED, first, &bad, END, r#"{"event":"done","count":2}"#].join("\n") + "\n";
+        assert!(
+            read_events(input.as_bytes(), 1_000, None, &mut |_| {}).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn only_complete_ordered_worker_results_can_be_exported() {
     let decode = |lines: &[&str]| {
         let text = lines.join("\n") + "\n";
@@ -16,6 +79,7 @@ fn only_complete_ordered_worker_results_can_be_exported() {
     let ok = decode(&[LOADED, CHUNK, NOTE, END, DONE]).unwrap();
     assert_eq!(ok.tracks[0].name, "Acoustic Piano");
     assert_eq!(ok.tracks[0].notes.len(), 1);
+    assert_eq!(ok.tracks[0].notes[0].velocity, None);
     let resumed = decode(&[LOADED, PAUSED, NOTE, CHUNK, PAUSED, PAUSED, END, DONE]).unwrap();
     assert_eq!(resumed, ok);
     for malformed in [
@@ -88,13 +152,13 @@ fn callbacks_flush_late_notes_once_and_keep_instruments_in_first_seen_order() {
 
 #[test]
 fn job_controls_keep_manual_limits_and_reject_invalid_duty() {
-    let model = ModelFile {
-        id: "test".into(),
-        revision: "test".into(),
-        path: "model.gguf".into(),
-        bytes: 0,
-        sha256: String::new(),
-    };
+    let model = ModelFile::linked(
+        "model.gguf".into(),
+        "test".into(),
+        "test".into(),
+        0,
+        String::new(),
+    );
     let mut job = Job::new(&model, Path::new("audio.wav"));
     let available = thread::available_parallelism()
         .map(NonZeroUsize::get)

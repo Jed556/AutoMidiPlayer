@@ -5,6 +5,7 @@ use std::{
 
 /// Directory names relative to the app data root, including portable test roots.
 pub const MODELS_DIR: &str = "Models";
+pub const MUSCRIPTOR_MODELS_DIR: &str = "MuScriptor";
 pub const DEFAULT_MODELS_DIR: &str = "Default";
 
 /// Single root for application-owned data, shared by the desktop and core.
@@ -97,7 +98,9 @@ pub fn has_legacy_data() -> bool {
 /// Move legacy data before opening logs, SQLite, or any other application files.
 /// Retrying a partial migration moves the remaining entries without overwriting data.
 pub fn migrate_app_data() -> io::Result<()> {
-    if crate::legacy_migration::is_complete() { return Ok(()); }
+    if crate::legacy_migration::is_complete() {
+        return Ok(());
+    }
     migrate_directory(&data_base_dir().join("AutoMidiPlayer"), &app_data_dir())
 }
 
