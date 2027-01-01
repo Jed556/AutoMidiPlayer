@@ -123,6 +123,7 @@ fn standalone(path: &Path, prior: Option<&Source>) -> Result<Source> {
     Ok(Source {
         location: Location::File(path.into()),
         id: "gguf".into(),
+        icon: None,
         name: stem.chars().take(200).collect(),
         version: String::new(),
         default_model: model.id.clone(),
@@ -223,8 +224,15 @@ fn from_manifest(location: &Location, doc: Manifest, prior: Option<&Source>) -> 
             .filter(|s| s.id == doc.id && s.approved == endpoint)
             .and_then(|s| s.approved.clone()),
     };
+    let icon = match (location, doc.icon) {
+        (Location::File(path), Some(name)) if !name.starts_with("data:") => {
+            crate::converter::models::local_icon(path, &name)
+        }
+        (_, icon) => icon,
+    };
     Ok(Source {
         location: location.clone(),
+        icon,
         id: doc.id,
         name: doc.name,
         version: doc.version,

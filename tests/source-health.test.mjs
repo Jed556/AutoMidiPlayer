@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadControl } from './svelte-harness.mjs';
+import { loadControl, sourceControls } from './svelte-harness.mjs';
 import { render } from 'svelte/server';
 import { MIDI_SOURCE_PRESETS, midiSourceDetails } from '../src/shared/defaults/midiSources.ts';
 import { createHealthReader, summarizeHealth } from '../src/renderer/lib/utils/sourceHealth.ts';
@@ -18,14 +18,16 @@ test('Settings can display official MIDI sources immediately, including disconne
 });
 
 function sourceList(midiSources, { pendingVerification = new Set(), healthErrors = new Map(), wrapped = [] } = {}) {
+  const controls = {
+    t: (key, params) => params?.name ?? key,
+    WrappingText(_, { text }) { wrapped.push(text); }, FluentIcon() {},
+  };
   return loadControl('Settings/MidiSources.svelte', {
     MIDI_SOURCE_PRESETS, midiSourceDetails, pendingVerification, isMotionReduced: () => true,
-    OrderedSources: loadControl('Settings/OrderedSources.svelte', { onDestroy() {} }),
+    ...controls, ...sourceControls(controls),
     settingsStore: { settings: { midiSources } },
     connectionChecks: new Map(), localFallbacks: new Set(), healthErrors,
-    t: (key, params) => params?.name ?? key,
-    onDestroy() {}, Button() {}, GradientSweep() {}, DiscoverySourceIcon() {},
-    OverflowText() {}, WrappingText(_, { text }) { wrapped.push(text); }, FluentIcon() {}, SourceConnection() {},
+    onDestroy() {}, Button() {}, GradientSweep() {}, OverflowText() {}, SourceConnection() {},
   });
 }
 

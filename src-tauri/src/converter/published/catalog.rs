@@ -7,6 +7,7 @@ use serde_json::json;
 pub(in crate::converter) struct Catalog {
     pub id: String,
     pub name: String,
+    pub icon: Option<String>,
     pub version: String,
     pub default_model: String,
     pub entries: Vec<Entry>,
@@ -105,6 +106,7 @@ impl Catalog {
         Ok(Self {
             id: manifest.id,
             name: manifest.name,
+            icon: manifest.icon,
             version: manifest.version,
             default_model: manifest.default_model,
             entries,
@@ -171,6 +173,7 @@ impl Listing {
             in_use: used.iter().any(|r| r.source == source),
         };
         if let Some(mut catalog) = record.catalog()? {
+            self.icons.add(source, catalog.icon.as_deref());
             summary.name = catalog.name.clone();
             summary.default_model = Some(catalog.default_model);
             let library = store.installations(&format!("{source}:weights"))?;

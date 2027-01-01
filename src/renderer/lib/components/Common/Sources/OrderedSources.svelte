@@ -1,8 +1,8 @@
 <script lang="ts" generics="T">
   import { onDestroy, tick, type Snippet } from 'svelte';
-  import { portal } from '../../actions/portal';
-  import { animationStore } from '../../state/animationStore.svelte';
-  import { sourceDisplayIndex, sourceDropIndex, sourceDropSlots } from '../../utils/midiSourceReorder';
+  import { portal } from '../../../actions/portal';
+  import { animationStore } from '../../../state/animationStore.svelte';
+  import { sourceDisplayIndex, sourceDropIndex, sourceDropSlots } from '../../../utils/midiSourceReorder';
   import { isMotionReduced, revealFromLeft, sourceRowReveal } from './sourceTransitions';
 
   let { items, label, keyOf, handleLabel, onreorder, busy = false, highlighted = null,

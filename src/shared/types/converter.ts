@@ -127,6 +127,8 @@ export interface Catalog {
   version: string;
   defaultModel: string;
   choices: ModelChoice[];
+  /** One inline raster image per official URL or custom source key. */
+  icons?: Record<string, string>;
   sources?: PublishedSource[];
   check: { lastAttempt: number | null; lastSuccess: number | null; error: string | null };
 }

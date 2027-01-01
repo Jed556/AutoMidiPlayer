@@ -7,6 +7,7 @@ import { compile } from 'svelte/compiler';
 import { leftPath, rightPath, playSlices, pauseSlices, shapePath, waitingBar } from '../src/renderer/lib/components/Icons/playPauseMotion.ts';
 import { downloadMotion } from '../src/renderer/lib/components/Icons/downloadMotion.ts';
 import { saveMotion } from '../src/renderer/lib/components/Icons/saveMotion.ts';
+import { visibilityMotion } from '../src/renderer/lib/components/Icons/visibilityMotion.ts';
 import { iconButton } from '../src/renderer/lib/components/Icons/iconButton.ts';
 
 test('button animations follow rapid skips, ignore disabled controls and replay once per preview trigger', () => {
@@ -298,4 +299,25 @@ test('paper arcs into the bin and has no return keyframe while the lid closes', 
   assert.equal(paperFlight[0].offset, 0);
   assert.equal(paperFlight.at(-1).offset, 1, 'an implicit last frame would move the paper back to the origin');
   assert.ok(paperFlight.at(-1).transform.startsWith('translate(12px, 12px)'));
+});
+
+test('the visibility eye finishes blinking before drawing a short upper-right to lower-left strike', () => {
+  const numbers = path => path.match(/[\d.]+/g).map(Number);
+  const open = visibilityMotion(0);
+  const closed = numbers(visibilityMotion(.23).lid);
+  assert.equal(closed[7], closed[17], 'upper and lower lids meet at the crown');
+  assert.deepEqual(visibilityMotion(.54), open);
+  let lastX = 19.5;
+  for (let i = 0; i <= 100; i++) {
+    const { lid, stroke, opacity } = visibilityMotion(i / 100);
+    assert.doesNotMatch(lid, /NaN|undefined/);
+    if (i <= 55) assert.equal(opacity, 0);
+    const [x, y, endX, endY] = numbers(stroke);
+    assert.deepEqual([x, y], [19.5, 4.5]);
+    assert.ok(endX <= lastX && endY >= y);
+    assert.ok(Math.abs(endX + endY - 24) < 1e-8);
+    lastX = endX;
+  }
+  assert.equal(visibilityMotion(1).opacity, 1);
+  assert.deepEqual(numbers(visibilityMotion(1).stroke), [19.5, 4.5, 4.5, 19.5]);
 });

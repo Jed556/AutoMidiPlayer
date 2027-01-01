@@ -1,6 +1,6 @@
 import { cubicOut } from 'svelte/easing';
 import type { TransitionConfig } from 'svelte/transition';
-import { animationStore } from '../../state/animationStore.svelte';
+import { animationStore } from '../../../state/animationStore.svelte';
 
 const ROW_SWEEP_MASK =
   'linear-gradient(to bottom, #000 0%, #000 42%, transparent 62%, transparent 100%)';

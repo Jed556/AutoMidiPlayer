@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
-  import OrderedSources from './OrderedSources.svelte';
-  import { isMotionReduced, revealFromLeft, sourceRowReveal } from './sourceTransitions';
+  import OrderedSources from '../Common/Sources/OrderedSources.svelte';
+  import { isMotionReduced, sourceRowReveal } from '../Common/Sources/sourceTransitions';
   import type { DiscoverySource, SourceConnectionCheck } from '$shared/types/onlineMidi';
   import { MIDI_SOURCE_PRESETS, midiSourceDetails } from '$shared/defaults/midiSources';
   import { api } from '../../backend';
@@ -9,19 +9,16 @@
   import { settingsStore } from '../../state/settingsStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
   import Button from '../Common/Button.svelte';
-  import OverflowText from '../Text/OverflowText.svelte';
+  import SourceLink from '../Common/Sources/SourceLink.svelte';
   import WrappingText from '../Text/WrappingText.svelte';
   import Dropdown from '../Common/Dropdown.svelte';
   import GradientSweep from '../Common/GradientSweep.svelte';
-  import FluentIcon from '../Icons/FluentIcon.svelte';
-  import DiscoverySourceIcon from '../Discovery/DiscoverySourceIcon.svelte';
+  import SourceIcon from '../Common/Sources/SourceIcon.svelte';
+  import SourceRow from '../Common/Sources/SourceRow.svelte';
+  import SourceTag from '../Common/Sources/SourceTag.svelte';
   import SourceConnection from './SourceConnection.svelte';
-  import { tooltip } from '../../actions/tooltip';
   import { notificationCenter } from '../../ui/notificationCenter.svelte';
   import { connectionChecks, healthErrors, localFallbacks, pendingVerification, readHealth } from '../../state/sourceHealthStore';
-
-  const nameWidths = $state<Record<string, number>>({});
-  const tagWidths = $state<Record<string, number>>({});
 
   function checked(id: string, result: SourceConnectionCheck, online: boolean) {
     connectionChecks.set(id, result);
@@ -32,9 +29,7 @@
   let manifest = $state('');
   let selectedPreset = $state('');
   let busy = $state(false);
-  let copiedSourceId = $state<string | null>(null);
   let highlightedSourceId = $state<string | null>(null);
-  let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
   let highlightResetTimer: ReturnType<typeof setTimeout> | null = null;
   let dragging = $state(false);
   const installed = $derived(settingsStore.settings.midiSources);
@@ -61,37 +56,11 @@
   });
 
   onDestroy(() => {
-    if (copyResetTimer) {
-      clearTimeout(copyResetTimer);
-      copyResetTimer = null;
-    }
     if (highlightResetTimer) {
       clearTimeout(highlightResetTimer);
       highlightResetTimer = null;
     }
   });
-
-  async function openSourceUrl(url: string) {
-    try {
-      await api.settings.openUrl(url);
-    } catch (e) {
-      notificationCenter.error(t('settings.midiSources'), formatError(e));
-    }
-  }
-
-  async function copySourceUrl(sourceId: string, url: string) {
-    try {
-      await navigator.clipboard.writeText(url);
-      copiedSourceId = sourceId;
-      if (copyResetTimer) clearTimeout(copyResetTimer);
-      copyResetTimer = setTimeout(() => {
-        copiedSourceId = null;
-        copyResetTimer = null;
-      }, 1800);
-    } catch (e) {
-      notificationCenter.error(t('settings.midiSources'), formatError(e));
-    }
-  }
 
   async function change(action: () => Promise<void>, reordering = false) {
     if (busy || (dragging && !reordering)) return;
@@ -230,7 +199,7 @@
       {#snippet itemSnippet(opt)}
         {const preset = $derived(opt.source as DiscoverySource)}
         <div class="preset-option">
-          <DiscoverySourceIcon
+          <SourceIcon
             sourceId={preset.id}
             icon={preset.icon}
             size={30}
@@ -271,74 +240,34 @@
         id: entry.id, name, origin: sourceUrl && new URL(sourceUrl).origin,
         load: (interactive = false) => readHealth(entry.id, interactive)
       })}
-      {const isCopied = $derived(copiedSourceId === entry.id)}
-      <DiscoverySourceIcon
-        sourceId={entry.id}
-        {icon}
-        size={56}
-        radius={10}
-        fallback="GlobeSearch"
-        framed
-      />
-      <div class="identity">
-        <strong bind:clientWidth={nameWidths[entry.id]}><WrappingText text={name} /></strong>
-        {#if sourceUrl}
-          <div class="source-link-row">
-            <button
-              type="button"
-              class="source-link"
-              onclick={() => void openSourceUrl(sourceUrl)}
-              {@attach tooltip(() => t('settings.openSourceUrl'))}
-            >
-              <OverflowText text={sourceUrl} hoverBehavior="bounce" hoverTarget=".source-link" showTooltip={false} />
-            </button>
-            <Button variant="ghost" size="icon" class="copy-link-btn" colorMode={isCopied ? 'accent' : 'default'}
-              icon={isCopied ? 'Checkmark' : 'Copy'} iconSize={13}
-              title={t(isCopied ? 'settings.copiedSourceUrl' : 'settings.copySourceUrl')}
-              onclick={() => void copySourceUrl(entry.id, sourceUrl)} />
-          </div>
-        {:else}
-          <small><WrappingText text={t('settings.unavailableMidiSource')} /></small>
-        {/if}
-        {#if available}
-          <div class="source-tags" bind:clientWidth={tagWidths[entry.id]}>
-            <small class="trust" {@attach tooltip(() => t(official ? 'settings.officialSource' : 'discover.customSource'))}>
-              <FluentIcon name={official ? 'ShieldTask16' : 'AddSquare24'} size={13} />
-              <span class="tag-label">{t(official ? 'settings.sourceOfficial' : 'settings.sourceCustom')}</span>
-            </small>
-            {#if official && entry.enabled && localFallbacks.has(entry.id)}
-              <small class="trust local" transition:revealFromLeft {@attach tooltip(() => t('sourceHealth.localFallback'))}>
-                <FluentIcon name="DesktopSignal20" size={13} />
-                <span class="tag-label">{t('settings.sourceLocal')}</span>
-              </small>
-            {/if}
-            {#if entry.enabled && pendingVerification.has(entry.id)}
-              <button type="button" class="trust verification" transition:revealFromLeft
-                aria-haspopup="dialog" aria-label="{t('sourceHealth.verificationRequired')} · {healthTitle}"
-                {@attach tooltip(() => healthTitle)} onclick={openHealth}>
-                <img src="./icons/Cloudflare.svg" alt="" width="20" height="10" />
-                <span class="tag-label">{t('sourceHealth.verificationRequired')}</span>
-              </button>
-            {/if}
-            {#if warning}
-              <small class="trust compatibility" {@attach tooltip(() => t('settings.' + warning + 'Hint'))}>
-                <FluentIcon name="Warning" size={13} />
-                <span class="tag-label">{t('settings.' + warning)}</span>
-              </small>
-            {/if}
-            {#if serverError}
-              <button type="button" class="trust server-error" transition:revealFromLeft
-                aria-haspopup="dialog" aria-label="HTTP {serverError} · {healthTitle}"
-                {@attach tooltip(() => t('sourceHealth.serverError', { name, code: serverError }))} onclick={openHealth}>
-                <FluentIcon name="ErrorCircle" size={13} />
-                <span class="tag-label" role="status">HTTP {serverError}</span>
-              </button>
-            {/if}
-          </div>
-        {/if}
-        <div class={['source-actions', {
-          raised: available && tagWidths[entry.id] >= nameWidths[entry.id]
-        }]}>
+      <SourceRow sourceId={entry.id} {name} {icon} {official} {available} fallback="GlobeSearch">
+        {#snippet details()}
+          {#if sourceUrl}
+            <SourceLink url={sourceUrl} section={t('settings.midiSources')} />
+          {:else}
+            <small><WrappingText text={t('settings.unavailableMidiSource')} /></small>
+          {/if}
+        {/snippet}
+        {#snippet tags()}
+          {#if official && entry.enabled && localFallbacks.has(entry.id)}
+            <SourceTag icon="DesktopSignal20" label={t('settings.sourceLocal')} title={t('sourceHealth.localFallback')} />
+          {/if}
+          {#if entry.enabled && pendingVerification.has(entry.id)}
+            <SourceTag tone="verification" label={t('sourceHealth.verificationRequired')} title={healthTitle}
+              actionLabel="{t('sourceHealth.verificationRequired')} · {healthTitle}" onopen={openHealth}>
+              <img src="./icons/Cloudflare.svg" alt="" width="20" height="10" />
+            </SourceTag>
+          {/if}
+          {#if warning}
+            <SourceTag icon="Warning" tone="warning" label={t('settings.' + warning)} title={t('settings.' + warning + 'Hint')} />
+          {/if}
+          {#if serverError}
+            <SourceTag icon="ErrorCircle" tone="error" status label="HTTP {serverError}"
+              title={t('sourceHealth.serverError', { name, code: serverError })}
+              actionLabel="HTTP {serverError} · {healthTitle}" onopen={openHealth} />
+          {/if}
+        {/snippet}
+        {#snippet actions()}
           <Button variant="ghost" size="icon" icon="HeartPulse" iconSize={16} disabled={!available}
             title={healthTitle} onclick={openHealth} />
           <SourceConnection {name} sourceId={entry.id} url={manifestUrl}
@@ -353,8 +282,8 @@
           {/if}
           <Button variant="ghost" size="icon" colorMode="danger" icon="Delete" disabled={busy} title={t('settings.removeMidiSource', { name })}
             onclick={() => change(() => settingsStore.saveMidiSources(installed.filter(s => s.id !== entry.id)))} />
-        </div>
-      </div>
+        {/snippet}
+      </SourceRow>
     {/snippet}
   </OrderedSources>
 </div>
@@ -363,44 +292,6 @@
   form { display: flex; align-items: center; gap: 0; }
   .add-source-slot { display: inline-flex; flex-shrink: 0; margin-left: 8px; }
   .sources-body { display: flex; flex-direction: column; }
-  .source-tags {
-    grid-column: 1 / -1;
-    grid-row: 3;
-    width: fit-content;
-    min-width: 0;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
-    margin-top: 4px;
-    color: var(--text-secondary);
-  }
-  small.compatibility { color: var(--warning-color, #e6a23b); }
-  .server-error {
-    color: color-mix(in srgb, var(--danger-color) 78%, var(--text-primary));
-  }
-  /* The width reveal should clip the badge without reflowing its label. */
-  .local, .server-error, .verification {
-    white-space: nowrap;
-    flex: none;
-  }
-  .local > *, .server-error > *, .verification > * { flex-shrink: 0; }
-  .trust { display: inline-flex; width: fit-content; align-items: center; gap: 4px; line-height: 1; }
-  .tag-label { line-height: 1; }
-  button.trust {
-    background: transparent;
-    border: 0;
-    border-radius: 2px;
-    padding: 2px 0;
-    margin: -2px 0;
-    font-family: inherit;
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .verification { color: #f6821f; }
-  :global(:root[data-theme="light"]) .verification { color: #984400; }
-  button.trust:is(:hover, :focus-visible) .tag-label { text-decoration: underline; text-underline-offset: 2px; }
-  button.trust:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
   input {
     flex: 1;
     min-width: 0;
@@ -455,70 +346,9 @@
     line-height: 1.25;
     margin-top: 2px;
   }
-  .identity {
-    flex: 1;
-    min-width: 0;
-    margin-inline-start: 12px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 12px;
-    overflow-wrap: anywhere;
-  }
-  .source-actions {
-    grid-column: 2;
-    grid-row: 1 / 4;
-    align-self: center;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  /* When tags extend under the buttons, center the actions on just the name and URL. */
-  .source-actions.raised { grid-row: 1 / 3; }
-  .source-link-row {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    max-width: 100%;
-    min-height: 20px;
-  }
-  .source-link {
-    background: transparent;
-    border: none;
-    padding: 0;
-    margin: 0;
-    font: inherit;
-    font-size: 12px;
-    line-height: 18px;
-    color: var(--text-secondary);
-    text-align: left;
-    min-width: 0;
-    white-space: nowrap;
-    cursor: pointer;
-    border-radius: 4px;
-    transition: color var(--transition-fast);
-  }
-  .source-link:hover,
-  .source-link:focus-visible {
-    color: var(--text-primary);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-  .source-link:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--accent-glow, rgba(29, 185, 84, 0.35));
-  }
-  .source-link-row :global(.copy-link-btn) {
-    width: 20px;
-    min-width: 20px;
-    height: 20px;
-    flex: none;
-  }
-  strong, small { display: block; }
-  strong { font-size: 13px; font-weight: 600; line-height: 20px; }
   small, p { font-size: 12px; color: var(--text-secondary); margin: 0; overflow-wrap: anywhere; }
   @media (prefers-reduced-motion: reduce) {
-    input, .source-link { transition: none; }
+    input { transition: none; }
   }
-  :global(.no-animations) input,
-  :global(.no-animations) .source-link { transition: none; }
+  :global(.no-animations) input { transition: none; }
 </style>

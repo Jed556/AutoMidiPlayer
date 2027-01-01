@@ -8,7 +8,7 @@ AMP includes an offline model catalog and a bundled MuScriptor fallback for link
 
 The desktop decoder accepts MP3, WAV, AIFF, FLAC, Ogg Vorbis, Ogg Opus, AAC, M4A (AAC or ALAC) and WebM with Vorbis or Opus audio. WebM video frames are skipped. Opening a file never starts inference.
 
-Open **Models** to choose **MuScriptor Small**, **MuScriptor Medium** (default), **MuScriptor Large** or **dettato**. Click the download icon to install a model or the trash icon to remove a managed installation. **Download & Transcribe** installs the selected model and starts transcribing. If already installed, choose **Transcribe**. Leave automatic instrument detection on or select instruments from the installed worker’s list. The native job continues when you leave the page.
+Open **Models** to choose **MuScriptor Small**, **MuScriptor Medium**, **MuScriptor Large** or **dettato**. AMP starts with **dettato** selected when it is visible. Opening the page checks the catalogs without downloading model files. Click the download icon to install a model or the trash icon to remove a managed installation. **Download & Transcribe** installs the selected model and starts transcribing. If already installed, choose **Transcribe**. Leave automatic instrument detection on or select instruments from the installed worker’s list. The native job continues when you leave the page.
 
 | Model | Audio sent to the worker | Review and controls |
 | --- | --- | --- |
@@ -115,13 +115,17 @@ Combine starts with each version’s **Save** choices. Keep tracks from at least
 
 ### Manage the model dropdown
 
-Open **Settings → Transcription Models** or choose **Manage models** in the Transcribe dropdown. Drag a handle or focus it and press **↑** or **↓**. Switch a model off to hide it from the dropdown. Its files, source and existing drafts stay available. If you hide the selected model, AMP selects the first visible one. You can still open **Manage models** or **Add Custom** when every model is hidden.
+Open **Settings → Transcription Models** or choose **Manage models** in the Transcribe dropdown. Drag a handle or focus it and press **↑** or **↓**. Select the eye beside a model to hide it from the dropdown. Select the crossed-out eye to show it again. Its files, source and existing drafts stay available. If you hide the selected model, AMP selects the first visible one. You can still open **Manage models** or **Add Custom** when every model is hidden.
 
-**Official** marks models supplied by AMP’s built-in catalogs. Other sources are marked **Custom**. If an update fails, the affected rows show the error and whether AMP is using a saved catalog. A source that has never loaded appears separately with options to retry or remove it. Removing a source affects all of its models. Use the trash button to remove only a managed download.
+**Official** marks models supplied by AMP’s built-in catalogs. Other sources are marked **Custom**. If an update fails, the affected rows show the error and whether AMP is using a saved catalog. A source that has never loaded appears separately with options to retry or remove it. Removing a source affects all of its models. The trash button removes an individual AMP download. It stays disabled while a draft uses the model. Files you supplied yourself have no trash button.
+
+The Settings list shows one icon per source, shared by all its models. The size shows the download or installed size. A checkmark indicates **Installed** and the Edit pencil indicates **In use by a draft**. AMP keeps thumbnails out of the Transcribe menu.
+
+To provide a source image, put a PNG, JPEG or WebP file up to 64 KiB in your add-on’s `assets/` folder. Set `"icon": "icon.png"` at the top level of `catalog.json`. The build embeds the image as a base64 data URL in `manifest.json`. A local folder can instead name an image next to its manifest. A hosted or loopback response must embed the image. AMP never fetches a separate image URL. A missing or unreadable icon falls back to the source symbol and has no effect on the installed weights.
 
 ### Local model add-ons
 
-Open **Add Custom** from **Settings → Transcription Models** or **Transcribe → Models**. Local add-ons work independently of the built-in catalogs. Choose the model you want and press **Transcribe** when ready.
+Open **Add Custom** from **Settings → Transcription Models** or **Transcribe → Models**. Select **Published add-on** to enter a repository or manifest URL, **Local model** to choose a file or folder, or **Local API** to connect to a running service. The action buttons follow the selected tab. Choose the model you want and press **Transcribe** when ready.
 
 - **Choose file** links a standalone MuScriptor v1 GGUF or a JSON manifest. **Choose folder** opens its `manifest.json`. File entries name weights alongside the manifest. AMP checks compatibility, size and the declared SHA-256. A standalone GGUF gets a fingerprint on first use. AMP uses its bundled MuScriptor worker for linked GGUF files.
 - **Local API** connects to a program you start and trust. Enter a loopback address such as `http://127.0.0.1:8765`. AMP reads the service manifest. A local manifest can also list a service. Select its model and confirm the displayed address to connect. A changed address needs fresh approval. AMP never executes a command from a manifest.
@@ -197,7 +201,7 @@ amp-muscriptor --devices
 
 The standalone CLI supports RIFF WAV with 8/16/24/32-bit integer PCM or 32-bit floating point. The source stays untouched. AMP measures the original channel peaks every 10 ms and feeds a separate downmixed, filtered 16 kHz mono stream to the model. The model requires one full inference buffer of approximately 230 MB per hour. The desktop preview reader preserves the original channel count and sample rate with a bounded queue of short blocks.
 
-Medium is the default. Omit instrument filters for automatic detection. Repeat `--instrument` to request multiple groups. The classifier can make mistakes. Use `--json` for timed notes in source microseconds. Ctrl+C cancels conversion. An empty result creates no MIDI file. Specify a new output name each time.
+The standalone MuScriptor CLI defaults to Medium. Omit instrument filters for automatic detection. Repeat `--instrument` to request multiple groups. The classifier can make mistakes. Use `--json` for timed notes in source microseconds. Ctrl+C cancels conversion. An empty result creates no MIDI file. Specify a new output name each time.
 
 The exported Type 1 file uses a separate tempo track at 120 BPM, 1,000 ticks per quarter note, a named track per part and channel 10 for drums. These are encoding choices. MuScriptor does not estimate velocity, so fallback velocity is 100. More than 15 simultaneous melodic sounds need explicit `--allow-channel-reuse` to share instrument sounds.
 

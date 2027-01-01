@@ -37,6 +37,37 @@ fn choices(c: &Converter) -> Vec<Value> {
 }
 
 #[test]
+fn linked_icons_survive_restart_and_missing_art_does_not_change_the_provider() {
+    let profile = tempfile::tempdir().unwrap();
+    let c = Converter::new(profile.path().into());
+    let folder = profile.path().join("Models/Example");
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("manifest.json");
+    let mut doc = example("http://127.0.0.1:8765");
+    doc["icon"] = json!("icon.png");
+    write(&path, &doc).unwrap();
+    fs::write(folder.join("icon.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+    c.addon(Action::Scan).unwrap();
+    let initial = choices(&c);
+    let key = initial[0]["local"]["source"].as_str().unwrap();
+    let assets = |app: &Converter| {
+        serde_json::to_value(app.snapshot().unwrap().models).unwrap()["icons"].clone()
+    };
+    assert_eq!(assets(&c)[key], "data:image/png;base64,iVBORw0KGgo=");
+    let reopened = Converter::new(profile.path().into());
+    assert_eq!(assets(&reopened)[key], assets(&c)[key]);
+    fs::remove_file(folder.join("icon.png")).unwrap();
+    reopened.addon(Action::Scan).unwrap();
+    assert!(assets(&reopened).get(key).is_none());
+    assert_eq!(choices(&reopened), initial);
+    doc["icon"] = json!("data:image/png;base64,iVBORw0KGgo=");
+    write(&path, &doc).unwrap();
+    reopened.addon(Action::Scan).unwrap();
+    assert_eq!(assets(&reopened)[key], doc["icon"]);
+    assert_eq!(choices(&reopened), initial);
+}
+
+#[test]
 fn scan_never_probes_unapproved_manifests_or_deletes_linked_files() {
     let dir = tempfile::tempdir().unwrap();
     let c = Converter::new(dir.path().into());

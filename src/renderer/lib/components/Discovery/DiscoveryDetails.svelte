@@ -6,7 +6,7 @@
   import { invalidateDiscoveryImage, resolveDiscoveryImage } from '../../utils/discoveryImage';
   import DiscoveryArtwork from './DiscoveryArtwork.svelte';
   import DiscoveryReveal from './DiscoveryReveal.svelte';
-  import DiscoverySourceIcon from './DiscoverySourceIcon.svelte';
+  import SourceIcon from '../Common/Sources/SourceIcon.svelte';
   import CustomScrollViewer from '../Common/CustomScrollViewer.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import OverflowText from '../Text/OverflowText.svelte';
@@ -82,7 +82,7 @@
     <div class="song-meta">
       <h2>{song.title}</h2>
       <p class="source">
-        <DiscoverySourceIcon
+        <SourceIcon
           sourceId={source.id}
           icon={source.icon}
           size={15}

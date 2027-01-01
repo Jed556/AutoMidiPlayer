@@ -1,7 +1,7 @@
 //! The two default add-ons have independent releases, caches and retry clocks.
 //! Only the picker combines them. It keeps the existing short model IDs so
 //! draft references, settings and managed filenames stay stable.
-use super::{Check, Store};
+use super::{Check, Icons, Store};
 use crate::converter::{network, read, regular_file, write, Result};
 use amp_core::transcription::catalog::{Catalog, DETTATO_CATALOG_URL, MUSCRIPTOR_CATALOG_URL};
 use std::path::PathBuf;
@@ -159,11 +159,29 @@ impl Official {
 
 impl Store {
     pub fn catalog(&self) -> Result<Catalog> {
+        self.combined_catalog(None)
+    }
+
+    pub(super) fn combined_catalog(&self, icons: Option<&mut Icons>) -> Result<Catalog> {
         let mut list = Official::MuScriptor.catalog(self)?;
         let other = Official::Dettato.catalog(self)?;
+        if let Some(icons) = icons {
+            for (source, catalog) in [(Official::MuScriptor, &list), (Official::Dettato, &other)] {
+                // The saved manifest may predate artwork. Keep its worker and
+                // weights metadata intact while displaying the bundled icon.
+                if let Some(icon) = catalog.icon.as_deref() {
+                    icons.add(source.url(), Some(icon));
+                } else if let Ok(seed) = Catalog::parse(source.seed()) {
+                    icons.add(source.url(), seed.icon.as_deref());
+                }
+            }
+        }
         if list.version != other.version {
             list.version = format!("{} · dettato {}", list.version, other.version);
         }
+        // The combined picker starts with dettato. Each repository retains
+        // its own default for links that omit the model ID.
+        list.default_model = other.default_model;
         list.models.extend(other.models);
         Ok(list)
     }

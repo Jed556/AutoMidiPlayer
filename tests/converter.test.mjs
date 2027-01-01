@@ -3430,6 +3430,26 @@ test('model settings order the dropdown by full ID without opening a draft or pr
   assert.equal(store.recoveryDownload.entry.id, 'medium');
 });
 
+test('the app catalog chooses dettato on first load without downloading or overriding later choices', async () => {
+  const { store, state, choice, calls, prefs } = await harness();
+  state.models.defaultModel = 'dettato';
+  state.models.choices.push({ ...choice, entry: { ...choice.entry, id: 'dettato', name: 'dettato' } });
+  prefs.modelOrder = ['medium', 'dettato'];
+  await store.loadModelSettings();
+  assert.equal(store.selectedModel, 'dettato');
+  assert.deepEqual(store.visibleModels.map(item => item.entry.id), ['medium', 'dettato']);
+  store.chooseModel('medium');
+  await store.loadModelSettings();
+  assert.equal(store.selectedModel, 'medium');
+  assert.ok(!calls.some(([kind]) => kind === 'run' || kind === 'info'));
+
+  const other = await harness();
+  other.state.models = state.models;
+  other.prefs.hiddenModels = ['dettato'];
+  await other.store.loadModelSettings();
+  assert.equal(other.store.selectedModel, 'medium');
+});
+
 test('manual selection is quiet, linked selections announce the model and hidden links offer Settings', async () => {
   const { store, state, choice, calls, uiStore } = await harness();
   state.models.choices.push({ ...choice, entry: { ...choice.entry, id: 'dettato', name: 'dettato' } });
@@ -3499,12 +3519,24 @@ function renderAddModel(modelLink, changeModel) {
     dialogData: { modelLink, _resolve: result => outcomes.push(result) },
     closeDialog() { this.dialogData = null; },
   };
-  const AddModel = loadControl('Converter/AddModel.svelte', {
-    uiStore, converter: { changingModels: false, changeModel },
+  const controls = {
+    uiStore, FluentIcon() {},
     Button(_payload, props) { buttons.push(props); },
-    t: (key, vars) => enUS.converter[key.split('.')[1]].replace('{id}', vars?.id ?? ''),
+    t: (key, vars) => {
+      const [group, name] = key.split('.');
+      return enUS[group][name].replace('{id}', vars?.id ?? '');
+    },
+  };
+  uiStore.dialogData.title = enUS.converter.addCustom;
+  const AddModel = loadControl('Dialogs/AddModelDialog.svelte', {
+    ...controls, converter: { changingModels: false, changeModel },
+    SlidingTabs: loadControl('Common/SlidingTabs.svelte', controls),
+    ContentDialog: loadControl('Dialogs/ContentDialog.svelte', {
+      ...controls, CustomScrollViewer(payload, props) { props.children(payload); },
+    }),
   });
-  return { html: render(AddModel).body, buttons, outcomes, uiStore };
+  const html = render(AddModel, { props: { dialog: uiStore.dialogData } }).body;
+  return { html, buttons, outcomes, uiStore };
 }
 
 test('Add Custom shows the full linked catalog and waits for confirmation before subscribing once', async () => {
@@ -3516,9 +3548,10 @@ test('Add Custom shows the full linked catalog and waits for confirmation before
   assert.ok(review.html.includes(enUS.converter.linkedModel.replace('{id}', link.model)));
   assert.ok(review.html.includes(enUS.converter.reviewSource));
   assert.doesNotMatch(review.html, /<input|provider-address/);
-  assert.deepEqual(review.buttons.map(b => b.icon), ['Add']);
+  assert.deepEqual(review.buttons.map(b => b.icon), [undefined, 'Add']);
+  assert.doesNotMatch(review.html, /role="tablist"/);
   assert.deepEqual(requests, []);
-  const confirming = review.buttons[0].onclick();
+  const confirming = review.buttons[1].onclick();
   assert.deepEqual(requests, [{ kind: 'subscribe', address: link.url, model: link.model }]);
   assert.deepEqual(review.outcomes, []);
   reply.resolve(true);
@@ -3532,7 +3565,7 @@ test('confirming a catalog without a model uses its default and cannot close a n
   const requests = [];
   const reply = Promise.withResolvers();
   const review = renderAddModel(link, request => { requests.push(request); return reply.promise; });
-  const confirming = review.buttons[0].onclick();
+  const confirming = review.buttons[1].onclick();
   assert.deepEqual(requests, [{ kind: 'subscribe', address: link.url, model: undefined }]);
   const next = { modelLink: { ...link, model: 'flute' } };
   review.uiStore.dialogData = next;
@@ -3548,13 +3581,19 @@ test('canceling a model link leaves no subscription and manual Add Custom keeps 
   const unexpected = request => requests.push(request);
   const review = renderAddModel(link, unexpected);
   review.uiStore.closeDialog();
-  await review.buttons[0].onclick();
+  await review.buttons[1].onclick();
   review.uiStore.dialogData = { modelLink: { ...link, url: 'https://other.example/manifest.json' } };
-  await review.buttons[0].onclick();
+  await review.buttons[1].onclick();
   assert.deepEqual(review.outcomes, []);
   const manual = renderAddModel(undefined, unexpected);
-  assert.deepEqual(manual.buttons.map(b => b.icon), ['Document', 'Folder', 'PlugConnected', 'Add']);
-  assert.match(manual.html, /id="provider-address"/);
+  assert.deepEqual(manual.buttons.map(b => b.variant), ['secondary', 'accent']);
+  assert.equal(manual.buttons[1].icon, 'Add');
+  assert.equal(manual.buttons[1].disabled, true);
+  assert.match(manual.html, /role="tablist"/);
+  assert.equal((manual.html.match(/role="tab"/g) ?? []).length, 3);
+  assert.match(manual.html, /Published add-on.*Local model.*Local API/);
+  assert.match(manual.html, /role="tabpanel"[^>]+aria-labelledby="add-model-published"/);
+  assert.doesNotMatch(manual.html, /id="provider-address"/);
   assert.match(manual.html, /id="published-source"/);
   assert.equal(manual.html.includes(link.url), false);
   assert.deepEqual(requests, []);

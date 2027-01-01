@@ -4,7 +4,6 @@ import { converterStore as converter } from '../../state/converterStore.svelte';
 import { uiStore } from '../../state/uiStore.svelte';
 import { notificationCenter } from '../../ui/notificationCenter.svelte';
 import { t } from '../../i18n';
-import AddModel from './AddModel.svelte';
 import { modelSize } from './presentation';
 
 export async function confirmProvider(choice?: ModelChoice) {
@@ -25,11 +24,9 @@ export async function confirmProvider(choice?: ModelChoice) {
 
 export async function addCustom(modelLink?: ModelLink) {
   if (uiStore.activeDialog || converter.changingModels) return;
-  const dialog = {
-    title: t('converter.addCustom'), icon: 'Layer', content: AddModel, modelLink,
-    cancelButton: { text: t('dialogs.cancel'), variant: 'ghost' as const },
-  };
-  const outcome = await uiStore.showActionDialog(dialog);
+  const outcome = await new Promise<string>(resolve => {
+    uiStore.openDialog('addModel', { title: t('converter.addCustom'), modelLink, _resolve: resolve });
+  });
   if (!modelLink && outcome === 'Confirmed') await confirmProvider(converter.selected);
 }
 

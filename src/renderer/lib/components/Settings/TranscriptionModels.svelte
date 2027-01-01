@@ -7,12 +7,13 @@
   import { modelSize } from '../Converter/presentation';
   import { confirmProvider, deleteDownload, unlinkSource } from '../Converter/modelDialogs';
   import Button from '../Common/Button.svelte';
-  import ToggleSwitch from '../Common/ToggleSwitch.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
-  import DiscoverySourceIcon from '../Discovery/DiscoverySourceIcon.svelte';
+  import VisibilityIcon from '../Icons/VisibilityIcon.svelte';
+  import SourceLink from '../Common/Sources/SourceLink.svelte';
+  import SourceRow from '../Common/Sources/SourceRow.svelte';
+  import SourceTag from '../Common/Sources/SourceTag.svelte';
   import OverflowText from '../Text/OverflowText.svelte';
-  import WrappingText from '../Text/WrappingText.svelte';
-  import OrderedSources from './OrderedSources.svelte';
+  import OrderedSources from '../Common/Sources/OrderedSources.svelte';
 
   let dragging = $state(false);
   let saving = $state(false);
@@ -47,18 +48,11 @@
   }
 
   function origin(choice: ModelChoice, source?: PublishedSource) {
-    const address = choice.official?.url ?? source?.url ?? choice.local?.endpoint;
-    return address?.replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/latest\/download\/manifest\.json$/, 'github.com/$1')
-      || choice.local?.name || choice.published?.name;
+    const address = choice.official?.url ?? source?.url;
+    return address?.replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/latest\/download\/manifest\.json$/, 'https://github.com/$1')
+      || choice.local?.endpoint || choice.local?.name || choice.published?.name;
   }
 </script>
-
-{#snippet trust(official: boolean)}
-  <span class="trust">
-    <FluentIcon name={official ? 'ShieldTask16' : 'AddSquare24'} size={13} />
-    {t(official ? 'settings.sourceOfficial' : 'settings.sourceCustom')}
-  </span>
-{/snippet}
 
 {#snippet sourceActions(name: string, source: LocalAddon | PublishedSource | undefined, failed: boolean)}
   {#if failed}
@@ -87,6 +81,7 @@
       {const { entry, installed, local, published, official } = $derived(choice)}
       {const catalog = $derived(published && converter.publishedSources.get(published.source))}
       {const source = $derived(local ?? catalog)}
+      {const sourceId = $derived(official?.url ?? local?.source ?? published?.source ?? entry.id)}
       {const address = $derived(origin(choice, catalog))}
       {const active = $derived(converter.operation?.modelId === entry.id)}
       {const visible = $derived(!converter.hiddenModels.has(entry.id))}
@@ -96,31 +91,36 @@
       {const needDownload = $derived(!installed || choice.needsWorker || choice.update)}
       {const verifying = $derived(choice.localCandidate && converter.checkingLocal)}
       {const size = $derived(modelSize(needDownload ? choice.downloadBytes ?? entry.bytes : installed?.model.bytes ?? entry.bytes))}
-      <span class={['model-icon', { muted: !visible }]}>
-        <DiscoverySourceIcon sourceId={entry.id} size={56} radius={10} framed
-          fallback={published?.endpoint ? 'Globe' : local?.endpoint ? 'PlugConnected' : local ? 'Document' : 'Layer'} />
-      </span>
-      <div class="identity">
-        <strong class={{ muted: !visible }}><WrappingText text={entry.name} /></strong>
-        {#if address && address !== entry.name}
-          <div class="source-link" dir="ltr"><OverflowText text={address} showTooltip="overflow" /></div>
-        {/if}
-        <div class="source-tags">
-          {@render trust(!!official)}
-          <span>{published?.endpoint ? t('converter.hosted') : local?.endpoint ? t('converter.localApi')
-            : local ? t('converter.local') : t('converter.onDevice')}</span>
-          {#if !published?.endpoint && !local?.endpoint && entry.bytes}<span>{size}</span>{/if}
-          {#if active}
-            <span class="active" role="status">{converter.operationLabel} {converter.operationPercent}</span>
-          {:else if verifying}
-            <span>{t('converter.verifying')}</span>
-          {:else if choice.inUse}
-            <span>{t('converter.inUse')}</span>
-          {:else if installed && !choice.needsWorker}
-            <span>{t('converter.installed')}</span>
+      <SourceRow {sourceId} name={entry.name} embedded={converter.catalog?.icons?.[sourceId]}
+        official={!!official} muted={!visible}
+        fallback={published?.endpoint ? 'Globe' : local?.endpoint ? 'PlugConnected' : local ? 'Document' : 'Layer'}>
+        {#snippet details()}
+          {#if address && address !== entry.name}
+            {#if (official || catalog) && address.startsWith('https://')}
+              <SourceLink url={address} section={t('settings.transcriptionModels')} />
+            {:else}
+              <div class="source-link" dir="ltr"><OverflowText text={address} showTooltip="overflow" /></div>
+            {/if}
           {/if}
-        </div>
-        <div class="source-actions">
+        {/snippet}
+        {#snippet tags()}
+          {#if published?.endpoint || local}
+            <SourceTag label={published?.endpoint ? t('converter.hosted') : local?.endpoint ? t('converter.localApi') : t('converter.local')} />
+          {/if}
+          {#if !published?.endpoint && !local?.endpoint && entry.bytes}
+            <SourceTag icon="DocumentDatabase24" size={14} label={size} />
+          {/if}
+          {#if active}
+            <SourceTag tone="active" status label="{converter.operationLabel} {converter.operationPercent}" />
+          {:else if verifying}
+            <SourceTag status label={t('converter.verifying')} />
+          {:else if choice.inUse}
+            <SourceTag icon="Edit" label={t('converter.inUse')} />
+          {:else if installed && !choice.needsWorker}
+            <SourceTag icon="Checkmark" size={14} label={t('converter.installed')} />
+          {/if}
+        {/snippet}
+        {#snippet actions()}
           {#if local?.requiresApproval}
             <Button icon="PlugConnected" variant="ghost" size="icon" title={t('converter.connect')}
               disabled={busy} onclick={() => void confirmProvider(choice)} />
@@ -136,60 +136,51 @@
               disabled={!converter.canDeleteModels || choice.inUse || busy} onclick={() => void deleteDownload(choice)} />
           {/if}
           {@render sourceActions(entry.name, source, !!(cachedError || serviceError))}
-          <ToggleSwitch title={t('converter.showModel', { name: entry.name })} checked={visible}
-            disabled={busy || dragging} onchange={enabled => void toggle(entry.id, enabled)} />
-        </div>
-        {#if serviceError || cachedError}
-          <small class="error">
-            <FluentIcon name="Warning" size={13} />
-            <span>{t(serviceError ? 'converter.sourceUnavailable' : 'converter.cachedSource')} · {serviceError || cachedError}</span>
-          </small>
-        {/if}
-      </div>
+          <Button variant="ghost" size="icon" pressed={visible} disabled={busy || dragging}
+            ariaLabel={t('converter.showModel', { name: entry.name })}
+            title={t(visible ? 'converter.hideModel' : 'converter.showModel', { name: entry.name })}
+            onclick={() => void toggle(entry.id, !visible)}>
+            <VisibilityIcon {visible} />
+          </Button>
+        {/snippet}
+        {#snippet feedback()}
+          {#if serviceError || cachedError}
+            <small class="error">
+              <FluentIcon name="Warning" size={13} />
+              <span>{t(serviceError ? 'converter.sourceUnavailable' : 'converter.cachedSource')} · {serviceError || cachedError}</span>
+            </small>
+          {/if}
+        {/snippet}
+      </SourceRow>
     {/snippet}
   </OrderedSources>
 
   {#each missing as source (source.source)}
     <div class="source-row unavailable">
-      <DiscoverySourceIcon sourceId={source.source} size={56} radius={10} fallback="Globe" framed />
-      <div class="identity">
-        <strong><WrappingText text={source.name || source.url} /></strong>
-        {#if source.url && source.url !== source.name}
-          <div class="source-link" dir="ltr"><OverflowText text={source.url} showTooltip="overflow" /></div>
-        {/if}
-        <div class="source-tags">{@render trust(false)}</div>
-        <small class="error"><FluentIcon name="Warning" size={13} />
-          <span>{t('converter.checkFailed')}{source.error ? ' · ' + source.error : ''}</span>
-        </small>
-        <div class="source-actions">{@render sourceActions(source.name, source, true)}</div>
-      </div>
+      <SourceRow sourceId={source.source} name={source.name || source.url} fallback="Globe" official={false}>
+        {#snippet details()}
+          {#if source.url && source.url !== source.name}
+            <SourceLink url={source.url} section={t('settings.transcriptionModels')} />
+          {/if}
+        {/snippet}
+        {#snippet actions()}{@render sourceActions(source.name, source, true)}{/snippet}
+        {#snippet feedback()}
+          <small class="error"><FluentIcon name="Warning" size={13} />
+            <span>{t('converter.checkFailed')}{source.error ? ' · ' + source.error : ''}</span>
+          </small>
+        {/snippet}
+      </SourceRow>
     </div>
   {/each}
 </div>
 
 <style>
-  .model-list { min-width: 0; container-type: inline-size; }
-  p, small, .source-link, .source-tags { color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+  .model-list { min-width: 0; }
+  p, small, .source-link { color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
   p { margin: 0 0 10px; }
-  .model-icon { display: flex; flex: none; }
-  .muted { opacity: .62; }
-  .identity {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: 1; min-width: 0;
-    margin-inline-start: 12px; column-gap: 12px; overflow-wrap: anywhere;
-  }
-  strong { grid-column: 1; font-size: 13px; font-weight: 600; line-height: 20px; }
   .source-link { min-width: 0; grid-column: 1; min-height: 20px; }
-  .source-tags, .trust, .source-actions { display: flex; align-items: center; }
-  .source-tags { grid-column: 1; gap: 2px 10px; flex-wrap: wrap; margin-top: 2px; }
-  .trust { gap: 4px; }
-  .source-actions { grid-column: 2; grid-row: 1 / 4; align-self: center; gap: 4px; }
-  .source-actions :global(.toggle-container) { margin-inline-start: 5px; }
-  .active { color: var(--accent-color); }
   .error { display: flex; align-items: baseline; gap: 5px; color: color-mix(in srgb, var(--danger-color) 75%, var(--text-primary)); overflow-wrap: anywhere; }
   small.error { grid-column: 1 / -1; margin-top: 4px; }
   .error :global(svg) { flex: none; align-self: flex-start; margin-top: 2px; }
   .unavailable { display: flex; align-items: center; border-top: 1px solid var(--border-subtle); padding: 10px 0; }
-  @container (max-width: 405px) {
-    .source-actions { grid-row: auto; grid-column: 1 / -1; justify-self: end; margin-top: 4px; }
-  }
 </style>

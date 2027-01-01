@@ -68,7 +68,7 @@
       value: entry.id,
       label: entry.name,
       description: verifying ? t('converter.verifying') : [
-        origin, t('converter.onDevice'), modelSize(installed?.model.bytes ?? choice.downloadBytes ?? entry.bytes),
+        origin, !installed && t('converter.onDevice'), modelSize(installed?.model.bytes ?? choice.downloadBytes ?? entry.bytes),
         installed ? status : '', publisher?.name, sourceError && t('converter.savedCatalog'),
       ].filter(Boolean).join(' · '),
       actionIcon: busy || verifying ? undefined : !installed ? 'ArrowDownload' : deletable ? 'Delete' : undefined,

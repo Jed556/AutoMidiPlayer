@@ -6,7 +6,11 @@ pub(super) mod http;
 #[cfg(test)]
 mod tests;
 
-use super::{dir, lock, models::Revision, read, write, Converter, Result};
+use super::{
+    dir, lock,
+    models::{Icons, Revision},
+    read, write, Converter, Result,
+};
 use amp_core::transcription::{
     catalog::{Capabilities, License},
     ModelFile,
@@ -60,10 +64,18 @@ struct Source {
     location: Location,
     id: String,
     name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
     version: String,
     default_model: String,
     models: Vec<Model>,
     approved: Option<String>,
+}
+
+#[derive(Default)]
+pub(super) struct Listing {
+    pub choices: Vec<Choice>,
+    pub icons: Icons,
 }
 
 impl Source {
@@ -200,14 +212,15 @@ impl Registry {
         f(current.as_ref().unwrap())
     }
 
-    pub fn choices(&self, root: &Path, used: &HashSet<Revision>) -> Result<Vec<Choice>> {
+    pub fn listing(&self, root: &Path, used: &HashSet<Revision>) -> Result<Listing> {
         self.with(root, |index| {
-            let mut result = vec![];
+            let mut result = Listing::default();
             for s in &index.sources {
                 let source = s.location.key();
+                result.icons.add(&source, s.icon.as_deref());
                 let in_use = used.iter().any(|v| v.source == source);
                 for m in &s.models {
-                    result.push(Choice {
+                    result.choices.push(Choice {
                         entry: Entry {
                             id: format!("{source}:{}:{}", s.id, m.id),
                             name: m.name.clone(),

@@ -6,7 +6,7 @@ mod tests;
 use super::{
     addons::{http::Api, Change},
     dir, hex, lock,
-    models::{Check, Revision},
+    models::{Check, Icons, Revision},
     network::{self, urls},
     read, regular_file, write, Converter, Result, Store,
 };
@@ -184,6 +184,7 @@ pub(super) struct Summary {
 
 #[derive(Default)]
 pub(super) struct Listing {
+    pub icons: Icons,
     pub sources: Vec<Summary>,
     pub choices: Vec<Choice>,
 }

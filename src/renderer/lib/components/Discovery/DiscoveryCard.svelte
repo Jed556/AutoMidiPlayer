@@ -5,7 +5,7 @@
   import type { OnlineMidiItem, DiscoverySource } from '$shared/types/onlineMidi';
   import { t, i18n } from '../../i18n';
   import DiscoveryArtwork from './DiscoveryArtwork.svelte';
-  import DiscoverySourceIcon from './DiscoverySourceIcon.svelte';
+  import SourceIcon from '../Common/Sources/SourceIcon.svelte';
   import OverflowText from '../Text/OverflowText.svelte';
   import PlayPauseIcon from '../Icons/PlayPauseIcon.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
@@ -77,7 +77,7 @@
             {const provider = $derived(variant.source)}
             <span class={['source-icon', { chosen: variants.length === 2 && provider.id === source.id }]}
               data-shape="source-icon" title={provider.name}>
-              <DiscoverySourceIcon sourceId={provider.id} icon={provider.icon} size={16}
+              <SourceIcon sourceId={provider.id} icon={provider.icon} size={16}
                 fallback={provider.verified ? 'ShieldCheckmark' : 'GlobeSearch'} />
             </span>
           {/each}

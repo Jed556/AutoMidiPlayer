@@ -103,6 +103,16 @@ fn published_refresh_is_daily_per_source_and_preserves_last_working_catalog() {
     let before = serde_json::to_value(c.snapshot().unwrap()).unwrap();
     let choices = before["models"]["choices"].as_array().unwrap();
     assert_eq!(choices.len(), 12);
+    let icons = before["models"]["icons"].as_object().unwrap();
+    assert_eq!(icons.len(), 4);
+    for item in &choices[4..] {
+        let source = item["published"]["source"].as_str().unwrap();
+        assert_eq!(
+            icons[source],
+            icons[crate::converter::models::Official::MuScriptor.url()]
+        );
+        assert!(item["entry"].get("icon").is_none());
+    }
     assert_ne!(choices[1]["entry"]["id"], choices[5]["entry"]["id"]);
     assert_ne!(choices[5]["entry"]["id"], choices[9]["entry"]["id"]);
     assert_eq!(choices[5]["entry"]["sha256"], choices[9]["entry"]["sha256"]);

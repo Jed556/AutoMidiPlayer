@@ -16,7 +16,9 @@ use std::{
     time::Duration,
 };
 
+mod icons;
 mod official;
+pub(super) use icons::{local_icon, Icons};
 pub(super) use official::Official;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -136,6 +138,7 @@ pub(super) struct Models {
     version: String,
     default_model: String,
     choices: Vec<Choice>,
+    icons: Icons,
     check: Check,
     sources: Vec<super::published::Summary>,
 }
@@ -143,6 +146,7 @@ pub(super) struct Models {
 impl Models {
     pub fn extend_published(&mut self, catalogs: super::published::Listing) {
         self.sources = catalogs.sources;
+        self.icons.extend(catalogs.icons);
         self.choices.extend(
             catalogs
                 .choices
@@ -151,9 +155,14 @@ impl Models {
         );
     }
 
-    pub fn extend(&mut self, addons: Vec<super::addons::Choice>) {
-        self.choices
-            .extend(addons.into_iter().map(|c| Choice::Local(Box::new(c))));
+    pub fn extend_local(&mut self, addons: super::addons::Listing) {
+        self.icons.extend(addons.icons);
+        self.choices.extend(
+            addons
+                .choices
+                .into_iter()
+                .map(|c| Choice::Local(Box::new(c))),
+        );
     }
 }
 
@@ -201,7 +210,8 @@ impl Store {
     }
 
     pub fn models(&self, used: &HashSet<Revision>) -> Result<Models> {
-        let catalog = self.catalog()?;
+        let mut icons = Icons::default();
+        let catalog = self.combined_catalog(Some(&mut icons))?;
         let files = self.receipts()?;
         let root = self.model_dir()?;
         let dettato = self.installations("dettato")?.root;
@@ -243,6 +253,7 @@ impl Store {
             version: catalog.version,
             default_model: catalog.default_model,
             choices,
+            icons,
             check: Check {
                 last_attempt: first.last_attempt.max(second.last_attempt),
                 last_success: first.last_success.min(second.last_success),

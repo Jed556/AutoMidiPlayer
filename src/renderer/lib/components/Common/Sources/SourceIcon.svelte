@@ -1,11 +1,12 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { invalidateDiscoveryImage, peekDiscoveryImage, resolveDiscoveryImage } from '../../utils/discoveryImage';
-  import FluentIcon from '../Icons/FluentIcon.svelte';
+  import { invalidateDiscoveryImage, peekDiscoveryImage, resolveDiscoveryImage } from '../../../utils/discoveryImage';
+  import FluentIcon from '../../Icons/FluentIcon.svelte';
 
   let {
     sourceId,
     icon,
+    embedded,
     size = 16,
     radius = 4,
     fallback = 'GlobeSearch',
@@ -13,6 +14,8 @@
   }: {
     sourceId: string;
     icon?: string;
+    /** Catalog images are already local. Never send them to the Discovery image resolver. */
+    embedded?: string;
     size?: number;
     radius?: number;
     fallback?: string;
@@ -20,6 +23,10 @@
   } = $props();
 
   let src = $state<string | null>(null);
+  let broken = $state<string>();
+  const inline = $derived(embedded && embedded !== broken && /^data:image\/(?:png|jpeg|webp);base64,/.test(embedded)
+    ? embedded : null);
+  const image = $derived(embedded !== undefined ? inline : src);
   let loaded = $state(false);
   let instant = $state(false);
   let imgEl = $state<HTMLImageElement>();
@@ -32,8 +39,8 @@
       cancelAnimationFrame(rafId);
       rafId = undefined;
     }
-    const target = icon;
-    const cached = peekDiscoveryImage(sourceId, target);
+    const target = embedded === undefined ? icon : undefined;
+    const cached = target ? peekDiscoveryImage(sourceId, target) : null;
     if (cached) {
       if (src === cached && loaded) return () => { loadToken++; };
       src = cached;
@@ -85,6 +92,10 @@
   }
 
   function handleError() {
+    if (embedded !== undefined) {
+      broken = embedded;
+      return;
+    }
     invalidateDiscoveryImage(sourceId, icon);
     src = null;
     loaded = false;
@@ -93,26 +104,26 @@
 </script>
 
 <span
-  class={{ 'icon-frame': framed, 'icon-wrap': !framed, instant }}
+  class={{ 'icon-frame': framed, 'icon-wrap': !framed, instant: !!inline || instant }}
   style:width={`${size}px`}
   style:height={`${size}px`}
   style:border-radius={`${radius}px`}
   aria-hidden="true"
 >
-  <span class={['placeholder', { hidden: loaded }]}>
+  <span class={['placeholder', { hidden: !!inline || loaded }]}>
     <FluentIcon name={fallback} size={framed ? Math.round(size * 0.56) : size} />
   </span>
-  {#if src}
+  {#if image}
     <img
       bind:this={imgEl}
-      class={{ 'inline-icon': !framed, loaded }}
-      {src}
+      class={{ 'inline-icon': !framed, loaded: !!inline || loaded }}
+      src={image}
       alt=""
       width={size}
       height={size}
       decoding="async"
       draggable="false"
-      onload={handleLoad}
+      onload={inline ? undefined : handleLoad}
       onerror={handleError}
     />
   {/if}

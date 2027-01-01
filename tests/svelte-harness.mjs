@@ -30,6 +30,21 @@ export function elementByClass(source, name) {
 export function loadControl(filename, imports = {}) {
   const source = readFileSync(new URL(`../src/renderer/lib/components/${filename}`, import.meta.url), 'utf8');
   const { js } = compile(source, { filename, generate: 'server' });
-  const code = js.code.replace(/^import [^;]+;$/gm, '').replace('export default function', 'return function');
+  const code = js.code.replace(/^import [^;]+;$/gm, '')
+    .replace(/^export const /gm, 'const ') // Module exports such as animated icon metadata.
+    .replace('export default function', 'return function');
   return new Function('$', ...Object.keys(imports), code)(server, ...Object.values(imports));
+}
+
+// Render the same Settings row, including its slot contents, on both screens.
+export function sourceControls(imports) {
+  const SourceTag = loadControl('Common/Sources/SourceTag.svelte', imports);
+  const SourceIcon = imports.SourceIcon ?? loadControl('Common/Sources/SourceIcon.svelte', imports);
+  return {
+    SourceLink: loadControl('Common/Sources/SourceLink.svelte', { onDestroy() {}, Button() {}, OverflowText() {}, ...imports }),
+    OrderedSources: loadControl('Common/Sources/OrderedSources.svelte', { onDestroy() {} }),
+    SourceRow: loadControl('Common/Sources/SourceRow.svelte', { ...imports, SourceTag, SourceIcon }),
+    SourceTag,
+    SourceIcon,
+  };
 }

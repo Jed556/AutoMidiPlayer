@@ -20,6 +20,7 @@ pub struct Manifest {
     pub version: String,
     pub id: String,
     pub name: String,
+    pub icon: Option<String>,
     pub default_model: String,
     pub models: Vec<Entry>,
 }

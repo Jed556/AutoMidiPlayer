@@ -89,7 +89,7 @@ fn catalog_checks_every_visit_by_default_and_respects_daily_across_restarts() {
         manifest(source)
     };
     let time = 1000;
-    assert_eq!(snapshot(&c.store().unwrap())["defaultModel"], "medium");
+    assert_eq!(snapshot(&c.store().unwrap())["defaultModel"], "dettato");
     assert!(block_on(c.refresh(time, false, get)).unwrap());
     c.configure(&serde_json::json!({"midiTranscription":{}}));
     assert!(block_on(c.refresh(time, false, get)).unwrap());
@@ -753,6 +753,40 @@ fn existing_default_files_move_together_and_instrument_lists_stay_in_the_worker(
             "dettato"
         ]
     );
+}
+
+#[test]
+fn picker_keeps_each_addons_icon_and_default_independent_of_installations() {
+    let (_temp, c) = service();
+    let store = c.store().unwrap();
+    let list = snapshot(&store);
+    let mu = Official::MuScriptor;
+    let de = Official::Dettato;
+    assert_eq!(list["defaultModel"], "dettato");
+    assert_eq!(list["icons"].as_object().unwrap().len(), 2);
+    assert_ne!(list["icons"][mu.url()], list["icons"][de.url()]);
+    for choice in list["choices"].as_array().unwrap() {
+        let source = choice["official"]["url"].as_str().unwrap();
+        assert!(list["icons"][source]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
+        assert!(choice["installed"].is_null());
+        assert!(choice["entry"].get("icon").is_none());
+    }
+    let mut old = mu.catalog(&store).unwrap();
+    assert_eq!(old.default_model, "medium");
+    old.icon = None;
+    let path = store.model_dir().unwrap().join("manifest.json");
+    write(&path, &old).unwrap();
+    // Older cached releases keep their installed version and receive the bundled artwork.
+    assert_eq!(snapshot(&store)["icons"], list["icons"]);
+    assert_eq!(Catalog::open(&path).unwrap().icon, None);
+    old.icon = Some(list["icons"][de.url()].as_str().unwrap().to_owned());
+    write(&path, &old).unwrap();
+    let changed = snapshot(&store);
+    assert_eq!(changed["icons"][mu.url()], list["icons"][de.url()]);
+    assert_eq!(changed["choices"], list["choices"]);
 }
 
 #[test]

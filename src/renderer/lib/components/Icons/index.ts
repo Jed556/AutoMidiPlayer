@@ -18,6 +18,7 @@ export { default as SoloIcon } from './SoloIcon.svelte';
 export { default as SpeedIcon } from './SpeedIcon.svelte';
 export { default as ThemeToggleIcon } from './ThemeToggleIcon.svelte';
 export { default as TransposeIcon } from './TransposeIcon.svelte';
+export { default as VisibilityIcon } from './VisibilityIcon.svelte';
 export { default as VolumeIcon } from './VolumeIcon.svelte';
 export { default as WindowCloseIcon } from './WindowCloseIcon.svelte';
 export { default as WindowMaximizeIcon } from './WindowMaximizeIcon.svelte';

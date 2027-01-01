@@ -378,8 +378,8 @@ impl Converter {
             warning.get_or_insert(error);
             models::Models::default()
         });
-        match self.0.addons.choices(&store.root, &used) {
-            Ok(choices) => models.extend(choices),
+        match self.0.addons.listing(&store.root, &used) {
+            Ok(listing) => models.extend_local(listing),
             Err(e) => {
                 warning.get_or_insert(e);
             }
@@ -412,9 +412,13 @@ pub async fn converter_local_models(service: State<'_, Converter>) -> Result<ser
     background(move || {
         let store = c.store()?;
         let used = HashSet::new();
-        let local = c.0.addons.choices(&store.root, &used).unwrap_or_default();
+        let local = c.0.addons.listing(&store.root, &used).unwrap_or_default();
         let published = c.0.published.listing(&store, &used).unwrap_or_default();
-        let mut notices: Vec<_> = local.iter().map(|item| serde_json::json!(item)).collect();
+        let mut notices: Vec<_> = local
+            .choices
+            .iter()
+            .map(|item| serde_json::json!(item))
+            .collect();
         notices.extend(published.choices.iter().map(|item| serde_json::json!(item)));
         Ok(serde_json::Value::Array(notices))
     })

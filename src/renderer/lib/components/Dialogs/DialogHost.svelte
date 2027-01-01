@@ -12,6 +12,7 @@
   import ResetConfirmDialog from './ResetConfirmDialog.svelte';
   import ThirdPartyLicensesDialog from './ThirdPartyLicensesDialog.svelte';
   import ActionDialog from './ActionDialog.svelte';
+  import AddModelDialog from './AddModelDialog.svelte';
   import AccessibilityDialog from './AccessibilityDialog.svelte';
   import PedalSettingsDialog from './PedalSettingsDialog.svelte';
   import SheetLegendDialog from './SheetLegendDialog.svelte';
@@ -48,12 +49,13 @@
   >
     <div
       class="dialog-box dialog-{uiStore.activeDialog}"
-      {@attach fromAction(easedDialogResize, () => ['fileIssues', 'sourceAccount', 'sourceHealth'].includes(uiStore.activeDialog ?? ''))}
+      {@attach fromAction(easedDialogResize, () => ['fileIssues', 'sourceAccount', 'sourceHealth', 'addModel'].includes(uiStore.activeDialog ?? ''))}
       style={uiStore.dialogData?.dialogMaxWidth ? `max-width: ${uiStore.dialogData.dialogMaxWidth}px;` : undefined}
       in:dialogScaleIn|global
       out:dialogScaleOut|global
       role="dialog"
       aria-modal="true"
+      aria-label={uiStore.activeDialog === 'addModel' ? uiStore.dialogData?.title : undefined}
       aria-labelledby={uiStore.activeDialog === 'sourceHealth' ? 'source-health-title'
         : uiStore.activeDialog === 'accentColor' ? 'accent-picker-title'
         : uiStore.activeDialog === 'accessibility' ? 'accessibility-title' : undefined}
@@ -83,6 +85,8 @@
       <ResetConfirmDialog {onreset} />
     {:else if uiStore.activeDialog === 'licenses'}
       <ThirdPartyLicensesDialog />
+    {:else if uiStore.activeDialog === 'addModel'}
+      {#key uiStore.dialogData}<AddModelDialog dialog={uiStore.dialogData} />{/key}
     {:else if uiStore.activeDialog === 'action'}
       <ActionDialog />
     {:else if uiStore.activeDialog === 'accessibility'}
@@ -161,6 +165,7 @@
   }
 
   .dialog-box.dialog-action,
+  .dialog-box.dialog-addModel,
   .dialog-box.dialog-accessibility,
   .dialog-box.dialog-sourceAccount,
   .dialog-box.dialog-sourceHealth,

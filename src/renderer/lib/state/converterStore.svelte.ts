@@ -82,7 +82,7 @@ class ConverterStore {
   readonly hiddenModels = $derived(new Set(settingsStore.settings.midiTranscription.hiddenModels));
   readonly visibleModels = $derived(this.orderedModels.filter(model => !this.hiddenModels.has(model.entry.id)));
   hardware = $state.raw<Hardware | null>(null);
-  selectedModel = $state('medium');
+  selectedModel = $state('');
   selected = $derived(this.catalog?.choices.find(m => m.entry.id === this.selectedModel));
   readonly service = $derived(this.selected?.published?.endpoint ? this.selected.published
     : this.selected?.local?.endpoint ? this.selected.local : undefined);
@@ -615,6 +615,8 @@ class ConverterStore {
     const selection = this.selection;
     const next = this.loading.then(async () => {
       const state = await api.converter.snapshot();
+      // Resolve the initial model from AMP's catalog before preparing the draft.
+      if (!this.catalog) this.selectedModel = state.models.defaultModel;
       this.catalog = state.models;
       this.catalogError = state.warning ?? '';
       this.ensureVisibleSelection();

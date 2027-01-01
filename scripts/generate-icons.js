@@ -65,6 +65,7 @@ const FLUENT_ICONS = [
   { symbol: 'Dismiss', base: 'dismiss' },
   { symbol: 'DismissCircle', base: 'dismiss_circle' },
   { symbol: 'Document', base: 'document' },
+  { symbol: 'DocumentDatabase24', base: 'document_database', size: 24 },
   { symbol: 'DocumentQuestionMark', base: 'document_question_mark' },
   { symbol: 'Edit', base: 'edit' },
   { symbol: 'ErrorCircle', base: 'error_circle' },

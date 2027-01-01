@@ -62,6 +62,8 @@ pub struct Catalog {
     pub version: String,
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     pub default_model: String,
     pub models: Vec<Model>,
 }
@@ -231,7 +233,8 @@ fn valid_version(s: &str) -> bool {
         })
 }
 
-fn valid_file_name(name: &str) -> bool {
+/// A single portable file name, safe to resolve beside a linked manifest.
+pub fn valid_file_name(name: &str) -> bool {
     let stem = name
         .split('.')
         .next()
