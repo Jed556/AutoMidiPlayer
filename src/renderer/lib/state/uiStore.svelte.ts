@@ -1,3 +1,4 @@
+import type { DeepLink } from '../../../shared/types/ipc.js';
 import { DEFAULT_UI_PREFERENCES } from '../../../shared/defaults/settings.js';
 import { loadUiPreferences, saveUiPreferences } from '../backend/preferences.js';
 import { notificationCenter, type ToastPositionOffset } from '../ui/notificationCenter.svelte';
@@ -31,6 +32,14 @@ export interface DialogActionRequest {
   onClose?: () => void;
   size?: 'normal' | 'large';
   _resolve?: (outcome: DialogActionOutcome) => void;
+}
+
+function sameDeepLink(a: DeepLink, b: DeepLink) {
+  switch (a.kind) {
+    case 'addSource': return b.kind === a.kind && a.url === b.url;
+    case 'addModel': return b.kind === a.kind && a.url === b.url && a.model === b.model;
+    case 'selectModel': return b.kind === a.kind && a.model === b.model;
+  }
 }
 
 class UiStore {
@@ -193,7 +202,10 @@ class UiStore {
   requestedSettingsSection = $state<string | undefined>(undefined);
   requestedSongId = $state<string | undefined>(undefined);
   settingsSectionNonce = $state<number>(0);
-  pendingMidiSourceUrls = $state<string[]>([]);
+  private deepLinks = $state.raw<DeepLink[]>([]);
+  private handlingDeepLink = $state(false);
+  pendingDeepLink = $state.raw<DeepLink | undefined>(undefined);
+  readonly nextDeepLink = $derived(this.handlingDeepLink || this.pendingDeepLink ? undefined : this.deepLinks[0]);
 
   openMidiSourceSettings() {
     this.requestedSettingsSection = 'section-midi-sources';
@@ -201,20 +213,42 @@ class UiStore {
     this.activeTab = 'settings';
   }
 
-  requestAddMidiSource(manifestUrl: string) {
-    const trimmed = manifestUrl.trim();
-    if (!trimmed) return;
-    if (!this.pendingMidiSourceUrls.includes(trimmed)) {
-      this.pendingMidiSourceUrls = [...this.pendingMidiSourceUrls, trimmed];
+  // Keep the current request in the queue until its dialog or source
+  // installation finishes. A mixed batch must not switch views mid-request.
+  enqueueDeepLinks(links: DeepLink[]) {
+    const queue = [...this.deepLinks];
+    for (const link of links) {
+      if (queue.length >= 16) break;
+      if (!queue.some(item => sameDeepLink(item, link))) queue.push(link);
     }
-    this.openMidiSourceSettings();
+    this.deepLinks = queue;
+    // A user may have left the first-visit notice for Settings. A new
+    // activation should bring the waiting view back without losing its link.
+    const waiting = this.pendingDeepLink;
+    if (waiting && this.activeTab !== (waiting.kind === 'addSource' ? 'settings' : 'converter')) {
+      this.pendingDeepLink = undefined;
+    }
   }
 
-  shiftPendingMidiSource(): string | undefined {
-    if (this.pendingMidiSourceUrls.length === 0) return undefined;
-    const [next, ...rest] = this.pendingMidiSourceUrls;
-    this.pendingMidiSourceUrls = rest;
-    return next;
+  openNextDeepLink() {
+    const link = this.nextDeepLink;
+    if (!link || this.activeDialog) return;
+    this.gameSelectorOpen = false;
+    if (link.kind === 'addSource') this.openMidiSourceSettings();
+    else this.activeTab = 'converter';
+    this.pendingDeepLink = link;
+  }
+
+  async handleDeepLink(link: DeepLink, action: () => Promise<void>) {
+    if (link !== this.pendingDeepLink || this.activeDialog) return;
+    this.handlingDeepLink = true;
+    this.pendingDeepLink = undefined;
+    try {
+      await action();
+    } finally {
+      this.deepLinks = this.deepLinks.slice(1);
+      this.handlingDeepLink = false;
+    }
   }
 
   private handleTabTransition(fromTab: string, toTab: string) {

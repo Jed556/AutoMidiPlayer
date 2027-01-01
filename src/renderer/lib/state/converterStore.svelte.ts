@@ -1,3 +1,4 @@
+import type { DeepLink } from '$shared/types/ipc';
 import type {
   AddonAction, Catalog, ConverterProgress, ConversionVersion, Draft, Hardware, ModelChoice, ModelRequest,
   RemoteAction, SaveDestination, TrackControls, Transcription, Waveform,
@@ -335,6 +336,24 @@ class ConverterStore {
     void api.converter.prepare(selection, opening).catch(() => {
       if (this.preparedKey === key) this.preparedKey = undefined;
     });
+  }
+
+  // Only the normalized URL can identify a previously approved publisher.
+  // A matching model name or short ID from another source grants no access.
+  selectLinkedModel(link: Exclude<DeepLink, { kind: 'addSource' }>) {
+    let id: string;
+    if (link.kind === 'selectModel') {
+      id = link.model;
+    } else {
+      const source = this.catalog?.sources?.find(item => item.url === link.url);
+      if (!source?.defaultModel) return false;
+      id = source.source + ':' + (link.model ?? source.defaultModel);
+    }
+    const choice = this.catalog?.choices.find(item => item.entry.id === id);
+    if (!choice) return false;
+    this.chooseModel(id);
+    notificationCenter.info(t('nav.converter'), t('converter.modelSelected', { name: choice.entry.name }));
+    return true;
   }
 
   chooseModel(id: string) {

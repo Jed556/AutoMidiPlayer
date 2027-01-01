@@ -3399,6 +3399,106 @@ test('status, review and Continue use the original hosted job with no file or up
   assert.equal(calls.some(([k]) => k === 'offer' || k === 'dialog'), false);
 });
 
+test('model links match both the approved catalog URL and its model ID without running a job', async t => {
+  const { store, state, converter, choice, calls } = await harness();
+  const url = 'https://studio.example/manifest.json';
+  state.models.sources = [
+    { source: 'published:other', url: 'https://other.example/manifest.json', defaultModel: 'piano' },
+    { source: 'published:studio', url, defaultModel: 'piano' },
+  ];
+  for (const id of ['published:other:piano', 'published:studio:piano', 'published:studio:flute', 'dettato']) {
+    const source = id.slice(0, id.lastIndexOf(':'));
+    state.models.choices.push({
+      ...choice, entry: { ...choice.entry, id, name: id },
+      published: id.includes(':') ? { source } : undefined,
+    });
+  }
+  t.after(store.enter());
+  await settle();
+  const actions = [];
+  converter.addon = async action => { actions.push(action); return { warnings: [], selected: null }; };
+  const link = { kind: 'addModel', url, model: null };
+  assert.equal(store.selectLinkedModel({ ...link, url: url + '.other', model: 'piano' }), false);
+  assert.equal(store.selectLinkedModel({ ...link, model: 'dettato' }), false);
+  assert.equal(store.selectedModel, 'medium');
+  assert.equal(store.selectLinkedModel(link), true);
+  assert.equal(store.selectedModel, 'published:studio:piano');
+  assert.equal(store.selectLinkedModel({ ...link, model: 'flute' }), true);
+  assert.equal(store.selectedModel, 'published:studio:flute');
+  assert.equal(store.selectLinkedModel({ kind: 'selectModel', model: 'dettato' }), true);
+  assert.equal(store.selectedModel, 'dettato');
+  await settle();
+  assert.deepEqual(actions, []);
+  assert.equal(calls.some(([kind]) => ['run', 'offer'].includes(kind)), false);
+});
+
+function renderAddModel(modelLink, changeModel) {
+  const buttons = [], outcomes = [];
+  const uiStore = {
+    dialogData: { modelLink, _resolve: result => outcomes.push(result) },
+    closeDialog() { this.dialogData = null; },
+  };
+  const AddModel = loadControl('Converter/AddModel.svelte', {
+    uiStore, converter: { changingModels: false, changeModel },
+    Button(_payload, props) { buttons.push(props); },
+    t: (key, vars) => enUS.converter[key.split('.')[1]].replace('{id}', vars?.id ?? ''),
+  });
+  return { html: render(AddModel).body, buttons, outcomes, uiStore };
+}
+
+test('Add Custom shows the full linked catalog and waits for confirmation before subscribing once', async () => {
+  const link = { kind: 'addModel', url: 'https://studio.example/catalog/manifest.json', model: 'piano' };
+  const requests = [];
+  const reply = Promise.withResolvers();
+  const review = renderAddModel(link, request => { requests.push(request); return reply.promise; });
+  assert.ok(review.html.includes(link.url));
+  assert.ok(review.html.includes(enUS.converter.linkedModel.replace('{id}', link.model)));
+  assert.ok(review.html.includes(enUS.converter.reviewSource));
+  assert.doesNotMatch(review.html, /<input|provider-address/);
+  assert.deepEqual(review.buttons.map(b => b.icon), ['Add']);
+  assert.deepEqual(requests, []);
+  const confirming = review.buttons[0].onclick();
+  assert.deepEqual(requests, [{ kind: 'subscribe', address: link.url, model: link.model }]);
+  assert.deepEqual(review.outcomes, []);
+  reply.resolve(true);
+  await confirming;
+  assert.deepEqual(review.outcomes, ['Confirmed']);
+  assert.equal(review.uiStore.dialogData, null);
+});
+
+test('confirming a catalog without a model uses its default and cannot close a newer dialog', async () => {
+  const link = { kind: 'addModel', url: 'https://studio.example/manifest.json', model: null };
+  const requests = [];
+  const reply = Promise.withResolvers();
+  const review = renderAddModel(link, request => { requests.push(request); return reply.promise; });
+  const confirming = review.buttons[0].onclick();
+  assert.deepEqual(requests, [{ kind: 'subscribe', address: link.url, model: undefined }]);
+  const next = { modelLink: { ...link, model: 'flute' } };
+  review.uiStore.dialogData = next;
+  reply.resolve(true);
+  await confirming;
+  assert.deepEqual(review.outcomes, []);
+  assert.equal(review.uiStore.dialogData, next);
+});
+
+test('canceling a model link leaves no subscription and manual Add Custom keeps all input methods', async () => {
+  const link = { kind: 'addModel', url: 'https://studio.example/manifest.json', model: null };
+  const requests = [];
+  const unexpected = request => requests.push(request);
+  const review = renderAddModel(link, unexpected);
+  review.uiStore.closeDialog();
+  await review.buttons[0].onclick();
+  review.uiStore.dialogData = { modelLink: { ...link, url: 'https://other.example/manifest.json' } };
+  await review.buttons[0].onclick();
+  assert.deepEqual(review.outcomes, []);
+  const manual = renderAddModel(undefined, unexpected);
+  assert.deepEqual(manual.buttons.map(b => b.icon), ['Document', 'Folder', 'PlugConnected', 'Add']);
+  assert.match(manual.html, /id="provider-address"/);
+  assert.match(manual.html, /id="published-source"/);
+  assert.equal(manual.html.includes(link.url), false);
+  assert.deepEqual(requests, []);
+});
+
 test('a source retry keeps the selected model and only asks for that catalog', async t => {
   const { store, model, converter, calls } = await hostedHarness(t);
   store.chooseModel('medium');

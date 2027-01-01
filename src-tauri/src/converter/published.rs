@@ -176,6 +176,7 @@ pub(super) struct Summary {
     source: String,
     name: String,
     url: String,
+    default_model: Option<String>,
     count: usize,
     error: Option<String>,
     in_use: bool,
@@ -205,6 +206,7 @@ impl Registry {
                     source: source.clone(),
                     name: "Unavailable catalog".into(),
                     url: String::new(),
+                    default_model: None,
                     error: Some(error),
                     count: 0,
                     in_use: used.iter().any(|r| r.source == source),
@@ -286,7 +288,10 @@ fn checks<T: Sync, R: Send>(items: &[T], run: impl Fn(&T) -> R + Sync) -> Vec<R>
 }
 
 impl Converter {
-    pub(super) fn subscribe(&self, address: &str) -> Result<Change> {
+    pub(super) fn subscribe(&self, address: &str, model: Option<&str>) -> Result<Change> {
+        if model.is_some_and(|id| !amp_core::transcription::catalog::valid_id(id)) {
+            return Err("Invalid model ID.".into());
+        }
         let url = urls::manifest(address)?;
         let source = key(&url);
         let _guard = lock(&self.0.published.changing)?;
@@ -304,11 +309,17 @@ impl Converter {
                 hosted: BTreeMap::new(),
             }
         };
-        let services = Self::check_source(&root, &source, &mut record, RefreshInterval::EveryOpen)?;
+        let services = Self::check_source(
+            &root,
+            &source,
+            &mut record,
+            RefreshInterval::EveryOpen,
+            model,
+        )?;
         self.probe_services(&services)?;
         let selected = record
             .catalog()?
-            .map(|c| format!("{source}:{}", c.default_model));
+            .map(|c| format!("{source}:{}", model.unwrap_or(&c.default_model)));
         Ok(Change {
             selected,
             warnings: record.check.error.into_iter().collect(),
@@ -320,15 +331,30 @@ impl Converter {
         source: &str,
         record: &mut Record,
         interval: RefreshInterval,
+        requested: Option<&str>,
     ) -> Result<Vec<Service>> {
         let checked = record.check(now(), interval, |url| {
             tauri::async_runtime::block_on(network::read_catalog(url, true))
         });
+        let catalog = record.catalog()?;
+        // A stale or misleading link must not subscribe to a different model
+        // or contact a provider before its requested ID has been checked.
+        if let Some(id) = requested {
+            let current = catalog.as_ref().ok_or_else(|| {
+                record
+                    .check
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "The model catalog is unavailable.".into())
+            })?;
+            if !current.entries.iter().any(|entry| entry.id() == id) {
+                return Err("The requested model is missing from this catalog.".into());
+            }
+        }
         if checked {
             write(&record_path(root, source)?, record)?;
         }
-        Ok(record
-            .catalog()?
+        Ok(catalog
             .into_iter()
             .flat_map(|c| c.entries)
             .filter_map(|entry| match entry {
@@ -367,7 +393,7 @@ impl Converter {
         };
         let results = checks(&sources, |source| -> Result<_> {
             let mut record = Record::read(&root, source)?;
-            let services = Self::check_source(&root, source, &mut record, interval)?;
+            let services = Self::check_source(&root, source, &mut record, interval, None)?;
             Ok((
                 services,
                 record.check.error.map(|e| format!("{} — {e}", record.url)),

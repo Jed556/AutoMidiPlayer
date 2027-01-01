@@ -51,7 +51,7 @@ export interface Model {
 
 export type AddonAction =
   | { kind: 'scan' }
-  | { kind: 'subscribe'; address: string }
+  | { kind: 'subscribe'; address: string; model?: string }
   | { kind: 'refreshPublished'; manual: boolean; source?: string }
   | { kind: 'add'; path: string }
   | { kind: 'connect'; address: string }
@@ -73,6 +73,7 @@ export interface LocalAddon {
 export interface PublishedSource {
   source: string;
   url: string;
+  defaultModel: string | null;
   name: string;
   count: number;
   error: string | null;

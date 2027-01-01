@@ -214,7 +214,8 @@ pub struct Capabilities {
     pub instrument_targeting: bool,
 }
 
-fn valid_id(s: &str) -> bool {
+/// Catalog and model IDs, including those requested in a model link.
+pub fn valid_id(s: &str) -> bool {
     s.len() <= 63
         && s.starts_with(|c: char| c.is_ascii_lowercase())
         && s.bytes()

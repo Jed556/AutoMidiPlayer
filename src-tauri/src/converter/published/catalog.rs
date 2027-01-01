@@ -165,12 +165,14 @@ impl Listing {
             source: source.into(),
             url: record.url.clone(),
             name: record.url.clone(),
+            default_model: None,
             error: record.check.error.clone(),
             count: 0,
             in_use: used.iter().any(|r| r.source == source),
         };
         if let Some(mut catalog) = record.catalog()? {
             summary.name = catalog.name.clone();
+            summary.default_model = Some(catalog.default_model);
             let library = store.installations(&format!("{source}:weights"))?;
             let files = library.receipts().unwrap_or_else(|e| {
                 summary.error = Some(e);

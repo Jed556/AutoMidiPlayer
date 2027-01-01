@@ -245,7 +245,8 @@ In the desktop app, open **Converter → Models → Add Custom**. Connect to the
 Run these checks from the AMP repository. The Node integration script requires OpenSSL, FFmpeg with libvpx and libopus, and a working Rust desktop test build. It generates a five-second WebM with video and two separate test tones, creates a temporary TLS certificate and starts a server bound to loopback. The Rust test build trusts that certificate only for the designated test host. No certificate is installed on the machine. Production builds have no test-host override.
 
 ```powershell
-node --test tests/converter.test.mjs tests/conversion-protection.test.mjs tests/licenses.test.mjs
+node --test tests/converter.test.mjs tests/conversion-protection.test.mjs tests/licenses.test.mjs tests/deep-links.test.mjs tests/persistence.test.mjs
+cargo test --locked -p auto-midi-player --lib deep_link::
 cargo test --locked -p auto-midi-player --lib converter::published
 node scripts/test-hosted-provider.mjs
 ```
@@ -258,12 +259,15 @@ node scripts/test-hosted-provider.mjs --with-medium
 
 The provider counts requests and checks the normalized samples, offsets, settings and job IDs. The selected 440 Hz track arrives alone. Reconnects must leave creation and audio counts unchanged. The suite checks the following cases.
 
+- A model link can select the second entry of a catalog. A missing model ID leaves a new source unsaved. Neither case downloads weights, creates a job or uploads audio.
 - A missing or invalid catalog preserves saved entries. Retry contacts only that source. Truncated, incompatible and hash-mismatched downloads leave no managed installation or partial file.
 - Cancelling approval, changing the destination or changing the retention terms prevents an upload. During a game pause, replacing the recording with different bytes of the same length and timestamp must prevent even job creation.
 - A lost creation reply is resolved by attempt ID. A lost audio reply stops further transfer. A paused job can continue after a restart with the source file missing. A running or completed job recovers the remaining notes from its last saved sequence. Final-only jobs return one score.
 - An unavailable service, a mismatched response, a refused pause and an expired job have separate outcomes. An unsupported Stop sends no cancellation. Pending and refused requests preserve the preview. After a lost cancellation reply, lookup confirms the outcome without repeating Stop.
 
-On Windows the loopback test passed 31 scenarios with `--with-medium`, including a CPU conversion in a temporary profile. The generated recording was the only audio input.
+On Windows, the loopback test passed 33 scenarios with `--with-medium --with-dettato`, including CPU transcription in a temporary profile. The generated recording was the only audio input.
+
+Open a [model link](README.md#open-a-model-link) both when AMP is closed and when it is running. A built-in model should be selected without a download. For a new catalog, check the full URL in **Add Custom**, then cancel and verify that **Manage sources** has no new entry. Open two different catalog links together and check that dismissing the first prompt reveals the second URL. Confirm only a catalog you trust.
 
 For a manual check use a trusted test publisher. Open **Models → Add Custom** and try its GitHub URL and direct manifest address separately. Inspect the execution labels, dismiss the upload dialog, then confirm a new upload of your own test recording. Check that a paused job survives restarting AMP, that Check status never prompts for new audio, that Stop waits for confirmation and that a completed review still opens offline. Verify a failed source update in **Manage sources** and compare its model attribution in **About → Licenses → AI Models**. Browser fixtures simulate native commands. They do not exercise a public service.
 

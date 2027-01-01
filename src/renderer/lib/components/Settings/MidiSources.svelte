@@ -305,10 +305,9 @@
   }
 
   $effect(() => {
-    if (busy || drag || uiStore.pendingMidiSourceUrls.length === 0) return;
-    const nextUrl = uiStore.shiftPendingMidiSource();
-    if (!nextUrl) return;
-    void change(() => installFromDeepLink(nextUrl));
+    const link = uiStore.pendingDeepLink;
+    if (busy || drag || uiStore.activeDialog || link?.kind !== 'addSource') return;
+    void uiStore.handleDeepLink(link, () => change(() => installFromDeepLink(link.url)));
   });
 
   const ROW_SWEEP_MASK =

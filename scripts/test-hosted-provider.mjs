@@ -20,7 +20,7 @@ const medium = shipped.models.find(m => m.id === 'medium');
 const invalidWeights = Buffer.from('Not a compatible GGUF');
 let weightsPath;
 if (withMedium) {
-  assert.ok(process.env.AMP_TRANSCRIBER_CATALOG, 'Set AMP_TRANSCRIBER_CATALOG to the local Default manifest');
+  assert.ok(process.env.AMP_TRANSCRIBER_CATALOG, 'Set AMP_TRANSCRIBER_CATALOG to the local MuScriptor manifest');
   weightsPath = join(dirname(process.env.AMP_TRANSCRIBER_CATALOG), medium.fileName);
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(weightsPath)) hash.update(chunk);
@@ -68,6 +68,9 @@ function manifest(name, job) {
       file.sha256 = name === 'corrupt' ? 'a'.repeat(64) : createHash('sha256').update(invalidWeights).digest('hex');
     }
     doc.models = [file];
+  }
+  if (name === 'model-link') {
+    doc.models.push({ ...medium, id: 'second', downloadUrl: base + '/' + name + '/weights.gguf' });
   }
   if (name === 'native-package') {
     const file = structuredClone(dettato);
@@ -267,7 +270,7 @@ try {
   const [status] = await once(test,'exit');
   if (failures.length) throw new AggregateError(failures, 'Provider contract failed');
   assert.equal(status,0);
-  assert.equal(cases.size, 30 + Number(withMedium) + Number(withDettato), 'Unexpected number of HTTPS scenarios');
+  assert.equal(cases.size, 31 + Number(withMedium) + Number(withDettato), 'Unexpected number of HTTPS scenarios');
   assert.equal(cases.get('changed')?.audio ?? 0,0);
   console.log('Checked ' + cases.size + ' scenarios using an isolated HTTPS provider.');
 } finally {

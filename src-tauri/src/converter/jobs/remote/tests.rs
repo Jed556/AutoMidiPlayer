@@ -45,6 +45,7 @@ impl Fixture {
         let change = c
             .addon(Addon::Subscribe {
                 address: format!("{url}/manifest.json"),
+                model: None,
             })
             .unwrap();
         assert!(change.warnings.is_empty(), "{:?}", change.warnings);
@@ -136,6 +137,7 @@ impl Fixture {
 #[test]
 #[ignore = "run node scripts/test-hosted-provider.mjs"]
 fn hosted_https_contract() {
+    check_model_link();
     check_deferred_upload();
     check_downloads();
     check_source_refresh();
@@ -330,6 +332,48 @@ fn hosted_https_contract() {
     }
 }
 
+fn check_model_link() {
+    let temp = tempfile::tempdir().unwrap();
+    let converter = Converter::new(temp.path().into());
+    let base = format!(
+        "{}/model-link",
+        std::env::var("AMP_TEST_HOSTED_BASE").unwrap()
+    );
+    let address = format!("{base}/manifest.json");
+    let metrics = || -> Value { Api::hosted(&base).unwrap().query("metrics", 5).unwrap() };
+    let subscribe = |model: &str| {
+        converter.addon(Addon::Subscribe {
+            address: address.clone(),
+            model: Some(model.into()),
+        })
+    };
+    assert!(subscribe("published:elsewhere:demo").is_err());
+    assert_eq!(metrics()["metadata"], 0);
+    assert!(subscribe("missing").is_err());
+    assert_eq!(metrics()["probes"], 0);
+    let snapshot = || serde_json::to_value(converter.snapshot().unwrap()).unwrap();
+    assert_eq!(snapshot()["models"]["sources"], json!([]));
+    let selected = subscribe("second").unwrap().selected.unwrap();
+    let state = snapshot();
+    let sources = state["models"]["sources"].as_array().unwrap();
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[0]["url"], address);
+    assert_eq!(sources[0]["defaultModel"], "demo");
+    assert_eq!(
+        selected,
+        format!("{}:second", sources[0]["source"].as_str().unwrap())
+    );
+    assert_eq!(
+        subscribe("second").unwrap().selected.as_deref(),
+        Some(selected.as_str())
+    );
+    assert_eq!(snapshot()["models"]["sources"].as_array().unwrap().len(), 1);
+    let result = metrics();
+    assert_eq!(result["downloads"], 0);
+    assert_eq!(result["creates"], 0);
+    assert_eq!(result["audio"], 0);
+}
+
 fn check_deferred_upload() {
     use std::fs;
     let f = Fixture::new("changed-recording");
@@ -385,6 +429,7 @@ fn check_source_refresh() {
     let other = format!("{}/peer", std::env::var("AMP_TEST_HOSTED_BASE").unwrap());
     f.c.addon(Addon::Subscribe {
         address: format!("{other}/manifest.json"),
+        model: None,
     })
     .unwrap();
     let peer = || -> Value { Api::hosted(&other).unwrap().query("metrics", 5).unwrap() };

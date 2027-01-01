@@ -6,28 +6,49 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 
 pub const SCHEME: &str = "automidiplayer";
-pub const EVENT_ADD_SOURCE: &str = "deep-link:add-source";
+const EVENT_PENDING: &str = "deep-link:pending";
 const MAX_PENDING_URLS: usize = 16;
+
+// The renderer gets validated destinations, never raw launch arguments or
+// authorization callbacks. A model link carries no download or job controls.
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum DeepLink {
+    AddSource { url: String },
+    AddModel { url: String, model: Option<String> },
+    SelectModel { model: String },
+}
 
 #[derive(Default)]
 pub struct DeepLinkState {
-    pending: Mutex<VecDeque<String>>,
+    pending: Mutex<VecDeque<DeepLink>>,
 }
 
 impl DeepLinkState {
-    pub fn push(&self, manifest_url: String) -> bool {
+    fn enqueue<'a>(&self, urls: impl IntoIterator<Item = &'a str>) -> usize {
+        let mut added = 0;
+        for raw in urls {
+            crate::discovery::auth::receive_callback(raw);
+            if parse(raw).is_some_and(|link| self.push(link)) {
+                added += 1;
+            }
+        }
+        added
+    }
+
+    fn push(&self, link: DeepLink) -> bool {
         let mut pending = self
             .pending
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if pending.len() >= MAX_PENDING_URLS || pending.iter().any(|existing| existing == &manifest_url) {
+        if pending.len() >= MAX_PENDING_URLS || pending.contains(&link) {
             return false;
         }
-        pending.push_back(manifest_url);
+        pending.push_back(link);
         true
     }
 
-    pub fn take_all(&self) -> Vec<String> {
+    fn take_all(&self) -> Vec<DeepLink> {
         let mut pending = self
             .pending
             .lock()
@@ -37,56 +58,81 @@ impl DeepLinkState {
 }
 
 #[tauri::command]
-pub fn take_pending_deep_links(state: tauri::State<'_, DeepLinkState>) -> Vec<String> {
+pub fn take_pending_deep_links(state: tauri::State<'_, DeepLinkState>) -> Vec<DeepLink> {
     state.take_all()
 }
 
-pub fn parse_add_source_url(raw: &str) -> Option<String> {
-    let url = reqwest::Url::parse(raw.trim()).ok()?;
-    if !url.scheme().eq_ignore_ascii_case(SCHEME) {
-        return None;
-    }
-    if !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
+fn parse(raw: &str) -> Option<DeepLink> {
+    let raw = raw.trim();
+    let url = reqwest::Url::parse(raw).ok()?;
+    if !url.scheme().eq_ignore_ascii_case(SCHEME)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || !matches!(url.path(), "" | "/")
+    {
         return None;
     }
     let host = url.host_str()?;
-    if !host.eq_ignore_ascii_case("add-source") {
+    if host.eq_ignore_ascii_case("add-source") {
+        let input = url
+            .query_pairs()
+            .find(|(key, value)| key == "url" && !value.trim().is_empty())?
+            .1;
+        let url = crate::discovery::normalize_manifest_url(&input).ok()?;
+        return Some(DeepLink::AddSource { url: url.into() });
+    }
+    if !host.eq_ignore_ascii_case("add-model")
+        || url.fragment().is_some()
+        || raw.len() > 8192
+        || raw.chars().any(char::is_control)
+    {
         return None;
     }
-    if !url.path().is_empty() && url.path() != "/" {
-        return None;
-    }
-    let manifest_raw = url
-        .query_pairs()
-        .find(|(key, value)| key == "url" && !value.trim().is_empty())?
-        .1;
-    let normalized = crate::discovery::normalize_manifest_url(manifest_raw.as_ref()).ok()?;
-    Some(normalized.to_string())
-}
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn enqueue_urls<'a, I>(app: &AppHandle, raw_urls: I) -> usize
-where
-    I: IntoIterator<Item = &'a str>,
-{
-    let state = app.state::<DeepLinkState>();
-    let mut added = 0;
-    for raw in raw_urls {
-        crate::discovery::auth::receive_callback(raw);
-        if let Some(manifest_url) = parse_add_source_url(raw) {
-            if state.push(manifest_url) {
-                added += 1;
+    // Reject ambiguous destinations, including paths normalized away by URL parsing.
+    let route = raw.split_once('?')?.0;
+    if !route
+        .strip_suffix('/')
+        .unwrap_or(route)
+        .eq_ignore_ascii_case("automidiplayer://add-model")
+    {
+        return None;
+    }
+    let mut address = None;
+    let mut model = None;
+    for (key, value) in url.query_pairs() {
+        match key.as_ref() {
+            "url"
+                if address.is_none()
+                    && !value.contains(char::is_control)
+                    && !value.contains(char::REPLACEMENT_CHARACTER) =>
+            {
+                address = Some(value)
             }
+            "model" if model.is_none() && amp_core::transcription::catalog::valid_id(&value) => {
+                model = Some(value.into_owned());
+            }
+            _ => return None,
         }
     }
+    crate::converter::model_link(&address?, model)
+}
+
+pub fn enqueue_urls<'a>(app: &AppHandle, raw_urls: impl IntoIterator<Item = &'a str>) -> usize {
+    let added = app.state::<DeepLinkState>().enqueue(raw_urls);
     if added > 0 {
-        let _ = app.emit(EVENT_ADD_SOURCE, ());
+        let _ = app.emit(EVENT_PENDING, ());
     }
     added
 }
 
+fn launch_urls<S: AsRef<str>>(args: &[S]) -> impl Iterator<Item = &str> {
+    args.iter().skip(1).map(AsRef::as_ref)
+}
+
 pub fn handle_args<S: AsRef<str>>(app: &AppHandle, args: &[S]) -> usize {
-    enqueue_urls(app, args.iter().skip(1).map(AsRef::as_ref))
+    enqueue_urls(app, launch_urls(args))
 }
 
 pub fn register_current_executable_in_background() {

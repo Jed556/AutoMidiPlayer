@@ -285,6 +285,18 @@ export interface SettingsApi {
   browseSoundFont: () => Promise<string | null>;
 }
 
+export type ModelLink = { kind: 'addModel'; url: string; model: string | null };
+export type DeepLink =
+  | { kind: 'addSource'; url: string }
+  | ModelLink
+  | { kind: 'selectModel'; model: string };
+
+export interface DeepLinkApi {
+  takePending(): Promise<DeepLink[]>;
+  /** Fires once on registration for launch arguments, then for new links. */
+  onPending(callback: () => void): () => void;
+}
+
 export interface OnlineMidiApi {
   account(sourceId: string): Promise<SourceAccount>;
   signIn(sourceId: string): Promise<SourceAccount>;
@@ -295,8 +307,6 @@ export interface OnlineMidiApi {
   resolveSource(manifestUrl: string): Promise<MidiSourceInstallation>;
   checkConnection(manifestUrl: string, sourceId: string, localOnly?: boolean): Promise<SourceConnectionCheck>;
   health(sourceId: string, interactive?: boolean): Promise<SourceHealthResponse>;
-  takePendingDeepLinks(): Promise<string[]>;
-  onDeepLinkAddSource(callback: () => void): () => void;
   downloads(): Promise<[sourceId: string, itemId: string, path: string][]>;
   sources(): Promise<DiscoverySource[]>;
   page(sourceId: string, query: string, cursor: string | null, filterField?: DiscoveryFilterField): Promise<DiscoveryPage>;
@@ -340,6 +350,7 @@ export interface AppWindowApi {
   queue: QueueApi;
   games: GamesApi;
   settings: SettingsApi;
+  deepLinks: DeepLinkApi;
   onlineMidi: OnlineMidiApi;
   playlists: PlaylistsApi;
   logging: LoggingApi;

@@ -79,6 +79,7 @@ export async function runTauriCommand(
 export function listenTauri<T>(
   eventName: string,
   callback: (payload: T) => void,
+  afterRegistration?: () => void,
 ): () => void {
   if (!isTauriEnvironment) {
     console.warn(`[Tauri Events] ${eventName} requires the desktop application.`);
@@ -99,6 +100,10 @@ export function listenTauri<T>(
     })
     .catch((error) => {
       console.error(`[Tauri Events] ${eventName} subscription failed:`, error);
+    })
+    .finally(() => {
+      // Launch arguments are still available if the event listener failed.
+      if (!disposed && !clearingData) afterRegistration?.();
     });
 
   return () => {

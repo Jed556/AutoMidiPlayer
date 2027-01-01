@@ -39,6 +39,29 @@ use tauri::State;
 
 type Result<T> = std::result::Result<T, String>;
 
+/// Resolve built-in destinations from the offline catalogs. A third-party
+/// link is only an address to show for review, never a subscription.
+pub(super) fn model_link(
+    address: &str,
+    model: Option<String>,
+) -> Option<crate::deep_link::DeepLink> {
+    use crate::deep_link::DeepLink;
+    use models::Official;
+    let url = network::urls::manifest(address).ok()?;
+    for source in [Official::MuScriptor, Official::Dettato] {
+        if source.url().eq_ignore_ascii_case(&url) {
+            let catalog = amp_core::transcription::catalog::Catalog::parse(source.seed()).ok()?;
+            let id = model.unwrap_or(catalog.default_model);
+            return catalog
+                .models
+                .iter()
+                .any(|m| m.id == id)
+                .then_some(DeepLink::SelectModel { model: id });
+        }
+    }
+    Some(DeepLink::AddModel { url, model })
+}
+
 fn lock<T>(value: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
     value
         .lock()

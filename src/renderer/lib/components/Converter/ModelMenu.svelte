@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import type { ModelLink } from '$shared/types/ipc';
   import type { ModelChoice } from '$shared/types/converter';
   import { converterStore as converter } from '../../state/converterStore.svelte';
   import { uiStore } from '../../state/uiStore.svelte';
@@ -32,13 +34,23 @@
     } catch (error) { notificationCenter.error(t('nav.converter'), String(error)); }
   }
 
-  async function addCustom() {
-    const outcome = await uiStore.showActionDialog({
-      title: t('converter.addCustom'), icon: 'Layer', content: AddModel,
-      cancelButton: { text: t('dialogs.cancel'), variant: 'ghost' },
-    });
-    if (outcome === 'Confirmed') await confirmProvider(converter.selected);
+  async function addCustom(modelLink?: ModelLink) {
+    const dialog = {
+      title: t('converter.addCustom'), icon: 'Layer', content: AddModel, modelLink,
+      cancelButton: { text: t('dialogs.cancel'), variant: 'ghost' as const },
+    };
+    const outcome = await uiStore.showActionDialog(dialog);
+    if (!modelLink && outcome === 'Confirmed') await confirmProvider(converter.selected);
   }
+
+  $effect(() => {
+    const link = uiStore.pendingDeepLink;
+    if (!link || link.kind === 'addSource' || uiStore.activeTab !== 'converter' || uiStore.activeDialog ||
+        !catalog || converter.deviceNoticeVisible || converter.changingModels || converter.deletingModels) return;
+    untrack(() => void uiStore.handleDeepLink(link, async () => {
+      if (!converter.selectLinkedModel(link) && link.kind === 'addModel') await addCustom(link);
+    }));
+  });
 
   async function manageSources() {
     await uiStore.showActionDialog({

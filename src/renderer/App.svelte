@@ -18,6 +18,7 @@
   import { updateStore } from './lib/state/updateStore.svelte';
   import { t } from './lib/i18n';
   import { api, isTauri } from './lib/backend';
+  import { connectDeepLinks } from './lib/backend/deepLinks';
   import { connectMediaControls } from './lib/backend/mediaControls';
   import { createWindowCloseHandler } from './lib/backend/windowClose';
 
@@ -172,36 +173,15 @@
 
   $effect(() => {
     if (!isTauri || !startupReady || showStartup || showOnboarding || clearingAppData || updateStore.isApplyingUpdate) return;
-    let disposed = false;
-    let draining = false;
+    return connectDeepLinks(api.deepLinks,
+      links => uiStore.enqueueDeepLinks(links),
+      error => console.error('Unable to process deep link:', error));
+  });
 
-    const drainPendingDeepLinks = async () => {
-      if (disposed || draining) return;
-      draining = true;
-      try {
-        const urls = await api.onlineMidi.takePendingDeepLinks();
-        if (disposed || !urls.length) return;
-        if (uiStore.activeDialog) uiStore.closeDialog();
-        uiStore.gameSelectorOpen = false;
-        for (const url of urls) {
-          uiStore.requestAddMidiSource(url);
-        }
-      } catch (error) {
-        console.error('Unable to process deep link:', error);
-      } finally {
-        draining = false;
-      }
-    };
-
-    const stopListening = api.onlineMidi.onDeepLinkAddSource(() => {
-      void drainPendingDeepLinks();
-    });
-    void drainPendingDeepLinks();
-
-    return () => {
-      disposed = true;
-      stopListening();
-    };
+  $effect(() => {
+    if (!startupReady || showStartup || showOnboarding || clearingAppData || updateStore.isApplyingUpdate) return;
+    if (!uiStore.nextDeepLink || uiStore.activeDialog) return;
+    untrack(() => uiStore.openNextDeepLink());
   });
 
   $effect(() => {

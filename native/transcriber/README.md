@@ -137,6 +137,19 @@ Use **Transcription → Models → Add Custom** and enter the public HTTPS URL o
 - **Manage sources** shows the saved catalog and any update error. Use **Retry** to recheck one source or **Refresh now** for all sources. AMP checks provider availability on every visit, even when the catalog is cached. Discovery and download requests never upload audio.
 - Removing an approved source stops its checks and hides its models. It preserves downloaded files and completed results. Remove unwanted downloads before unlinking the source. An unfinished job must be resolved or explicitly discarded before unlinking. Model licenses and notices appear under **About → Licenses → AI Models**.
 
+#### Open a model link
+
+A model link opens **Transcription**. For a new catalog, **Add Custom** shows the full manifest URL and any requested model ID. Choose **Add source** to fetch and save the catalog or **Cancel** to leave it alone. AMP selects a matching built-in or previously added model directly. Opening a link never downloads weights, installs a worker, starts a transcription or uploads audio.
+
+Launch AMP once to register the URL handler. Try either of these links to select MuScriptor Large or dettato.
+
+```text
+automidiplayer://add-model?url=https%3A%2F%2Fgithub.com%2FJed556%2Famp-model-muscriptor&model=large
+automidiplayer://add-model?url=https%3A%2F%2Fgithub.com%2FJed556%2Famp-model-dettato
+```
+
+To share a catalog, URL-encode its public HTTPS manifest or GitHub repository address in `url`. Omit `model` to select the catalog’s default, or set it to a model ID from that catalog. Use **Add Custom** directly for local files, folders and services.
+
 #### After an interruption
 
 Open the draft and select the version. AMP asks the original service for its job status using the saved job ID or the attempt ID if the first reply was lost. **Check status** repeats this lookup. An unreachable service leaves the status unknown. Confirmed notes remain available. AMP never submits a replacement job during recovery.

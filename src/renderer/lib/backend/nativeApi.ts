@@ -497,6 +497,11 @@ export function createAppApi(): AppWindowApi {
         invokeTauri<boolean>('Settings', 'update_song_defaults', { defaults, applyToExisting }),
     },
 
+    deepLinks: {
+      takePending: () => invokeTauri('DeepLinks', 'take_pending_deep_links', undefined),
+      onPending: callback => listenTauri('deep-link:pending', callback, callback),
+    },
+
     onlineMidi: {
       account: sourceId => invokeTauri('Discovery', 'discovery_account', { sourceId }),
       signIn: sourceId => invokeTauri('Discovery', 'discovery_browser_sign_in', { sourceId }),
@@ -512,8 +517,6 @@ export function createAppApi(): AppWindowApi {
         await settingsWrites;
         return invokeTauri('Discovery', 'discovery_health', { sourceId, interactive });
       },
-      takePendingDeepLinks: () => invokeTauri<string[]>('Discovery', 'take_pending_deep_links', undefined),
-      onDeepLinkAddSource: callback => listenTauri('deep-link:add-source', () => callback()),
       sources: async () => {
         await settingsWrites;
         return invokeTauri('Discovery', 'discovery_sources', undefined);

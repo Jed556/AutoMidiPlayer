@@ -48,6 +48,75 @@ test('transcription speed persists separately for recordings and their versions'
   assert.equal(restored.transcriptionSpeed('b'), 1);
 });
 
+test('mixed deep links wait for dialogs, deduplicate while open and visit the intended views in order', async () => {
+  const { ui, saved } = await createUi();
+  const model = { kind: 'addModel', url: 'https://shared.example/manifest.json', model: null };
+  const source = { kind: 'addSource', url: model.url };
+  const variant = { ...model, model: 'small' };
+  const builtin = { kind: 'selectModel', model: 'dettato' };
+  ui.openDialog('edit', {title:'Unsaved'});
+  ui.enqueueDeepLinks([model, source, model, variant, builtin]);
+  ui.openNextDeepLink();
+  assert.equal(ui.dialogData.title, 'Unsaved');
+  assert.equal(ui.pendingDeepLink, undefined);
+  ui.closeDialog();
+  ui.openNextDeepLink();
+  assert.equal(ui.activeTab, 'converter');
+  assert.equal(ui.pendingDeepLink, model);
+  const review = Promise.withResolvers();
+  const adding = ui.handleDeepLink(model, () => review.promise);
+  ui.enqueueDeepLinks([{ ...model }, { ...builtin }]);
+  ui.openNextDeepLink();
+  assert.equal(ui.nextDeepLink, undefined);
+  assert.equal(ui.pendingDeepLink, undefined);
+  await ui.handleDeepLink(model, async () => assert.fail('duplicate request'));
+  review.resolve('Cancelled');
+  await adding;
+  ui.openNextDeepLink();
+  assert.equal(ui.pendingDeepLink, source);
+  assert.equal(ui.activeTab, 'settings');
+  assert.equal(ui.requestedSettingsSection, 'section-midi-sources');
+  await ui.handleDeepLink(source, async () => {});
+  for (const link of [variant, builtin]) {
+    ui.openNextDeepLink();
+    assert.equal(ui.activeTab, 'converter');
+    assert.equal(ui.pendingDeepLink, link);
+    await ui.handleDeepLink(link, async () => {});
+  }
+  assert.equal(ui.nextDeepLink, undefined);
+  ui.persistPreferences('songs');
+  assert.doesNotMatch(JSON.stringify(saved), /shared\.example/);
+});
+
+test('another activation restores a model link left waiting at the first-visit notice', async () => {
+  const { ui } = await createUi();
+  const model = { kind: 'addModel', url: 'https://waiting.example/manifest.json', model: null };
+  const next = { kind: 'selectModel', model: 'large' };
+  ui.enqueueDeepLinks([model]);
+  ui.openNextDeepLink();
+  assert.equal(ui.pendingDeepLink, model);
+  ui.activeTab = 'settings';
+  assert.equal(ui.nextDeepLink, undefined);
+  ui.enqueueDeepLinks([next]);
+  assert.equal(ui.nextDeepLink, model);
+  ui.openNextDeepLink();
+  assert.equal(ui.activeTab, 'converter');
+  await ui.handleDeepLink(model, async () => {});
+  assert.equal(ui.nextDeepLink, next);
+});
+
+test('the deep link queue is bounded and a failed handler releases the next request', async () => {
+  const { ui } = await createUi();
+  const links = Array.from({ length: 20 }, (_, i) => ({ kind: 'addModel', url: 'https://a.example/' + i, model: null }));
+  ui.enqueueDeepLinks(links);
+  for (let i = 0; i < 16; ++i) {
+    ui.openNextDeepLink();
+    assert.equal(ui.pendingDeepLink, links[i]);
+    await assert.rejects(ui.handleDeepLink(links[i], async () => { throw Error('failed'); }), /failed/);
+  }
+  assert.equal(ui.nextDeepLink, undefined);
+});
+
 test('macOS permission requests preserve an open editor and show only one dialog', async () => {
   const { ui } = await createUi();
   ui.openDialog('edit', { title: 'Unfinished' });

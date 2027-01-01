@@ -301,6 +301,7 @@ pub enum Action {
     Scan,
     Subscribe {
         address: String,
+        model: Option<String>,
     },
     RefreshPublished {
         manual: bool,
@@ -330,7 +331,9 @@ pub struct Change {
 impl Converter {
     pub(super) fn addon(&self, action: Action) -> Result<Change> {
         match &action {
-            Action::Subscribe { address } => return self.subscribe(address),
+            Action::Subscribe { address, model } => {
+                return self.subscribe(address, model.as_deref())
+            }
             Action::RefreshPublished { manual, source } => {
                 return self.refresh_published(*manual, source.as_deref())
             }
