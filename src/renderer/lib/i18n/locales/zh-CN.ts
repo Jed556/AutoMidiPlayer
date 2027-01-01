@@ -641,6 +641,8 @@ export const zhCN: TranslationSchema = {
     hosted: '云端',
     onDevice: '本机运行',
     cachedSource: '使用已保存的目录',
+    incompatibleCatalog: '不兼容',
+    refreshFailed: '刷新失败',
     checkFailed: '目录不可用',
     retrySource: '重试',
     removeSource: '移除来源',

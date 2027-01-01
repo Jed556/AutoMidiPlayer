@@ -152,6 +152,10 @@
     min-height: min(420px, 65vh);
   }
 
+  .dialog-box.dialog-releaseNotes :global(.dialog-header) {
+    padding-top: 24px;
+  }
+
   .dialog-box.dialog-fileIssues {
     width: 640px;
   }

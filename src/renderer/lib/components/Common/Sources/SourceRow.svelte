@@ -7,7 +7,7 @@
 
   let {
     sourceId, name, icon, embedded, fallback, official, available = true, muted = false,
-    details, tags, actions, feedback,
+    details, tags, actions,
   }: {
     sourceId: string;
     name: string;
@@ -20,7 +20,6 @@
     details?: Snippet;
     tags?: Snippet;
     actions: Snippet;
-    feedback?: Snippet;
   } = $props();
 
   let nameWidth = $state(0);
@@ -43,7 +42,6 @@
     </div>
   {/if}
   <div class={['source-actions', { raised }]}>{@render actions()}</div>
-  {@render feedback?.()}
 </div>
 
 <style>

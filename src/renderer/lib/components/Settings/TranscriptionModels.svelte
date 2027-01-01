@@ -3,11 +3,12 @@
   import type { LocalAddon, ModelChoice, PublishedSource } from '$shared/types/converter';
   import { converterStore as converter } from '../../state/converterStore.svelte';
   import { settingsStore } from '../../state/settingsStore.svelte';
+  import { uiStore } from '../../state/uiStore.svelte';
+  import { tooltipManager } from '../../ui/tooltipManager.svelte';
   import { t } from '../../i18n';
   import { modelSize } from '../Converter/presentation';
   import { confirmProvider, deleteDownload, unlinkSource } from '../Converter/modelDialogs';
   import Button from '../Common/Button.svelte';
-  import FluentIcon from '../Icons/FluentIcon.svelte';
   import VisibilityIcon from '../Icons/VisibilityIcon.svelte';
   import SourceLink from '../Common/Sources/SourceLink.svelte';
   import SourceRow from '../Common/Sources/SourceRow.svelte';
@@ -52,7 +53,29 @@
     return address?.replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/latest\/download\/manifest\.json$/, 'https://github.com/$1')
       || choice.local?.endpoint || choice.local?.name || choice.published?.name;
   }
+
+  function issueLabel(error: string | null, cached: boolean) {
+    const http = error?.match(/\bHTTP\s+([45]\d{2})\b/i);
+    if (http) return `HTTP ${http[1]}`;
+    if (/^Incompatible\b/i.test(error ?? '')) return t('converter.incompatibleCatalog');
+    return cached ? t('converter.refreshFailed') : t('sourceHealth.unavailable');
+  }
+
+  function openIssue(name: string, detail: string) {
+    tooltipManager.hide(true);
+    void uiStore.showActionDialog({
+      title: name, icon: 'ErrorCircle', iconColor: 'var(--status-error)', body: detail,
+      cancelButton: { text: t('dialogs.close') },
+    });
+  }
 </script>
+
+{#snippet sourceIssue(name: string, context: 'cachedSource' | 'sourceUnavailable' | 'checkFailed', error: string | null)}
+  {const summary = $derived(t(`converter.${context}`))}
+  {const detail = $derived(error ? `${summary} · ${error}` : summary)}
+  <SourceTag icon="ErrorCircle" tone="error" status label={issueLabel(error, context === 'cachedSource')}
+    title={detail} actionLabel="{name} · {detail}" onopen={() => openIssue(name, detail)} />
+{/snippet}
 
 {#snippet sourceActions(name: string, source: LocalAddon | PublishedSource | undefined, failed: boolean)}
   {#if failed}
@@ -119,6 +142,11 @@
           {:else if installed && !choice.needsWorker}
             <SourceTag icon="Checkmark" size={14} label={t('converter.installed')} />
           {/if}
+          {#if serviceError}
+            {@render sourceIssue(entry.name, 'sourceUnavailable', serviceError)}
+          {:else if cachedError}
+            {@render sourceIssue(entry.name, 'cachedSource', cachedError)}
+          {/if}
         {/snippet}
         {#snippet actions()}
           {#if local?.requiresApproval}
@@ -143,14 +171,6 @@
             <VisibilityIcon {visible} />
           </Button>
         {/snippet}
-        {#snippet feedback()}
-          {#if serviceError || cachedError}
-            <small class="error">
-              <FluentIcon name="Warning" size={13} />
-              <span>{t(serviceError ? 'converter.sourceUnavailable' : 'converter.cachedSource')} · {serviceError || cachedError}</span>
-            </small>
-          {/if}
-        {/snippet}
       </SourceRow>
     {/snippet}
   </OrderedSources>
@@ -163,12 +183,10 @@
             <SourceLink url={source.url} section={t('settings.transcriptionModels')} />
           {/if}
         {/snippet}
-        {#snippet actions()}{@render sourceActions(source.name, source, true)}{/snippet}
-        {#snippet feedback()}
-          <small class="error"><FluentIcon name="Warning" size={13} />
-            <span>{t('converter.checkFailed')}{source.error ? ' · ' + source.error : ''}</span>
-          </small>
+        {#snippet tags()}
+          {@render sourceIssue(source.name || source.url, 'checkFailed', source.error)}
         {/snippet}
+        {#snippet actions()}{@render sourceActions(source.name, source, true)}{/snippet}
       </SourceRow>
     </div>
   {/each}
@@ -176,11 +194,9 @@
 
 <style>
   .model-list { min-width: 0; }
-  p, small, .source-link { color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+  p, .source-link { color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
   p { margin: 0 0 10px; }
   .source-link { min-width: 0; grid-column: 1; min-height: 20px; }
-  .error { display: flex; align-items: baseline; gap: 5px; color: color-mix(in srgb, var(--danger-color) 75%, var(--text-primary)); overflow-wrap: anywhere; }
-  small.error { grid-column: 1 / -1; margin-top: 4px; }
-  .error :global(svg) { flex: none; align-self: flex-start; margin-top: 2px; }
+  .error { color: color-mix(in srgb, var(--danger-color) 75%, var(--text-primary)); overflow-wrap: anywhere; }
   .unavailable { display: flex; align-items: center; border-top: 1px solid var(--border-subtle); padding: 10px 0; }
 </style>

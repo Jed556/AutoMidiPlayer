@@ -19,6 +19,7 @@ function model(id, name, details = {}) {
 
 function settings(models, sources = [], hidden = [], artwork = {}) {
   const buttons = [], actions = [], icons = [], glyphs = [];
+  const issues = [];
   const SourceIcon = loadControl('Common/Sources/SourceIcon.svelte', { FluentIcon() {} });
   const Button = loadControl('Common/Button.svelte', { FluentIcon() {} });
   const converter = {
@@ -30,14 +31,21 @@ function settings(models, sources = [], hidden = [], artwork = {}) {
     scanModels: async manual => actions.push({ scan: manual }),
     refresh: async manual => actions.push({ refresh: manual }),
   };
+  const controls = sourceControls({
+    t,
+    WrappingText(p, { text }) { p.push(text); },
+    OverflowText(p, { text }) { p.push(text); },
+    FluentIcon(_, { name }) { glyphs.push(name); },
+    SourceIcon(payload, props) { icons.push(props); SourceIcon(payload, props); },
+  });
   const Component = loadControl('Settings/TranscriptionModels.svelte', {
-    ...sourceControls({
-      t,
-      WrappingText(p, { text }) { p.push(text); },
-      OverflowText(p, { text }) { p.push(text); },
-      FluentIcon(_, { name }) { glyphs.push(name); },
-      SourceIcon(payload, props) { icons.push(props); SourceIcon(payload, props); },
-    }),
+    ...controls,
+    SourceTag(payload, props) {
+      if (props.tone === 'error') issues.push(props);
+      controls.SourceTag(payload, props);
+    },
+    tooltipManager: { hide: immediate => actions.push({ hideTooltip: immediate }) },
+    uiStore: { showActionDialog: request => actions.push({ details: request }) },
     Button(payload, props) { buttons.push(props); Button(payload, props); },
     VisibilityIcon: loadControl('Icons/VisibilityIcon.svelte', { Tween, untrack, visibilityMotion }),
     FluentIcon() {}, onMount() {},
@@ -47,7 +55,7 @@ function settings(models, sources = [], hidden = [], artwork = {}) {
   });
   const html = render(Component).body;
   const eyes = buttons.filter(button => button.pressed !== undefined);
-  return { html, buttons, eyes, actions, icons, glyphs };
+  return { html, buttons, eyes, actions, icons, glyphs, issues };
 }
 
 test('Settings identifies official models by origin and lets users show a hidden, unavailable add-on', () => {
@@ -80,6 +88,33 @@ test('Settings identifies official models by origin and lets users show a hidden
   retries[1].onclick();
   assert.deepEqual(actions, [{ id: 'medium', visible: false }, { id: file, visible: true }, { refresh: true }, { scan: true }]);
   assert.equal(buttons.filter(b => b.icon === 'Dismiss').length, 1);
+});
+
+test('model errors share the status tags and expose full details outside the row text', () => {
+  const incompatible = 'Incompatible muscriptor model catalog.';
+  const http = 'Catalog update unavailable (HTTP 404).';
+  const { html, issues, actions } = settings([
+    model('medium', 'MuScriptor Medium', {
+      official: { error: incompatible }, installed: { model: { bytes: 618442496 } },
+    }),
+    model('dettato', 'dettato', { official: { error: http }, inUse: true }),
+    model('local:demo:keys', 'Keys', { local: { source: 'local:demo', error: 'Missing file' } }),
+  ]);
+  const rows = [...html.matchAll(/<div class="source-tags[^"]*">([\s\S]*?)<\/div>/g)]
+    .map(match => match[1].replace(/<[^>]*>/g, ''));
+  assert.equal(rows.length, 3);
+  assert.match(rows[0], /Official.*618 MB.*Installed.*Incompatible/);
+  assert.match(rows[1], /Official.*In use by a draft.*HTTP 404/);
+  assert.match(rows[2], /Custom.*Unavailable/);
+  assert.doesNotMatch(html.replace(/<[^>]*>/g, ''), /Using the saved catalog|Missing file|Catalog update unavailable|muscriptor model catalog/);
+  assert.deepEqual(issues.map(issue => issue.title), [
+    `Using the saved catalog · ${incompatible}`, `Using the saved catalog · ${http}`, 'Source unavailable · Missing file',
+  ]);
+  assert.ok(issues.every(issue => issue.status && issue.icon === 'ErrorCircle' && issue.actionLabel.includes(issue.title)));
+  issues[1].onopen();
+  assert.deepEqual(actions[0], { hideTooltip: true });
+  assert.equal(actions[1].details.title, 'dettato');
+  assert.equal(actions[1].details.body, issues[1].title);
 });
 
 test('Settings shares embedded artwork by source and keeps the framed fallback for unsafe or absent icons', () => {
@@ -143,8 +178,9 @@ test('a source with no usable catalog still has its own error, retry and removal
   const empty = { source: 'published:missing', name: 'Missing', url: 'https://missing.example/manifest.json', count: 0, error: 'HTTP 404' };
   const cached = { source: 'published:cached', name: 'Saved', url: 'https://saved.example/manifest.json', count: 1, error: 'Timeout' };
   const choice = model('published:cached:keys', 'Keys', { published: { source: cached.source, name: cached.name } });
-  const { html, buttons, eyes, actions } = settings([choice], [empty, cached], [choice.entry.id]);
+  const { html, buttons, eyes, actions, issues } = settings([choice], [empty, cached], [choice.entry.id]);
   assert.match(html, /Select an eye icon/);
+  assert.deepEqual(issues.map(issue => issue.label), ['Refresh failed', 'HTTP 404']);
   assert.match(html, /Catalog unavailable · HTTP 404/);
   assert.match(html, /Using the saved catalog · Timeout/);
   assert.equal(eyes.length, 1);

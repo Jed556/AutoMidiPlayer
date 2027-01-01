@@ -639,6 +639,8 @@ export const enUS = {
     hosted: 'Hosted',
     onDevice: 'On this device',
     cachedSource: 'Using the saved catalog',
+    incompatibleCatalog: 'Incompatible',
+    refreshFailed: 'Refresh failed',
     checkFailed: 'Catalog unavailable',
     retrySource: 'Retry',
     removeSource: 'Remove source',
