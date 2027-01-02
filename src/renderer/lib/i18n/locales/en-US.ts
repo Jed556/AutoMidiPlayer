@@ -695,7 +695,7 @@ export const enUS = {
     deleteBody: 'This frees {size}. Saved results stay in your drafts. You can download the model again.',
     installed: 'Installed',
     local: 'Local file',
-    inUse: 'In use by a draft',
+    inUse: 'Used by draft',
     refresh: 'Refresh now',
     refreshing: 'Checking for updates',
     savedCatalog: 'Using saved catalog',

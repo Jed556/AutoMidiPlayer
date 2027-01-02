@@ -120,7 +120,7 @@ test('model errors share the status tags and expose full details outside the row
   const { rows, text } = modelListText(html);
   assert.equal(rows.length, 3);
   assert.match(rows[0], /Official.*618 MB.*Installed.*Incompatible/);
-  assert.match(rows[1], /Official.*In use by a draft.*HTTP 404/);
+  assert.match(rows[1], /Official.*Used by draft.*HTTP 404/);
   assert.match(rows[2], /Custom.*Unavailable/);
   assert.doesNotMatch(text, /Using the saved catalog|Missing file|Catalog update unavailable|muscriptor model catalog/);
   assert.deepEqual(issues.map(issue => issue.title), [
@@ -168,7 +168,7 @@ test('model status tags show the size, checkmark and draft pencil without repeat
   ]);
   assert.doesNotMatch(html, /On this device/);
   assert.equal((html.match(/>Installed</g) ?? []).length, 1);
-  assert.match(html, /In use by a draft/);
+  assert.match(html, /Used by draft/);
   assert.deepEqual(glyphs.filter(name => name !== 'AddSquare24'),
     ['DocumentDatabase24', 'Checkmark', 'DocumentDatabase24', 'Edit', 'DocumentDatabase24']);
 });
