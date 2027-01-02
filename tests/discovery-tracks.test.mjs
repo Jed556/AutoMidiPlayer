@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { sineInOut } from 'svelte/easing';
 import { Tween } from 'svelte/motion';
@@ -28,8 +29,18 @@ const tracks = [
 ];
 
 function textContent(html) {
-  return html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+  function readText(node) {
+    if (node.type === 'Text') return node.data;
+    if (node.type !== 'RegularElement') return '';
+    return node.fragment.nodes.map(readText).join('');
+  }
+  return parse(html, { modern: true }).fragment.nodes.map(readText).join('').replace(/\s+/g, ' ').trim();
 }
+
+test('rendered text ignores attributes and comments while keeping adjacent digits together', () => {
+  const html = '<span title="2 > 1">0</span><!-- digit --><span>2</span> A &amp; B';
+  assert.equal(textContent(html), '02 A & B');
+});
 
 test('the song list counter keeps decimal places separate and only pads on request', () => {
   for (const [value, minDigits, expected] of [[2, undefined, '2'], [0, 2, '00'], [9, 2, '09'], [10, 2, '10'], [101, 2, '101']]) {
