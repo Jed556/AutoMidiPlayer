@@ -1,5 +1,6 @@
 <script lang="ts">
   import FluentIcon from '../Icons/FluentIcon.svelte';
+  import SettingsPathText from '../Text/SettingsPathText.svelte';
   import InlineLink from './InlineLink.svelte';
   import { t } from '../../i18n';
   import { ALL_SONGS_PLAYLIST_ID, libraryStore } from '../../state/libraryStore.svelte';
@@ -21,7 +22,7 @@
   {:else if part === '{sources}'}
     <InlineLink onclick={() => uiStore.openMidiSourceSettings()}>{t('settings.midiSources')}</InlineLink>
   {:else}
-    {part}
+    <SettingsPathText text={part} />
   {/if}
 {/snippet}
 

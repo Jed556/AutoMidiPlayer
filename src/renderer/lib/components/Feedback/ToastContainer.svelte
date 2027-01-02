@@ -199,7 +199,7 @@
                   toast.action?.onClick();
                 }}
               >
-                {toast.action.label}
+                <span class="link-text">{toast.action.label}</span>
               </button>
             {/if}
           </div>
@@ -336,7 +336,6 @@
     padding: 0;
     cursor: pointer;
     text-align: left;
-    text-decoration: underline;
   }
 
   /* Close Button */

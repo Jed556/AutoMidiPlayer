@@ -4,13 +4,16 @@
 
   interface Props {
     value: number;
+    minDigits?: number;
+    duration?: number;
     accent?: boolean;
     class?: string;
   }
 
-  let { value, accent = false, class: className = '' }: Props = $props();
+  let { value, minDigits = 1, duration = 220, accent = false, class: className = '' }: Props = $props();
 
-  let prevValue = $state<number | null>(null);
+  const digits = $derived(String(value).padStart(minDigits, '0').split(''));
+  let prevValue: number | null = null;
   let dir = $state(1);
 
   $effect.pre(() => {
@@ -22,15 +25,18 @@
 </script>
 
 <div class={['rolling-counter', className, { accent }]}>
-  {#key value}
-    <span
-      class="counter-digit"
-      in:fly={{ y: dir * 14, duration: 220, easing: cubicOut }}
-      out:fly={{ y: -dir * 14, duration: 180, easing: cubicIn }}
-    >
-      {value}
+  <!-- Key by place from the right, so adding a hundreds digit keeps the tens and units. -->
+  {#each digits as digit, i (digits.length - i)}
+    <span class="place">
+      {#key digit}
+        <span
+          class="counter-digit"
+          in:fly={{ y: dir * 14, duration, easing: cubicOut }}
+          out:fly={{ y: -dir * 14, duration: duration * 9 / 11, easing: cubicIn }}
+        >{digit}</span>
+      {/key}
     </span>
-  {/key}
+  {/each}
 </div>
 
 <style>
@@ -76,13 +82,6 @@
     font-weight: 600;
   }
 
-  .counter-digit {
-    position: absolute;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-    will-change: transform, opacity;
-  }
+  .place { display: grid; place-items: center; }
+  .counter-digit { grid-area: 1 / 1; }
 </style>

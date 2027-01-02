@@ -82,6 +82,18 @@ test('a reused card redirects its title bar from the visible width without resta
   assert.ok(replacement.cancelled);
 });
 
+test('details resize from their column edges without moving matching rows', () => {
+  const skeleton = surface(), label = surface(), value = surface();
+  const rect = (x, width) => ({ x, y: 30, width, height: 18 });
+  playDiscoveryReveal(skeleton, [
+    { bar: label, target: { dataset: { shape: 'label' } }, from: rect(0, 50), to: rect(0, 60) },
+    { bar: value, target: { dataset: { shape: 'value' } }, from: rect(120, 80), to: rect(160, 40) },
+  ], 200, () => {}, { host: surface(), content: surface(), startHeight: 240, endHeight: 240 });
+  assert.equal(label.animations[0].frames[1].transform, 'translate(0px, 0px) scaleX(1.2)');
+  assert.equal(value.animations[0].frames[1].transform, 'translate(0px, 0px) scaleX(0.5)');
+  assert.equal(skeleton.animations.length, 1, 'only the crossfade runs when the catalog has the right number of fields');
+});
+
 test('the Discover sidebar still resizes before fading in its details', () => {
   const skeleton = surface(), host = surface(), content = surface();
   let done = false;

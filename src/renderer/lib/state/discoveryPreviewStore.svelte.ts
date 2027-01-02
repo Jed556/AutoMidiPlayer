@@ -214,7 +214,7 @@ class DiscoveryPreviewStore {
         offset += buffer.duration;
         if (!started) {
           started = true;
-          onStarted?.(source.id, { ...item, fileHash: item.fileHash ?? handle.fileHash });
+          onStarted?.(source.id, { ...item, fileHash: item.fileHash ?? handle.fileHash, trackCount: handle.trackCount });
         }
         // Drop finished chunks, then wait while the lookahead is full.
         while (this.chunks.length > PREVIEW_QUEUE_DEPTH && this.chunks[0].start + this.chunks[0].duration <= audio.currentTime) {

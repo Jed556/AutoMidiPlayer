@@ -1054,6 +1054,18 @@ export const enUS = {
   },
   discover: {
     instruments: 'Instruments',
+    card: {
+      downloads: 'Downloads · {count}',
+      plays: 'Plays · {count}',
+      tracks: 'Tracks · {count}',
+      views: 'Views · {count}',
+      likes: 'Likes · {count}',
+    },
+    trackError: 'Couldn’t read the MIDI tracks.',
+    noTracks: 'No tracks with notes.',
+    tracksUnavailable: 'Track information is unavailable.',
+    channel: 'Channel {number}',
+    program: 'Program {number}',
     retrying: 'Auto MIDI Player will try again automatically.',
     searchPlaceholder: 'Search songs…',
     activeSource: '{count} active source',

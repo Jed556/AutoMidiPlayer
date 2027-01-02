@@ -27,6 +27,8 @@
 }
 
 .snackbar-card .toast-icon {
+  align-self: flex-start;
+  margin-block: -2px 2px;
   width: 24px;
   height: 24px;
   min-width: 24px;

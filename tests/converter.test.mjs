@@ -1082,6 +1082,7 @@ test('the device notice puts the preference and the only action together in the 
   });
   const Notice = loadControl('Converter/DeviceNotice.svelte', {
     t, onMount() {}, ContentDialog, Button,
+    SettingsPathText: loadControl('Text/SettingsPathText.svelte'),
     ModelRequirements: loadModelRequirements(t),
     InlineLink: loadControl('Common/InlineLink.svelte', {}),
     Checkbox: loadCheckbox(),

@@ -106,6 +106,16 @@ test('Discovery normalizes artwork, detail avatars, and passes filterField', asy
   }]);
 });
 
+test('Discover requests track metadata separately from playback and respects the preview flag', async () => {
+  const { api, calls } = await nativeHarness();
+  await api.onlineMidi.tracks('source', 'first', false);
+  await api.onlineMidi.tracks('source', 'second', true);
+  assert.deepEqual(calls, [
+    ['discovery_tracks', { sourceId: 'source', id: 'first', canPreview: false }],
+    ['discovery_tracks', { sourceId: 'source', id: 'second', canPreview: true }],
+  ]);
+});
+
 test('Discovery sorts loaded pages together and keeps missing metadata last', () => {
   const song = (id, uploaded, likes) => discovery.discoveryItem({ id, title: 'Song ' + id, details: [
     { label: 'Uploaded', value: uploaded }, { label: 'Likes', value: likes },

@@ -15,12 +15,14 @@ test('empty-state links are buttons that navigate within the app', () => {
   const uiStore = { activeTab: 'queue', openMidiSourceSettings: test.mock.fn() };
   const ViewEmptyState = loadControl('Common/ViewEmptyState.svelte', {
     FluentIcon() {}, t: key => key, libraryStore, uiStore, ALL_SONGS_PLAYLIST_ID: 'songs',
+    SettingsPathText: loadControl('Text/SettingsPathText.svelte'),
     InlineLink(renderer, props) {
       actions.push(props.onclick);
       InlineLink(renderer, props);
     },
   });
-  const { body } = render(ViewEmptyState, { props: { description: '{songs} / {discover} / {sources}' } });
+  const { body } = render(ViewEmptyState, { props: { description: '{songs} / {discover} / Settings → {sources}' } });
+  assert.match(body, /Settings [\s\S]*<span class="path-arrow[^"]*">→<\/span>[\s\S]*<button/);
   assert.equal(body.match(/<button type="button"/g)?.length, 3);
   assert.doesNotMatch(body, /<a\b/);
   const [songs, discover, sources] = actions;

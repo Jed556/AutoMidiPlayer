@@ -8,6 +8,7 @@
   import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
   import { animateTextSweep, tooltipRevealFrames } from '../../utils/textSweep';
   import PedalIcon from '../Icons/PedalIcon.svelte';
+  import SettingsPathText from '../Text/SettingsPathText.svelte';
 
   let { pedals }: {
     pedals?: { enabled: boolean; sustain: boolean; sostenuto: boolean; unaCorda: boolean };
@@ -156,7 +157,13 @@
                 </div>
               </div>
             {:else}
-              <span bind:this={label} class="amp-tooltip-label">{tooltipManager.options.text}</span>
+              <span bind:this={label} class="amp-tooltip-label">
+                {#if tooltipManager.options.text === t('accessibility.locked')}
+                  <SettingsPathText text={tooltipManager.options.text} />
+                {:else}
+                  {tooltipManager.options.text}
+                {/if}
+              </span>
             {/if}
           </div>
 

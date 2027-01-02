@@ -829,25 +829,30 @@ async fn download_media(
         amp_core::parse_midi_bytes(&bytes).map_err(|_| "Invalid cached MIDI")?;
         bytes
     } else {
-        fetch_midi(s, id, "download").await?
+        fetch_midi(s, id, "download").await?.bytes
     };
     store_download(db, &default_folder, &target, &s.id, id, &bytes, action)
 }
 
-async fn media_cache(root: &Path, s: &Source, id: &str, action: &str) -> Result<PathBuf, String> {
+fn media_cache_path(root: &Path, s: &Source, id: &str) -> Result<PathBuf, String> {
     if id.is_empty() || id.len() > 512 {
         return Err("Invalid item ID".into());
-    }
-    if !s.known_endpoints().contains_key(action)
-        && !s.current_manifest(false).await?.paths.contains_key(action)
-    {
-        return Err("Media unavailable".into());
     }
     Ok(root
         .join("cache/discover")
         .join(&s.id)
         .join("midi")
         .join(format!("{}.mid", digest(id))))
+}
+
+async fn media_cache(root: &Path, s: &Source, id: &str, action: &str) -> Result<PathBuf, String> {
+    let path = media_cache_path(root, s, id)?;
+    if !s.known_endpoints().contains_key(action)
+        && !s.current_manifest(false).await?.paths.contains_key(action)
+    {
+        return Err("Media unavailable".into());
+    }
+    Ok(path)
 }
 
 async fn preview_media(
@@ -868,28 +873,44 @@ async fn preview_media(
             return Ok(saved);
         }
     }
-    write_atomic(&cache, &fetch_midi(s, id, "preview").await?)?;
+    write_atomic(&cache, &fetch_midi(s, id, "preview").await?.bytes)?;
     Ok(cache)
 }
 
-async fn fetch_midi(s: &Source, id: &str, action: &str) -> Result<Vec<u8>, String> {
+const MIDI_BYTE_LIMIT: usize = 8 * 1024 * 1024;
+
+struct FetchedMidi {
+    bytes: Vec<u8>,
+    tracks: Vec<amp_core::TrackInfo>,
+}
+
+fn midi_tracks(bytes: &[u8]) -> Result<Vec<amp_core::TrackInfo>, String> {
+    if !bytes.starts_with(b"MThd") {
+        return Err("Expected a MIDI file".into());
+    }
+    amp_core::parse_midi_bytes(bytes)
+        .map(|midi| midi.tracks)
+        .map_err(|_| "Invalid MIDI file".into())
+}
+
+async fn fetch_midi(s: &Source, id: &str, action: &str) -> Result<FetchedMidi, String> {
     let access = s.current_manifest(false).await?;
     let url = endpoint(s, &access.paths, action, id)?;
     let url = match upstream::route(s, &access, url, 64 * 1024).await? {
         upstream::Route::Hosted(bytes) => media_url(s, bytes)?,
         upstream::Route::VerifyOnDevice(provider) => provider.media_url(s, id).await?,
     };
-    let limit = 8 * 1024 * 1024;
     let bytes = if access.cloudflare && s.challenge_origin() == Some(url.origin().ascii_serialization().as_str()) {
-        cloudflare::get(s, url, limit, false).await?.success()?
+        cloudflare::get(s, url, MIDI_BYTE_LIMIT, false).await?.success()?
     } else {
-        s.fetch(url, limit).await?
+        s.fetch(url, MIDI_BYTE_LIMIT).await?
     };
-    if !bytes.starts_with(b"MThd") {
-        return Err("Expected a MIDI file".into());
-    }
-    amp_core::parse_midi_bytes(&bytes).map_err(|_| "Invalid MIDI file")?;
-    Ok(bytes)
+    tauri::async_runtime::spawn_blocking(move || {
+        let tracks = midi_tracks(&bytes)?;
+        Ok(FetchedMidi { bytes, tracks })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn media_url(s: &Source, data: Vec<u8>) -> Result<Url, String> {
@@ -1045,6 +1066,78 @@ fn store_download(
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveryTrack {
+    index: usize,
+    name: String,
+    instrument_name: String,
+    channel: u8,
+    program_id: Option<u8>,
+    note_count: usize,
+}
+
+fn local_midi_tracks(path: &Path) -> Option<Vec<amp_core::TrackInfo>> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || super::storage::is_link(&meta) || meta.len() > MIDI_BYTE_LIMIT as u64 {
+        return None;
+    }
+    midi_tracks(&fs::read(path).ok()?).ok()
+}
+
+async fn discovery_item_tracks(
+    root: &Path,
+    db: &amp_core::LibraryDatabase,
+    s: &Source,
+    id: &str,
+    can_preview: bool,
+) -> Result<Option<Vec<DiscoveryTrack>>, String> {
+    // A saved copy can differ from a preview, and remains available offline.
+    let cache = media_cache_path(root, s, id)?;
+    let saved = db.discovery_download(&root.join("MIDIs"), &s.id, id).map_err(|e| e.to_string())?;
+    let public_cache = (s.auth.is_none() && !s.unsupported_auth).then_some(cache);
+    let cached = public_cache.clone();
+    let local = tauri::async_runtime::spawn_blocking(move || {
+        saved.as_deref().and_then(local_midi_tracks)
+            .or_else(|| cached.as_deref().and_then(local_midi_tracks))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let tracks = if let Some(tracks) = local {
+        tracks
+    } else {
+        if !can_preview || s.unsupported_auth || !s.known_endpoints().contains_key("preview") {
+            return Ok(None);
+        }
+        let midi = fetch_midi(s, id, "preview").await?;
+        if let Some(path) = public_cache {
+            write_atomic(&path, &midi.bytes)?;
+        }
+        midi.tracks
+    };
+    Ok(Some(tracks.into_iter().filter(|t| t.note_count > 0).map(|t| DiscoveryTrack {
+        index: t.index,
+        name: t.name,
+        instrument_name: t.instrument_name,
+        channel: t.channel,
+        program_id: t.program_id,
+        note_count: t.note_count,
+    }).collect()))
+}
+
+#[tauri::command]
+pub async fn discovery_tracks(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, super::AppState>,
+    source_id: String,
+    id: String,
+    can_preview: bool,
+) -> Result<Option<Vec<DiscoveryTrack>>, String> {
+    let mut s = source(&state.settings, &source_id)?;
+    s.browser.app = Some(app);
+    discovery_item_tracks(&amp_core::paths::app_data_dir(), &state.db, &s, &id, can_preview).await
+}
+
 struct PreviewSession {
     renderer: Mutex<MidiPreview>,
     playback: AudioSynth,
@@ -1056,6 +1149,7 @@ pub struct PreviewHandle {
     session: ResourceId,
     sample_rate: u32,
     duration: f64,
+    track_count: usize,
     file_hash: String,
 }
 
@@ -1072,7 +1166,7 @@ pub async fn discovery_preview(
     s.browser.app = Some(webview.app_handle().clone());
     let bytes = if s.auth.is_some() {
         if id.is_empty() || id.len() > 512 { return Err("Invalid item ID".into()); }
-        fetch_midi(&s, &id, "preview").await?
+        fetch_midi(&s, &id, "preview").await?.bytes
     } else {
         let path = preview_media(&amp_core::paths::app_data_dir(), &state.db, &s, &id).await?;
         tauri::async_runtime::spawn_blocking(move || fs::read(path)).await
@@ -1084,15 +1178,17 @@ pub async fn discovery_preview(
         .unwrap()
         .clone()
         .ok_or("Audio synthesizer unavailable")?;
-    let (preview, duration, file_hash) = tauri::async_runtime::spawn_blocking(move || {
+    let (preview, duration, track_count, file_hash) = tauri::async_runtime::spawn_blocking(move || {
         let renderer = playback.open_midi_preview(&bytes)?;
         let duration = renderer.duration_seconds();
+        let track_count = renderer.track_count();
         Ok::<_, String>((
             PreviewSession {
                 renderer: Mutex::new(renderer),
                 playback,
             },
             duration,
+            track_count,
             digest(&bytes),
         ))
     })
@@ -1106,6 +1202,7 @@ pub async fn discovery_preview(
         session: webview.resources_table().add(preview),
         sample_rate: MidiPreview::SAMPLE_RATE,
         duration,
+        track_count,
         file_hash,
     })
 }

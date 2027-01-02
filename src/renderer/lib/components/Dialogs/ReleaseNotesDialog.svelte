@@ -44,7 +44,7 @@
       title={t('dialogs.openOnGitHub')}
     >
       <FluentIcon name="Open" size={13} />
-      <span>{t('dialogs.openOnGitHub')}</span>
+      <span class="link-text">{t('dialogs.openOnGitHub')}</span>
     </Button>
   {/snippet}
 

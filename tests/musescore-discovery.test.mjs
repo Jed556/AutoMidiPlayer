@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { render } from 'svelte/server';
 import { loadControl } from './svelte-harness.mjs';
 import { MIDI_SOURCE_PRESETS } from '../src/shared/defaults/midiSources.ts';
-import { discoveryItem, discoveryPage } from '../src/shared/types/onlineMidi.ts';
+import { discoveryCardStats, discoveryItem, discoveryPage } from '../src/shared/types/onlineMidi.ts';
 import { appendDiscoveryPage, createDiscoveryFeeds, discoverySong } from '../src/renderer/lib/utils/discoveryPool.ts';
 import createReader from '../src-tauri/src/discovery/musescore/reader.js';
 
@@ -59,10 +59,12 @@ test('on-device catalog and detail cards offer preview and download for every no
   assert.equal(await reader.lookup('12-122'), null);
 
   const Card = loadControl('Discovery/DiscoveryCard.svelte', {
+    discoveryCardStats,
     t: key => key, i18n: { currentLocale: 'en' }, SourceIcon() {}, DiscoveryArtwork() {},
     OverflowText() {}, FluentIcon() {}, PlayPauseIcon() {},
   });
   function checkActions(item) {
+    assert.deepEqual(item.cardTags, ['downloads', 'tracks']);
     const { body } = render(Card, { props: { source, item, variants: [item], nextSource: source } });
     assert.ok(body.includes(item.title + ' · MuseScore · discover.details'));
     assert.ok(body.includes('data-shape="save"'), 'Missing download for ' + item.title);

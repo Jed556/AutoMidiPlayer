@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { animationStore } from '../../state/animationStore.svelte';
   import type { DiscoverySong } from '../../utils/discoveryPool';
-  import type { OnlineMidiItem, DiscoverySource } from '$shared/types/onlineMidi';
+  import { discoveryCardStats, type OnlineMidiItem, type DiscoverySource } from '$shared/types/onlineMidi';
   import { t, i18n } from '../../i18n';
   import DiscoveryArtwork from './DiscoveryArtwork.svelte';
   import SourceIcon from '../Common/Sources/SourceIcon.svelte';
@@ -10,14 +10,15 @@
   import PlayPauseIcon from '../Icons/PlayPauseIcon.svelte';
   import FluentIcon from '../Icons/FluentIcon.svelte';
 
-  let { item, source, variants, nextSource, selected, active, importing, added, visibleArtwork, onselect, onpreview, onimport, onswitch }: {
+  let { item, source, variants, nextSource, trackCount, selected, active, importing, added, visibleArtwork, onselect, onpreview, onimport, onswitch }: {
     item: OnlineMidiItem; source: DiscoverySource; selected: boolean; active: boolean;
+    trackCount?: number;
     variants: DiscoverySong[]; nextSource: DiscoverySource; onswitch: () => void;
     importing: boolean; added: boolean; visibleArtwork: boolean; onselect: () => void; onpreview: () => void; onimport: () => void;
   } = $props();
   const credit = $derived(['Artist', 'Arranger', 'Uploader'].map(label => item.details.find(d => d.label === label)).find(Boolean));
-  const bpm = $derived(item.details.find(d => d.label === 'BPM')?.value);
-  const downloads = $derived(item.details.find(d => d.label === 'Downloads')?.value);
+  const stats = $derived(discoveryCardStats(item, trackCount));
+  const icons = { downloads: 'ArrowDownload', tracks: 'Guitar', views: 'Eye', likes: 'Heart' } as const;
   const saveLabel = $derived(t(added ? 'discover.added' : importing ? 'discover.downloading' : 'discover.add'));
   const previewLabel = $derived(t(active ? 'discover.pausePreview' : 'discover.playPreview'));
   const switchLabel = $derived(t('discover.switchSource', { name: nextSource.name }));
@@ -64,30 +65,31 @@
         </p>
       </div>
     </div>
-    <div class="meta">
-      {#if item.instruments.length || item.tags.length}
-        <div class="chips">
-          {#each item.instruments.slice(0, 3) as instrument}<span data-shape="chip"><FluentIcon name="MusicNote2" size={11}/>{instrument}</span>{/each}
-          {#each item.tags.slice(0, 3) as tag}<span data-shape="chip">{tag}</span>{/each}
-        </div>
-      {/if}
-      <div class="stats">
-        <button class="select" onclick={onselect} aria-label={[item.title, source.name, t('discover.details')].join(' · ')} aria-pressed={selected}>
-          {#each variants.slice(0, variants.length > 2 ? 1 : 2) as variant (variant.source.id)}
-            {const provider = $derived(variant.source)}
-            <span class={['source-icon', { chosen: variants.length === 2 && provider.id === source.id }]}
-              data-shape="source-icon" title={provider.name}>
-              <SourceIcon sourceId={provider.id} icon={provider.icon} size={16}
-                fallback={provider.verified ? 'ShieldCheckmark' : 'GlobeSearch'} />
-            </span>
-          {/each}
-          {#if variants.length > 2}
-            <span class="source-count" title={variants.slice(1).map(v => v.source.name).join(', ')}>+{variants.length - 1}</span>
+    <div class="stats">
+      <button class="select" onclick={onselect} aria-label={[item.title, source.name, t('discover.details')].join(' · ')} aria-pressed={selected}>
+        {#each variants.slice(0, variants.length > 2 ? 1 : 2) as variant (variant.source.id)}
+          {const provider = $derived(variant.source)}
+          <span class={['source-icon', { chosen: variants.length === 2 && provider.id === source.id }]}
+            data-shape="source-icon" title={provider.name}>
+            <SourceIcon sourceId={provider.id} icon={provider.icon} size={16}
+              fallback={provider.verified ? 'ShieldCheckmark' : 'GlobeSearch'} />
+          </span>
+        {/each}
+        {#if variants.length > 2}
+          <span class="source-count" title={variants.slice(1).map(v => v.source.name).join(', ')}>+{variants.length - 1}</span>
+        {/if}
+      </button>
+      {#each stats as { tag, count } (tag)}
+        {const value = $derived(count.toLocaleString(i18n.currentLocale))}
+        <span data-shape="stat" role="img" aria-label={t(`discover.card.${tag}`, { count: value })}>
+          {#if tag === 'plays'}
+            <i class="play-outline" aria-hidden="true"></i>
+          {:else}
+            <FluentIcon name={icons[tag]} size={12} />
           {/if}
-        </button>
-        {#if downloads}<span data-shape="stat"><FluentIcon name="ArrowDownload" size={12} />{Number.isFinite(Number(downloads)) ? Number(downloads).toLocaleString(i18n.currentLocale) : downloads}</span>{/if}
-        {#if bpm}<span data-shape="stat">{bpm} BPM</span>{/if}
-      </div>
+          {value}
+        </span>
+      {/each}
     </div>
   </div>
   <div class="actions">
@@ -166,27 +168,36 @@
   h3, p { margin: 0; max-width: 100%; width: fit-content; }
   h3 { font-size: 16px; line-height: 21px; }
   p { margin-top: 3px; font-size: 13px; line-height: 17px; color: var(--text-secondary); }
-  .actions, .stats, .chips, .stats span, .chips span { display: flex; align-items: center; }
-  .meta { grid-area: 2 / 1; min-width: 0; margin: 0 6px 14px 16px; overflow: hidden; }
-  .chips, .stats { gap: 5px; white-space: nowrap; overflow: hidden; font-size: 12px; line-height: 16px; color: var(--text-secondary); }
-  .stats { gap: 8px; }
-  .chips + .stats:not(:empty) { margin-top: 3px; }
-  .chips span, .stats span { gap: 3px; flex: none; }
-  .chips span { background: var(--control-fill); border-radius: var(--radius-sm); padding: 2px 5px; }
-  .actions {
-    grid-area: 2 / 2; margin: 0 16px 14px 0; position: relative; z-index: 2; gap: 4px; pointer-events: auto;
+  .actions, .stats, .stats span { display: flex; align-items: center; }
+  .stats {
+    grid-area: 2 / 1; min-width: 0; min-height: 32px; margin: 0 6px 14px 16px;
+    gap: 8px; white-space: nowrap; overflow: hidden; font-size: 12px; line-height: 16px; color: var(--text-secondary);
   }
-  /* Mask only the changing end of a long label or tag list. The masks
-     travel with the controls, without remeasuring the text on each frame. */
+  .stats span { gap: 3px; flex: none; }
+  .play-outline {
+    width: 12px; height: 12px; background: currentColor;
+    mask: url('@fluentui/svg-icons/icons/play_12_regular.svg') center / contain no-repeat;
+  }
+  .actions {
+    grid-area: 2 / 2; margin: 0 16px 14px 0; position: relative; z-index: 2; pointer-events: auto;
+  }
+  /* Match the 11px inset of the swap glyph inside its 32px hit area. */
+  .actions button + .preview { margin-left: 11px; }
+  /* The face slides under the fixed right edge. Keep both covers on the
+     same surface as the face, including the translucent selection hover. */
+  :global(.wrapping) article:has(.select:hover) {
+    --wrap-surface: linear-gradient(var(--control-fill), var(--control-fill)), var(--card-bg);
+  }
   :global(.wrapping) article::after, :global(.wrapping) .actions::before {
     content: ''; position: absolute; pointer-events: none;
+    background: var(--wrap-surface, var(--card-bg));
   }
   :global(.wrapping) article::after {
     right: 0; top: 14px; height: 44px; width: 40px;
-    background: linear-gradient(to left, var(--card-bg) 16px, transparent);
+    mask-image: linear-gradient(to left, #000 16px, transparent);
   }
   :global(.wrapping) .actions::before {
-    left: -6px; right: -16px; height: 42px; top: calc(50% - 21px); background: var(--card-bg); z-index: -1;
+    left: -6px; right: -16px; height: 42px; top: calc(50% - 21px); z-index: -1;
   }
   .actions button { padding: 0; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }

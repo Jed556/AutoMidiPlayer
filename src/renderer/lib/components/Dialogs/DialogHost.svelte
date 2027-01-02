@@ -156,6 +156,22 @@
     padding-top: 24px;
   }
 
+  .dialog-box.dialog-releaseNotes :global(.hdr-title + .hdr-subtitle) {
+    margin-top: 0;
+    line-height: 1;
+  }
+
+  .dialog-box.dialog-releaseNotes :global(.icon-wrap) {
+    align-self: stretch;
+    width: 24px;
+  }
+
+  .dialog-box.dialog-releaseNotes :global(.icon-wrap > svg) {
+    /* The notepad fills 20 of its 24 viewBox units vertically. */
+    height: 120%;
+    width: auto;
+  }
+
   .dialog-box.dialog-fileIssues {
     width: 640px;
   }

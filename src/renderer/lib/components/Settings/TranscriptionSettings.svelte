@@ -12,6 +12,7 @@
   import Dropdown from '../Common/Dropdown.svelte';
   import Slider from '../Common/Slider.svelte';
   import WrappingText from '../Text/WrappingText.svelte';
+  import SettingsPathText from '../Text/SettingsPathText.svelte';
 
   const prefs = $derived(settingsStore.settings.midiTranscription);
   const hardware = $derived(converterStore.hardware);
@@ -121,7 +122,9 @@
     value={prefs.catalogRefreshInterval} options={refreshOptions}
     onchange={v => update('catalogRefreshInterval', v)} />
   <small>
-    <WrappingText text={t(prefs.catalogRefreshInterval === 'manual' ? 'converter.catalogManualHint' : 'converter.catalogRefreshHint')} />
+    <WrappingText>
+      <SettingsPathText text={t(prefs.catalogRefreshInterval === 'manual' ? 'converter.catalogManualHint' : 'converter.catalogRefreshHint')} />
+    </WrappingText>
   </small>
 </div>
 

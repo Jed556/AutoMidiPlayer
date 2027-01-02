@@ -3,7 +3,7 @@ import type { PlaybackStatus } from './playback.js';
 import type { MediaControlAction, MediaControlsSnapshot } from './mediaControls.js';
 import type { GameInfo, GameStatus, GameConfigState, GuitarTimbre, GuitarTimbreMode, KeyboardLayoutConfig, DefaultConfigUpdates, DefaultConfigChoice } from './games.js';
 import type { AppSettings, SettingsPatch, HotkeyBinding, DesktopHotkeyBinding, PedalBindings } from './settings.js';
-import type { DiscoveryFilterField, DiscoveryPage, DiscoverySource, MidiSourceInstallation, OnlineMidiItem, SourceAccount, SourceConnectionCheck, SourceHealthResponse } from './onlineMidi.js';
+import type { DiscoveryFilterField, DiscoveryPage, DiscoverySource, DiscoveryTrack, MidiSourceInstallation, OnlineMidiItem, SourceAccount, SourceConnectionCheck, SourceHealthResponse } from './onlineMidi.js';
 
 /** Native Tauri backend API exposed to the renderer. */
 export interface WindowControlApi {
@@ -311,8 +311,9 @@ export interface OnlineMidiApi {
   sources(): Promise<DiscoverySource[]>;
   page(sourceId: string, query: string, cursor: string | null, filterField?: DiscoveryFilterField): Promise<DiscoveryPage>;
   details(sourceId: string, id: string): Promise<OnlineMidiItem>;
+  tracks(sourceId: string, id: string, canPreview: boolean): Promise<DiscoveryTrack[] | null>;
   image(sourceId: string, url: string): Promise<string>;
-  openPreview(sourceId: string, id: string): Promise<{ session: number; sampleRate: number; duration: number; fileHash: string }>;
+  openPreview(sourceId: string, id: string): Promise<{ session: number; sampleRate: number; duration: number; fileHash: string; trackCount: number }>;
   readPreview(session: number): Promise<ArrayBuffer>;
   seekPreview(session: number, position: number): Promise<void>;
   closePreview(session: number): Promise<void>;

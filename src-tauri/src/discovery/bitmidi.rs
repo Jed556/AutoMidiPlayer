@@ -56,7 +56,7 @@ fn normalize(record: &Value) -> Result<Value, String> {
     }
     let media = record["downloadUrl"] == format!("/uploads/{id}.mid");
     let mut item = json!({"id":id,"title":title,"details":details,"tags":[],"instruments":[],
-        "canPreview":media,"canDownload":media});
+        "cardTags":["plays","tracks"],"canPreview":media,"canDownload":media});
     if let Some(image) = record["image"].as_str() {
         if let Some((name, ext)) = image
             .strip_prefix("/img/covers/")

@@ -26,6 +26,19 @@ export interface DiscoveryDetail {
   avatar?: string;
 }
 
+const cardTagNames = ['downloads', 'plays', 'tracks', 'views', 'likes'] as const;
+export type DiscoveryCardTag = typeof cardTagNames[number];
+
+/** Original zero-based MIDI track and channel, excluding tracks without notes. */
+export interface DiscoveryTrack {
+  index: number;
+  name: string;
+  instrumentName: string;
+  channel: number;
+  programId: number | null;
+  noteCount: number;
+}
+
 export interface DiscoverySource extends SourceVersions {
   id: string;
   name: string;
@@ -65,6 +78,9 @@ export interface OnlineMidiItem {
   fileHash?: string;
   artwork?: string;
   tags: string[];
+  /** Ordered numeric fields requested by the source for the compact card footer. */
+  cardTags?: DiscoveryCardTag[];
+  trackCount?: number;
   instruments: string[];
   details: DiscoveryDetail[];
   canPreview: boolean;
@@ -115,6 +131,16 @@ function strings(value: unknown): string[] {
     : [];
 }
 
+export function discoveryCardStats(item: OnlineMidiItem, parsedTracks?: number) {
+  return (item.cardTags ?? []).flatMap(tag => {
+    const field = item.details.find(d => d.label.trim().toLowerCase() === tag);
+    const raw = field?.value.trim() ?? '';
+    const reported = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(raw) ? Number(raw.replaceAll(',', '')) : NaN;
+    const count = tag === 'tracks' ? parsedTracks ?? item.trackCount ?? reported : reported;
+    return Number.isSafeInteger(count) && count >= 0 ? [{ tag, count }] : [];
+  });
+}
+
 export function discoveryItem(value: unknown): OnlineMidiItem {
   if (!value || typeof value !== 'object') throw Error('Invalid Discovery item');
   const v = value as Record<string, unknown>;
@@ -123,6 +149,9 @@ export function discoveryItem(value: unknown): OnlineMidiItem {
   const artwork = typeof v.artwork === 'string' && v.artwork.trim() ? v.artwork.trim() : undefined;
   const hash = v.fileHash ?? v.sha256;
   const fileHash = typeof hash === 'string' && /^[\da-f]{64}$/i.test(hash) ? hash.toLowerCase() : undefined;
+  const cardTags = strings(v.cardTags)
+    .filter((tag): tag is DiscoveryCardTag => cardTagNames.some(name => name === tag))
+    .slice(0, 2);
   const details: DiscoveryDetail[] = Array.isArray(v.details)
     ? v.details.flatMap((d) => {
         if (!d || typeof d.label !== 'string' || typeof d.value !== 'string' || !d.value.trim()) return [];
@@ -151,6 +180,9 @@ export function discoveryItem(value: unknown): OnlineMidiItem {
     title: v.title,
     ...(fileHash ? { fileHash } : {}),
     ...(artwork ? { artwork } : {}),
+    ...(v.cardTags !== undefined ? { cardTags } : {}),
+    ...(typeof v.trackCount === 'number' && Number.isSafeInteger(v.trackCount) && v.trackCount >= 0
+      ? { trackCount: v.trackCount } : {}),
     details,
     tags: strings(v.tags),
     instruments: strings(v.instruments),

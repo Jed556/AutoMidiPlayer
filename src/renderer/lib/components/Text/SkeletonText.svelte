@@ -2,10 +2,12 @@
   import type { Snippet } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { animationStore } from '../../state/animationStore.svelte';
+  import { randomSkeletonWidth } from './skeletonWidth';
 
-  let { loading, width = '8ch', children }: {
+  let { loading, width = '8ch', randomWidth = true, children }: {
     loading: boolean;
     width?: string;
+    randomWidth?: boolean;
     children: Snippet;
   } = $props();
 
@@ -31,7 +33,8 @@
 <span class="skeleton-text" aria-busy={loading || undefined}>
   <span class={['value', { loading }]} aria-hidden={loading || undefined}>{@render children()}</span>
   {#if loading}
-    <span class="bar" aria-hidden="true" style:width out:reveal></span>
+    {const fraction = randomSkeletonWidth()}
+    <span class="bar" aria-hidden="true" style:width style:scale={randomWidth ? `${fraction} 1` : undefined} out:reveal></span>
   {/if}
 </span>
 

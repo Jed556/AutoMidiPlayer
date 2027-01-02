@@ -61,6 +61,8 @@
   let history = $state<Record<string, RecentItem[]>>({});
   let busy = $state<string[]>([]);
   let imported = $state<Record<string, string>>({});
+  // Reuse counts from Details and playback across searches without opening MIDIs for the grid.
+  let trackCounts = $state<Record<string, number>>({});
   let sourceChoices = $state<Record<string, string>>({});
   let scrollPane = $state<HTMLDivElement>();
   let toolbar: HTMLDivElement;
@@ -612,6 +614,11 @@
       // Browse sources get checked after their first page, even if it came from cache.
       for (const source of sources) if (!source.endpoints.browse) checkVerification(source);
       history = Object.fromEntries(sources.map(source => [source.id, source.auth ? [] : readRecent(source.id)]));
+      for (const [sourceId, entries] of Object.entries(history)) {
+        for (const item of entries) {
+          if (item.trackCount != null) rememberTrackCount(sourceId, item.id, item.trackCount);
+        }
+      }
       if (sources.length) await list();
       else loading = false;
     } catch (e) {
@@ -635,8 +642,12 @@
     const previous = history[source]?.find(item => item.id === id);
     if (previous) previous.fileHash = fileHash;
   }
+  function rememberTrackCount(sourceId: string, itemId: string, count: number) {
+    trackCounts[discoveryKey(sourceId, itemId)] = count;
+  }
   function rememberPreview(id: string, item: OnlineMidiItem) {
     rememberHash(id, item.id, item.fileHash);
+    if (!disposed && item.trackCount != null) rememberTrackCount(id, item.id, item.trackCount);
     const privateSource = sources.find(source => source.id === id)?.auth;
     if (disposed && privateSource) return;
     const existing = disposed ? readRecent(id) : history[id] ?? [];
@@ -803,6 +814,7 @@
                       {const variants = $derived(group.variants)}
                       {const next = $derived(variants[(variants.indexOf(item) + 1) % variants.length])}
                       <DiscoveryCard {item} source={item.source} selected={selectedKey === item.key && !uiStore.discoverySidebarCollapsed}
+                        trackCount={trackCounts[item.key]}
                         {variants} nextSource={next.source} onswitch={() => switchSource(group, next)}
                         active={discoveryPreviewStore.isPlaying && discoveryPreviewStore.sourceId === item.source.id && discoveryPreviewStore.item?.id === item.id}
                         visibleArtwork={inView}
@@ -845,8 +857,10 @@
       <DiscoveryDetails
         item={detailTarget}
         source={detailTarget.source}
+        downloaded={!!imported[detailTarget.key]}
         onfilter={canSearch ? applyUserFilter : undefined}
         onloaded={mergeItemDetails}
+        ontrackcount={rememberTrackCount}
       />
     {/key}
   {/if}

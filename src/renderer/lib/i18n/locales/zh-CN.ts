@@ -1056,6 +1056,18 @@ export const zhCN: TranslationSchema = {
   },
   discover: {
     instruments: '乐器',
+    card: {
+      downloads: '下载次数 · {count}',
+      plays: '播放次数 · {count}',
+      tracks: '音轨数 · {count}',
+      views: '浏览次数 · {count}',
+      likes: '点赞次数 · {count}',
+    },
+    trackError: '无法读取 MIDI 音轨。',
+    noTracks: '没有包含音符的音轨。',
+    tracksUnavailable: '暂无音轨信息。',
+    channel: '通道 {number}',
+    program: '音色编号 {number}',
     retrying: 'Auto MIDI Player 将自动重试。',
     searchPlaceholder: '搜索歌曲…',
     activeSource: '已启用 {count} 个来源',

@@ -3170,6 +3170,7 @@ pub fn run() {
             discovery::discovery_media,
             discovery::discovery_image,
             discovery::discovery_downloads,
+            discovery::discovery_tracks,
             discovery::discovery_preview,
             discovery::discovery_preview_read,
             discovery::discovery_preview_seek,

@@ -7,19 +7,22 @@
     title?: string;
     class?: string;
   } & (
-    | { href: string; onclick?: never }
-    | { href?: never; onclick: (event: MouseEvent) => void }
+    | { href: string; onclick?: never; trailing?: Snippet }
+    | { href?: never; onclick: (event: MouseEvent) => void; trailing?: never }
   );
 
-  let { children, href, onclick, title, class: className }: Props = $props();
+  let { children, href, onclick, title, class: className, trailing }: Props = $props();
 </script>
 
 {#if href !== undefined}
   <a {href} {title} class={className} target="_blank" rel="noopener noreferrer" onclick={openExternalLink}>
-    {@render children()}
+    <span><span class="link-text">{@render children()}</span></span>
+    {@render trailing?.()}
   </a>
 {:else}
-  <button type="button" {title} class={className} {onclick}>{@render children()}</button>
+  <button type="button" {title} class={className} {onclick}>
+    <span class="link-text">{@render children()}</span>
+  </button>
 {/if}
 
 <style>
@@ -28,7 +31,6 @@
     color: var(--accent);
     cursor: pointer;
     text-decoration: none;
-    text-underline-offset: 2px;
     transition: opacity var(--transition-fast);
   }
 
@@ -39,7 +41,6 @@
   }
 
   :is(a, button):is(:hover, :focus-visible) {
-    text-decoration: underline;
     opacity: 0.9;
   }
 

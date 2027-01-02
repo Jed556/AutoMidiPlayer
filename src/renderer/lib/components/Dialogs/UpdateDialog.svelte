@@ -66,7 +66,7 @@
     <div class="footer-actions">
       <Button variant="ghost" onclick={openReleaseNotes}>
         <FluentIcon name="Open" size={13} />
-        <span>{t('dialogs.viewReleaseNotes')}</span>
+        <span class="link-text">{t('dialogs.viewReleaseNotes')}</span>
       </Button>
       <div class="footer-right">
         <Button variant="secondary" onclick={() => uiStore.closeDialog()}>{t('dialogs.remindLater')}</Button>

@@ -1,6 +1,14 @@
 export type RevealShape = { bar: Element; target: HTMLElement; from: DOMRect; to: DOMRect };
 export type DetailLayout = { host: HTMLElement; content: HTMLElement; startHeight: number; endHeight: number };
 
+/** Keep the final change on the last frame for every row, including sparse MIDI indices. */
+export function trackCounterValue(target: number, progress: number) {
+  if (!target || progress <= 0) return 0;
+  if (progress >= 1) return target;
+  const steps = Math.min(target, 8);
+  return Math.round(target * Math.floor(progress * steps) / steps);
+}
+
 /** Cards fade their opaque placeholder over the loaded song. The transparent
  * details list needs both layers to fade after the panel has resized. */
 export function playDiscoveryReveal(
@@ -19,7 +27,9 @@ export function playDiscoveryReveal(
       // A replacement song may supply a credit that the first one lacked.
       if (!to.width) continue;
     }
-    const dx = to.x - from.x;
+    // Details grow in from their respective column edges.
+    const rightAligned = details && target.dataset.shape === 'value';
+    const dx = rightAligned ? to.x + to.width - (from.x + from.width) : to.x - from.x;
     const dy = (to.y + to.height / 2) - (from.y + from.height / 2);
     if (!dx && !dy && from.width === to.width) continue;
     transforms.set(bar, bar.animate([

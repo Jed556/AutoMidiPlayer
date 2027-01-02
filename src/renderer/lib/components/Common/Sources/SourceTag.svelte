@@ -22,7 +22,7 @@
 {#snippet content()}
   {#if icon}<FluentIcon name={icon} {size} />{/if}
   {@render children?.()}
-  <span role={status ? 'status' : undefined}>{label}</span>
+  <span class={{ 'link-text': !!onopen }} role={status ? 'status' : undefined}>{label}</span>
 {/snippet}
 
 {#if onopen}
@@ -59,7 +59,6 @@
     margin: -2px 0;
     cursor: pointer;
   }
-  button:is(:hover, :focus-visible) > span { text-decoration: underline; text-underline-offset: 2px; }
   button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
   [data-tone="active"] { color: var(--accent-color); }
   [data-tone="warning"] { color: var(--warning-color, #e6a23b); }

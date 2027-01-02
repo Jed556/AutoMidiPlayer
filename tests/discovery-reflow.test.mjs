@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   createDiscoveryCellPool, discoveryAnchorShift, discoveryLayoutAt, discoveryRow,
   discoveryScrollBuffer, discoverySlide, rebaseDiscoveryLayout, retainDiscoveryRows,
@@ -147,6 +148,15 @@ test('wrap fragments are fully outside both gutters before their nodes disappear
       }
     }
   }
+});
+
+test('the title fade and action backdrop follow the hovered Discover card during wrapping', () => {
+  const card = readFileSync(new URL('../src/renderer/lib/components/Discovery/DiscoveryCard.svelte', import.meta.url), 'utf8');
+  const tint = card.match(/\.select:hover::before\s*\{[^}]*background:\s*([^;]+);/)?.[1];
+  const surface = card.match(/article:has\(\.select:hover\)\s*\{[^}]*--wrap-surface:\s*([^;]+);/)?.[1];
+  assert.ok(tint && surface?.includes(tint) && surface.includes('var(--card-bg)'), 'layer the hover tint over the base color');
+  assert.match(card, /article::after,\s*:global\(\.wrapping\) \.actions::before\s*\{[^}]*background:\s*var\(--wrap-surface,/);
+  assert.doesNotMatch(card, /(?:article::after|\.actions::before)\s*\{[^}]*background:\s*var\(--card-bg\)/);
 });
 
 test('wrapping positions the two edges without scaling artwork, labels or controls', () => {

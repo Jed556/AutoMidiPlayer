@@ -1,0 +1,34 @@
+/* Paint only the label, leaving adjacent icons and the control's background intact. */
+.link-text,
+.markdown-reader a {
+  min-width: 0;
+  text-decoration: none;
+  background: linear-gradient(currentColor, currentColor) left bottom / 0% 1px no-repeat;
+  /* Slice one continuous background across wrapped lines so easing never restarts. */
+  box-decoration-break: slice;
+  transition: background-size var(--transition-normal);
+}
+
+/* Compact controls use a line height of 1. Leave room for descenders. */
+.fluent-btn .link-text,
+.tag .link-text,
+.contributor-name.link-text {
+  padding-bottom: 2px;
+  margin-bottom: -2px;
+}
+
+:is(a, button):is(:hover, :focus-visible) .link-text,
+.markdown-reader a:is(:hover, :focus-visible) {
+  background-size: 100% 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .link-text, .markdown-reader a { transition: none; }
+}
+
+@media (forced-colors: active) {
+  :is(a, button):is(:hover, :focus-visible) .link-text,
+  .markdown-reader a:is(:hover, :focus-visible) {
+    text-decoration: underline;
+  }
+}

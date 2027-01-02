@@ -51,6 +51,15 @@
   }
 </script>
 
+{#snippet licenseLink(url: string)}
+  <div class="license-url-row">
+    <InlineLink href={url} class="license-link">
+      {url}
+      {#snippet trailing()}<FluentIcon name="Open" size={13} />{/snippet}
+    </InlineLink>
+  </div>
+{/snippet}
+
 <ContentDialog
   size="large"
   title={selectedLicense ? selectedLicense.name : t('dialogs.licensesTitle')}
@@ -79,23 +88,13 @@
   {#if selectedLicense}
     <div class="license-text-container">
       {#if selectedLicense.url}
-        <div class="license-url-row">
-          <InlineLink href={selectedLicense.url} class="license-link">
-            <span>{selectedLicense.url}</span>
-            <FluentIcon name="Open" size={13} />
-          </InlineLink>
-        </div>
+        {@render licenseLink(selectedLicense.url)}
       {/if}
       {#if selectedLicense.notice}
         <p class="license-notice">{selectedLicense.notice}</p>
       {/if}
       {#if selectedLicense.noticeUrl && selectedLicense.noticeUrl !== selectedLicense.url}
-        <div class="license-url-row">
-          <InlineLink href={selectedLicense.noticeUrl} class="license-link">
-            <span>{selectedLicense.noticeUrl}</span>
-            <FluentIcon name="Open" size={13} />
-          </InlineLink>
-        </div>
+        {@render licenseLink(selectedLicense.noticeUrl)}
       {/if}
       {#if selectedLicense.licenseText}<pre class="license-pre">{selectedLicense.licenseText}</pre>{/if}
     </div>

@@ -525,6 +525,89 @@ fn matching_uses_priority_per_field_without_confusing_metadata_with_download_ori
 }
 
 #[test]
+fn discovery_tracks_prefer_registered_files_and_preserve_playable_track_indices() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let db = amp_core::LibraryDatabase::new(Some(root.join("library.db"))).unwrap();
+    let mut s = fixture_source();
+    s.shared_midi = false;
+    s.endpoints.remove("preview");
+    let id = "part/1";
+    let cache = media_cache_path(root, &s, id).unwrap();
+    let preview = b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0\0\x0c\0\x90\x3c\x50\x60\x80\x3c\0\0\xff\x2f\0";
+    write_atomic(&cache, preview).unwrap();
+    let read = || tauri::async_runtime::block_on(discovery_item_tracks(root, &db, &s, id, false))
+        .unwrap().unwrap();
+    assert_eq!(read()[0].index, 0);
+    assert!(db.discovery_downloads(&root.join("MIDIs")).unwrap().is_empty());
+
+    // A conductor track and two single notes in a user-selected download folder.
+    let saved = root.join("music/test.mid");
+    let bytes = b"MThd\0\0\0\x06\0\x01\0\x03\0\x60\
+        MTrk\0\0\0\x04\0\xff\x2f\0\
+        MTrk\0\0\0\x17\0\xff\x03\x04Solo\0\xc1\x28\0\x91\x3c\x50\x60\x81\x3c\0\0\xff\x2f\0\
+        MTrk\0\0\0\x0c\0\x99\x24\x50\x60\x89\x24\0\0\xff\x2f\0";
+    fs::create_dir(root.join("music")).unwrap();
+    db.publish_discovery_download(&saved.to_string_lossy(), &s.id, id, || fs::write(&saved, bytes))
+        .unwrap();
+    assert_eq!(serde_json::to_value(read()).unwrap(), json!([
+        {"index":1, "name":"Solo", "instrumentName":"Violin", "channel":1, "programId":40, "noteCount":1},
+        {"index":2, "name":"Track 3", "instrumentName":"Standard Drum Kit", "channel":9, "programId":null, "noteCount":1}
+    ]));
+    assert!(db.get_all_songs().unwrap().is_empty());
+    assert_eq!(fs::read(cache).unwrap(), preview);
+}
+
+#[test]
+fn discovery_tracks_respect_media_availability_and_account_boundaries() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let db = amp_core::LibraryDatabase::new(Some(root.join("library.db"))).unwrap();
+    let mut s = fixture_source();
+    // An attempt to fetch this endpoint would fail origin validation before any request.
+    s.endpoints.insert("preview".into(), "//other.example".into());
+    let read = |s: &Source, id: &str, can_preview| {
+        tauri::async_runtime::block_on(discovery_item_tracks(root, &db, s, id, can_preview))
+    };
+    assert!(read(&s, "", false).is_err());
+    assert!(read(&s, &"x".repeat(513), false).is_err());
+    assert!(read(&s, "missing", false).unwrap().is_none());
+    let cache = media_cache_path(root, &s, "test").unwrap();
+    write_atomic(&cache, b"MThd").unwrap();
+    assert!(read(&s, "test", false).unwrap().is_none());
+    s.endpoints.remove("preview");
+    assert!(read(&s, "test", true).unwrap().is_none());
+    write_atomic(&cache, b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0\0\x04\0\xff\x2f\0").unwrap();
+    assert!(read(&s, "test", false).unwrap().unwrap().is_empty());
+    s.auth = Some(serde_json::from_value(json!({"cookieName":"__Host-test","status":"/account"})).unwrap());
+    assert!(read(&s, "test", false).unwrap().is_none());
+    s.auth = None;
+    s.unsupported_auth = true;
+    s.endpoints.insert("preview".into(), "//other.example".into());
+    assert!(read(&s, "test", true).unwrap().is_none());
+}
+
+#[test]
+fn preview_track_count_matches_playable_discovery_tracks() {
+    // Conductor, zero-velocity release, two notes on one track, then percussion.
+    let bytes = b"MThd\0\0\0\x06\0\x01\0\x04\0\x60\
+        MTrk\0\0\0\x04\0\xff\x2f\0\
+        MTrk\0\0\0\x08\0\x90\x3c\0\0\xff\x2f\0\
+        MTrk\0\0\0\x14\0\x90\x3c\x50\0\x90\x40\x50\x60\x80\x3c\0\0\x80\x40\0\0\xff\x2f\0\
+        MTrk\0\0\0\x0c\0\x99\x24\x50\x60\x89\x24\0\0\xff\x2f\0";
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("tracks.mid");
+    fs::write(&path, bytes).unwrap();
+    let font = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/soundfonts/GeneralUser GS.sf2");
+    let preview = open_preview(&path, &font);
+    assert_eq!(preview.track_count(), 2);
+    assert_eq!(
+        preview.track_count(),
+        midi_tracks(bytes).unwrap().iter().filter(|t| t.note_count > 0).count()
+    );
+}
+
+#[test]
 fn cached_midi_supports_offline_preview_and_flat_download() {
     let temp = tempfile::tempdir().unwrap();
     let s = &fixture_source();

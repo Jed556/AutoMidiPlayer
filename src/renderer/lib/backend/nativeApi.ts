@@ -529,6 +529,7 @@ export function createAppApi(): AppWindowApi {
         return { ...discoveryPage(data), stale, endpoints };
       },
       details: async (sourceId, id) => discoveryItem((await invokeTauri<{ data: unknown }>('Discovery', 'discovery_catalog', { sourceId, query: '', itemId: id })).data),
+      tracks: (sourceId, id, canPreview) => invokeTauri('Discovery', 'discovery_tracks', { sourceId, id, canPreview }),
       image: async (sourceId, url) => {
         const path = await invokeTauri<string>('Discovery', 'discovery_image', { sourceId, url });
         if (!convertFileSrcFn) {

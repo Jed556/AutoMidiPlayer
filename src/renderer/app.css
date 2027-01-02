@@ -1,5 +1,6 @@
 @import './lib/styles/ghostButtons.css';
 @import './lib/styles/artworkSweep.css';
+@import './lib/styles/linkText.css';
 
 @property --header-gradient-color {
   syntax: '<color>';

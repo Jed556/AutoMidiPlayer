@@ -31,7 +31,9 @@
 <div class="source-link-row" dir="ltr">
   <button type="button" class="source-link" onclick={() => void useUrl(false)}
     {@attach tooltip(() => t('settings.openSourceUrl'))}>
-    <OverflowText text={url} hoverBehavior="bounce" hoverTarget=".source-link" showTooltip={false} />
+    <span class="link-text">
+      <OverflowText text={url} hoverBehavior="bounce" hoverTarget=".source-link" showTooltip={false} />
+    </span>
   </button>
   <Button variant="ghost" size="icon" class="copy-link-btn" colorMode={copied ? 'accent' : 'default'}
     icon={copied ? 'Checkmark' : 'Copy'} iconSize={13}
@@ -63,11 +65,10 @@
     border-radius: 4px;
     transition: color var(--transition-fast);
   }
+  .link-text { display: block; }
   .source-link:hover,
   .source-link:focus-visible {
     color: var(--text-primary);
-    text-decoration: underline;
-    text-underline-offset: 2px;
   }
   .source-link:focus-visible {
     outline: none;

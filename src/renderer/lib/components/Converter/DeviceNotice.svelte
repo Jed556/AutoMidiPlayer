@@ -8,6 +8,7 @@
   import Checkbox from '../Common/Checkbox.svelte';
   import InlineLink from '../Common/InlineLink.svelte';
   import ContentDialog from '../Dialogs/ContentDialog.svelte';
+  import SettingsPathText from '../Text/SettingsPathText.svelte';
   import ModelRequirements from './ModelRequirements.svelte';
 
   let panel: HTMLDivElement;
@@ -24,7 +25,7 @@
     in:dialogScaleIn out:dialogScaleOut>
     <ContentDialog title={t('converter.localTranscription')} icon="Info" showCloseButton={false}>
       <p id="device-notice-description">
-        {beforeLink}<InlineLink onclick={() => converter.openSettings()}>{t('converter.settings')}</InlineLink>{afterLink}
+        <SettingsPathText text={beforeLink} /><InlineLink onclick={() => converter.openSettings()}>{t('converter.settings')}</InlineLink><SettingsPathText text={afterLink} />
       </p>
       <ModelRequirements />
       {#snippet footerStart()}

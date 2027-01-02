@@ -145,13 +145,7 @@
 
   .markdown-reader :global(a) {
     color: var(--accent);
-    text-decoration: none;
     font-weight: 500;
-    transition: color var(--transition-fast);
-  }
-
-  .markdown-reader :global(a:hover) {
-    text-decoration: underline;
   }
 
   .markdown-reader :global(strong) {

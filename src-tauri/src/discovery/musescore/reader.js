@@ -94,7 +94,7 @@ export default function createReader(fetchImpl, libreScore) {
     // Both actions can be requested for any interactive score. Resolve the
     // MIDI on demand instead of inferring availability from catalog labels.
     return { id, title, artwork, details, tags: names(score.tags), instruments: names(score.instruments),
-      canPreview: true, canDownload: true };
+      cardTags: ['downloads', 'tracks'], canPreview: true, canDownload: true };
   }
 
   async function list(page = 0, q = '', field = null, timeout = 12000) {

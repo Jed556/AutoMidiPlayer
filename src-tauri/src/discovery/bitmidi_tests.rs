@@ -10,6 +10,7 @@ fn device_page_and_details_use_the_hosted_item_format_and_pinned_links() {
     let item = &page["items"][0];
     assert_eq!(item["artwork"], "https://bitmidi.com/img/covers/zelda.jpg");
     assert_eq!(item["title"], "A - Song");
+    assert_eq!(item["cardTags"], json!(["plays", "tracks"]));
     assert_eq!(item["details"][1]["value"], "0");
     assert_eq!(item["details"][2]["value"], "2018-07-13");
     assert_eq!(item["canPreview"], true);

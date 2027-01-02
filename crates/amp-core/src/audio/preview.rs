@@ -2,7 +2,7 @@ use super::font_stack::FontStack;
 use super::normalization::VolumeNormalizer;
 use super::synth::{BLOCK_SIZE, SAMPLE_RATE};
 use crate::midi::TempoMap;
-use midly::{live::LiveEvent, MetaMessage, Smf, Timing, TrackEventKind};
+use midly::{live::LiveEvent, MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
 use rustysynth::{SoundFont, SynthesizerSettings};
 use std::sync::Arc;
 
@@ -16,6 +16,7 @@ pub struct MidiPreview {
     stack: FontStack,
     normalizer: VolumeNormalizer,
     messages: Vec<Message>,
+    track_count: usize,
     next: usize,
     frame: u64,
     end: u64,
@@ -35,13 +36,16 @@ impl MidiPreview {
         }
         let mut tempos = Vec::new();
         let mut events = Vec::new();
+        let mut track_count = 0;
         let mut last_tick = 0;
         for track in smf.tracks {
             let mut tick = 0;
+            let mut has_notes = false;
             for event in track {
                 tick += u64::from(event.delta.as_int());
                 match event.kind {
                     TrackEventKind::Midi { channel, message } => {
+                        has_notes |= matches!(message, MidiMessage::NoteOn { vel, .. } if vel.as_int() > 0);
                         let mut data = [0; 3];
                         LiveEvent::Midi { channel, message }
                             .write_std(&mut data[..])
@@ -54,6 +58,7 @@ impl MidiPreview {
                     _ => {}
                 }
             }
+            track_count += usize::from(has_notes);
             last_tick = last_tick.max(tick);
         }
         let tempo_map = TempoMap::new(ppqn.as_int(), &tempos);
@@ -73,10 +78,16 @@ impl MidiPreview {
             stack: FontStack::new(fonts, &SynthesizerSettings::new(SAMPLE_RATE as i32))?,
             normalizer: VolumeNormalizer::new(SAMPLE_RATE, normalize),
             messages,
+            track_count,
             next: 0,
             frame: 0,
             end: frame_at(last_tick) + u64::from(SAMPLE_RATE / 2),
         })
+    }
+
+    /// Tracks with at least one note, excluding conductor and controller-only tracks.
+    pub fn track_count(&self) -> usize {
+        self.track_count
     }
 
     /// Total rendered length, including the release tail.

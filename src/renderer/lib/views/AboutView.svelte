@@ -102,7 +102,7 @@
               onclick={() => uiStore.openDialog('releaseNotes')}
             >
               <FluentIcon name={item.icon} size={18} class="btn-icon" />
-              <span class="btn-text">{item.name}</span>
+              <span class="btn-text"><span class="link-text">{item.name}</span></span>
             </button>
           {:else}
             <a
@@ -113,7 +113,7 @@
               class="action-button"
             >
               <FluentIcon name={item.icon} size={18} class="btn-icon" />
-              <span class="btn-text">{item.name}</span>
+              <span class="btn-text"><span class="link-text">{item.name}</span></span>
             </a>
           {/if}
         {/each}
@@ -150,7 +150,7 @@
               {/if}
             </div>
             <div class="name-reveal">
-              <span class="contributor-name">{person.name}</span>
+              <span class="contributor-name link-text">{person.name}</span>
             </div>
           </a>
         {/each}
@@ -392,7 +392,7 @@
                 margin 0.25s cubic-bezier(0.645, 0.045, 0.355, 1);
   }
 
-  .contributor-pill:hover .name-reveal {
+  .contributor-pill:is(:hover, :focus-visible) .name-reveal {
     max-width: 140px;
     opacity: 1;
     margin: 0 12px;
