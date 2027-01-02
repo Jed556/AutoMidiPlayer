@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { untrack } from 'svelte';
 import { Tween } from 'svelte/motion';
@@ -15,6 +16,21 @@ function t(key, values = {}) {
 
 function model(id, name, details = {}) {
   return { entry: { id, name, bytes: 4096 }, ...details };
+}
+
+// Read rendered text nodes only. Error details also appear in aria-label attributes.
+function modelListText(html) {
+  const rows = [];
+  function textContent(node) {
+    if (node.type === 'Text') return node.data.trim();
+    if (node.type !== 'RegularElement') return '';
+    const text = node.fragment.nodes.map(textContent).filter(Boolean).join(' ');
+    const classes = node.attributes.find(attr => attr.name === 'class')?.value[0]?.data;
+    if (classes?.split(/\s+/).includes('source-tags')) rows.push(text);
+    return text;
+  }
+  const text = parse(html, { modern: true }).fragment.nodes.map(textContent).join(' ');
+  return { rows, text };
 }
 
 function settings(models, sources = [], hidden = [], artwork = {}) {
@@ -93,22 +109,22 @@ test('Settings identifies official models by origin and lets users show a hidden
 test('model errors share the status tags and expose full details outside the row text', () => {
   const incompatible = 'Incompatible muscriptor model catalog.';
   const http = 'Catalog update unavailable (HTTP 404).';
+  const missing = 'Instruments > Keys: Missing file';
   const { html, issues, actions } = settings([
     model('medium', 'MuScriptor Medium', {
       official: { error: incompatible }, installed: { model: { bytes: 618442496 } },
     }),
     model('dettato', 'dettato', { official: { error: http }, inUse: true }),
-    model('local:demo:keys', 'Keys', { local: { source: 'local:demo', error: 'Missing file' } }),
+    model('local:demo:keys', 'Keys', { local: { source: 'local:demo', error: missing } }),
   ]);
-  const rows = [...html.matchAll(/<div class="source-tags[^"]*">([\s\S]*?)<\/div>/g)]
-    .map(match => match[1].replace(/<[^>]*>/g, ''));
+  const { rows, text } = modelListText(html);
   assert.equal(rows.length, 3);
   assert.match(rows[0], /Official.*618 MB.*Installed.*Incompatible/);
   assert.match(rows[1], /Official.*In use by a draft.*HTTP 404/);
   assert.match(rows[2], /Custom.*Unavailable/);
-  assert.doesNotMatch(html.replace(/<[^>]*>/g, ''), /Using the saved catalog|Missing file|Catalog update unavailable|muscriptor model catalog/);
+  assert.doesNotMatch(text, /Using the saved catalog|Missing file|Catalog update unavailable|muscriptor model catalog/);
   assert.deepEqual(issues.map(issue => issue.title), [
-    `Using the saved catalog · ${incompatible}`, `Using the saved catalog · ${http}`, 'Source unavailable · Missing file',
+    `Using the saved catalog · ${incompatible}`, `Using the saved catalog · ${http}`, `Source unavailable · ${missing}`,
   ]);
   assert.ok(issues.every(issue => issue.status && issue.icon === 'ErrorCircle' && issue.actionLabel.includes(issue.title)));
   issues[1].onopen();
