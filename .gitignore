@@ -2,6 +2,7 @@ node_modules
 target/
 dist
 .vite
+.env.local
 *.log
 src-tauri/resources/docs/
 src-tauri/binaries/amp-muscriptor-*

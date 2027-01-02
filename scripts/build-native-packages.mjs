@@ -1,8 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { unlink } from 'node:fs/promises';
+import { readFile, unlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseEnv } from 'node:util';
 import { releaseEnvironment, verifyNativeBuild } from './release-paths.mjs';
 import { probeWorker, stagedWorker } from './transcriber-package.mjs';
 
@@ -83,20 +84,43 @@ json.dump({"images": [{
   }
 }
 
+async function localVerificationKeys(cwd) {
+  try {
+    const local = parseEnv(await readFile(resolve(cwd, '.env.local'), 'utf8'));
+    return {
+      updater: local.AMP_UPDATER_PUBLIC_KEY?.trim(),
+      models: local.AMP_MODEL_PUBLIC_KEYS?.trim(),
+    };
+  } catch (error) {
+    if (error.code === 'ENOENT') return {};
+    throw error;
+  }
+}
+
 export async function buildNativePackages(args, {
   platform = process.platform, cwd = process.cwd(), run = runCommand,
-  cleanup = cleanupDmgImages, log = console.error, verify = verifyNativeBuild,
+  cleanup = cleanupDmgImages, log = console.error, verify = verifyNativeBuild, env = process.env,
 } = {}) {
   const cli = resolve(cwd, 'node_modules/@tauri-apps/cli/tauri.js');
   const separator = args.indexOf('--');
   const bundleArgs = separator === -1 ? args : args.slice(0, separator);
   const targetIndex = bundleArgs.indexOf('--target');
   const target = targetIndex === -1
-    ? bundleArgs.find(arg => arg.startsWith('--target='))?.slice('--target='.length) ?? process.env.CARGO_BUILD_TARGET
+    ? bundleArgs.find(arg => arg.startsWith('--target='))?.slice('--target='.length) ?? env.CARGO_BUILD_TARGET
     : bundleArgs[targetIndex + 1];
   const debug = bundleArgs.includes('--debug') || bundleArgs.includes('-d');
-  const env = debug ? process.env : releaseEnvironment(cwd);
-  let result = await run(process.execPath, [cli, 'build', ...args], env);
+  const defaults = [];
+  if (!debug) {
+    const local = await localVerificationKeys(cwd);
+    // Tauri merges configs in order. A caller's updater config must still take
+    // precedence over the default, and Rust prioritizes an explicit env key.
+    if (local.updater && env.AMP_UPDATER_PUBLIC_KEY === undefined) {
+      defaults.push('--config', JSON.stringify({ plugins: { updater: { pubkey: local.updater } } }));
+    }
+    env = releaseEnvironment(cwd, env);
+    if (local.models) env.AMP_MODEL_PUBLIC_KEYS ??= local.models;
+  }
+  let result = await run(process.execPath, [cli, 'build', ...defaults, ...args], env);
   for (let attempt = 2; attempt <= 3; attempt++) {
     if (result.status === 0 || platform !== 'darwin' || !macTargets.has(target)
       || !result.output.includes('bundle_dmg.sh')
@@ -105,7 +129,7 @@ export async function buildNativePackages(args, {
     await cleanup(cwd, target);
     // Packaging reuses the compiled binary. Cargo's --locked belongs to build,
     // while Tauri still handles app signing, DMG signing and updater archives.
-    result = await run(process.execPath, [cli, 'bundle', ...bundleArgs], env);
+    result = await run(process.execPath, [cli, 'bundle', ...defaults, ...bundleArgs], env);
   }
   if (result.status === 0 && !debug) await verify(cwd, bundleArgs, target);
   return result.status ?? 1;

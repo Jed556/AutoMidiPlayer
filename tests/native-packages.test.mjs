@@ -13,11 +13,80 @@ const cwd = resolve('native package fixture');
 const args = ['--target', target, '--bundles', 'app,dmg', '--config', 'dist/release-config.json', '--', '--locked'];
 const quiet = () => {};
 
+function buildFixture(t, localEnv) {
+  const dir = mkdtempSync(join(tmpdir(), 'amp-build-keys-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  if (localEnv !== undefined) writeFileSync(join(dir, '.env.local'), localEnv);
+  return dir;
+}
+
+const localKeys = [
+  'AMP_UPDATER_PUBLIC_KEY=local-updater',
+  'AMP_MODEL_PUBLIC_KEYS=publisher-one,publisher-two',
+  'TAURI_SIGNING_PRIVATE_KEY=ignored',
+  'VITE_UNRELATED=ignored',
+].join('\r\n');
+
+async function captureBuild(cwd, args, env = {}) {
+  let captured;
+  await buildNativePackages(args, {
+    cwd, env, verify: quiet,
+    run: async (_command, commandArgs, buildEnv) => {
+      captured = { args: commandArgs.slice(2), env: buildEnv };
+      return { status: 0, output: '' };
+    },
+  });
+  return captured;
+}
+
+test('a fresh clone builds without a local key file', async t => {
+  const build = await captureBuild(buildFixture(t), args);
+  assert.deepEqual(build.args, args);
+  assert.equal(build.env.AMP_UPDATER_PUBLIC_KEY, undefined);
+  assert.equal(build.env.AMP_MODEL_PUBLIC_KEYS, undefined);
+});
+
+test('desktop and portable builds read only the public verification keys from .env.local', async t => {
+  const dir = buildFixture(t, localKeys);
+  for (const options of [[], ['--no-bundle', '--config', 'src-tauri/tauri.portable.conf.json']]) {
+    const { env, args } = await captureBuild(dir, options);
+    assert.equal(env.AMP_UPDATER_PUBLIC_KEY, undefined);
+    assert.equal(args[0], '--config');
+    assert.deepEqual(JSON.parse(args[1]), { plugins: { updater: { pubkey: 'local-updater' } } });
+    assert.deepEqual(args.slice(2), options);
+    assert.equal(env.AMP_MODEL_PUBLIC_KEYS, 'publisher-one,publisher-two');
+    assert.equal(env.TAURI_SIGNING_PRIVATE_KEY, undefined);
+    assert.equal(env.VITE_UNRELATED, undefined);
+  }
+});
+
+test('environment keys override .env.local independently and explicit Tauri configs come last', async t => {
+  const dir = buildFixture(t, localKeys);
+  const updater = await captureBuild(dir, args, { AMP_UPDATER_PUBLIC_KEY: 'custom updater' });
+  assert.deepEqual(updater.args, args);
+  assert.equal(updater.env.AMP_UPDATER_PUBLIC_KEY, 'custom updater');
+  assert.equal(updater.env.AMP_MODEL_PUBLIC_KEYS, 'publisher-one,publisher-two');
+
+  const config = ['--config', JSON.stringify({ plugins: { updater: { pubkey: 'config updater' } } })];
+  const models = await captureBuild(dir, config, { AMP_MODEL_PUBLIC_KEYS: 'only this publisher' });
+  assert.equal(models.env.AMP_MODEL_PUBLIC_KEYS, 'only this publisher');
+  assert.equal(models.env.AMP_UPDATER_PUBLIC_KEY, undefined);
+  assert.equal(JSON.parse(models.args[1]).plugins.updater.pubkey, 'local-updater');
+  assert.deepEqual(models.args.slice(2), config);
+});
+
+test('debug builds ignore .env.local and keep their own trust settings', async t => {
+  const dir = buildFixture(t, localKeys);
+  const overrides = { AMP_UPDATER_PUBLIC_KEY: 'custom updater', AMP_MODEL_PUBLIC_KEYS: 'only this publisher' };
+  assert.deepEqual(await captureBuild(dir, ['--debug']), { args: ['--debug'], env: {} });
+  assert.deepEqual(await captureBuild(dir, ['-d'], overrides), { args: ['-d'], env: overrides });
+});
+
 test('successful native builds preserve all original arguments and skip recovery', async () => {
   const calls = [];
   const checks = [];
   const status = await buildNativePackages(args, {
-    platform: 'darwin', cwd, log: quiet,
+    platform: 'darwin', cwd, log: quiet, env: { AMP_UPDATER_PUBLIC_KEY: 'explicit updater' },
     verify: async (...params) => checks.push(params),
     run: async (command, commandArgs, env) => {
       assert.ok(env.CARGO_ENCODED_RUSTFLAGS.includes('--remap-path-prefix='));
@@ -34,18 +103,20 @@ test('successful native builds preserve all original arguments and skip recovery
   assert.deepEqual(calls[0][1].slice(1), ['build', ...args]);
 });
 
-test('busy DMG recovery reuses compiled binaries and preserves target, bundle and signing config arguments', async () => {
+test('busy DMG recovery reuses compiled binaries and preserves target, bundle and signing config arguments', async t => {
+  const cwd = buildFixture(t, localKeys);
   for (const architecture of ['x86_64-apple-darwin', 'aarch64-apple-darwin']) {
     const original = ['--target', architecture, '--bundles', 'app,dmg', '--config', 'dist/release-config.json', '--config', 'signing config.json', '--', '--locked'];
     const calls = [];
     const events = [];
-    const run = async (command, commandArgs) => {
+    const run = async (command, commandArgs, env) => {
+      assert.equal(env.AMP_MODEL_PUBLIC_KEYS, 'publisher-one,publisher-two');
       calls.push([command, commandArgs]);
       events.push(commandArgs[1]);
       return calls.length === 1 ? { status: 16, output: busy } : { status: 0, output: 'Bundled' };
     };
     const status = await buildNativePackages(original, {
-      platform: 'darwin', cwd, run, log: quiet,
+      platform: 'darwin', cwd, run, log: quiet, env: {},
       verify: async () => events.push('verify'),
       cleanup: async (...received) => {
         assert.deepEqual(received, [cwd, architecture]);
@@ -54,10 +125,13 @@ test('busy DMG recovery reuses compiled binaries and preserves target, bundle an
     });
     assert.equal(status, 0);
     assert.deepEqual(events, ['build', 'cleanup', 'bundle', 'verify']);
-    assert.deepEqual(calls[0][1].slice(1), ['build', ...original]);
+    const defaults = calls[0][1].slice(2, 4);
+    assert.equal(defaults[0], '--config');
+    assert.equal(JSON.parse(defaults[1]).plugins.updater.pubkey, 'local-updater');
+    assert.deepEqual(calls[0][1].slice(1), ['build', ...defaults, ...original]);
     assert.equal(calls[1][0], calls[0][0]);
     assert.equal(calls[1][1][0], calls[0][1][0]);
-    assert.deepEqual(calls[1][1].slice(1), ['bundle', ...original.slice(0, original.indexOf('--'))]);
+    assert.deepEqual(calls[1][1].slice(1), ['bundle', ...defaults, ...original.slice(0, original.indexOf('--'))]);
   }
 });
 

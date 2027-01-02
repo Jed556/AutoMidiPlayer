@@ -23,7 +23,11 @@ Start from [amp-model-template](https://github.com/Jed556/amp-model-template). R
 
 Keep the bundled [MuScriptor](src-tauri/src/converter/models/muscriptor-manifest.json) and [dettato](src-tauri/src/converter/models/dettato-manifest.json) catalogs in sync with the offline manifests from their respective add-on repositories. Check the requested PCM rate, instrument selection, capabilities, weight URLs, sizes and hashes. In each repository, generate its offline manifest with `npm run build` and build its worker with `npm run build:workers`, then run `node scripts/stage-model-addons.mjs` here to test a local build. The [verification guide](native/transcriber/VERIFICATION.md#native-model-packages) covers installation, switching engines and offline use.
 
-The model release signs each platform worker. Supply the trusted publishers’ public keys to the AMP build in `AMP_MODEL_PUBLIC_KEYS` as comma-separated base64 values. Keep signing keys in the model publisher's release environment. Keep weights and worker ZIPs out of source control and desktop archives. The desktop package still bundles a MuScriptor fallback for linked GGUF files and older installations. When updating a model, engine or native dependency, update its pin and the manual entries in [the consolidated notices](THIRD-PARTY-LICENSES.md), regenerate the file and review the changes in **About → Licenses**.
+The model release signs each platform worker. To verify app updates and signed model workers in local builds, create a Git-ignored `.env.local` at the repository root. Set `AMP_UPDATER_PUBLIC_KEY` to the Tauri updater public key and `AMP_MODEL_PUBLIC_KEYS` to the comma-separated base64 public keys of trusted model publishers. Keep private signing keys in the corresponding release environments.
+
+`pnpm build` and `pnpm build:portable` embed these public keys. Shell and GitHub Actions variables take precedence over the file. Both commands still work without it, but builds without verification keys cannot verify the corresponding downloads.
+
+Keep weights and worker ZIPs out of source control and desktop archives. The desktop package still bundles a MuScriptor fallback for linked GGUF files and older installations. When updating a model, engine or native dependency, update its pin and the manual entries in [the consolidated notices](THIRD-PARTY-LICENSES.md), regenerate the file and review the changes in **About → Licenses**.
 
 ## Source manifest versions
 
