@@ -11,6 +11,7 @@
   import RefreshIcon from './RefreshIcon.svelte';
   import SaveIcon from './SaveIcon.svelte';
   import TransposeIcon from './TransposeIcon.svelte';
+  import VisibilityIcon from './VisibilityIcon.svelte';
   import VolumeIcon from './VolumeIcon.svelte';
   import SpeedIcon from './SpeedIcon.svelte';
   import HeadphonesIcon from './HeadphonesIcon.svelte';
@@ -32,6 +33,7 @@
     hovered?: boolean;
     maximized?: boolean;
     playing?: boolean;
+    visible?: boolean;
     isDark?: boolean;
     class?: string;
     style?: string;
@@ -52,6 +54,7 @@
     hovered,
     maximized = false,
     playing,
+    visible,
     isDark,
     class: className = '',
     style = '',
@@ -241,6 +244,9 @@
   <NextIcon previous={base === 'Previous'} {trigger} {size} class={className} {style} {title} {duration} />
 {:else if base === 'PlugConnected' || base === 'PlugDisconnected'}
   <PlugIcon connected={base === 'PlugConnected'} filled={isExplicitFilled}
+    {size} class={className} {style} {title} {duration} />
+{:else if base === 'Eye' || base === 'EyeOff' || base === 'Visibility'}
+  <VisibilityIcon visible={visible ?? base !== 'EyeOff'} filled={isExplicitFilled}
     {size} class={className} {style} {title} {duration} />
 {:else if (loading !== undefined || trigger !== undefined) && isRefreshVariant}
   <RefreshIcon loading={loading ?? false} {trigger} {size} class={className} {style} {title} {duration} />

@@ -7,7 +7,7 @@
 <Button
   variant="ghost"
   size="icon"
-  icon="Eye"
+  icon={uiStore.showEmptyTracks ? 'Eye' : 'EyeOff'}
   iconSize={18}
   active={uiStore.showEmptyTracks}
   pressed={uiStore.showEmptyTracks}

@@ -4,6 +4,11 @@ import { readFileSync } from 'node:fs';
 import { folderBackMaskHeight, folderCover, folderLink, folderLinkPulse } from '../src/renderer/lib/components/Icons/folderMotion.ts';
 import { paperFlight, paperPosition } from '../src/renderer/lib/components/Icons/deleteMotion.ts';
 import { compile } from 'svelte/compiler';
+import { render } from 'svelte/server';
+import { untrack } from 'svelte';
+import { Tween } from 'svelte/motion';
+import { ICONS } from '../src/renderer/lib/components/Icons/iconData.ts';
+import { loadControl } from './svelte-harness.mjs';
 import { leftPath, rightPath, playSlices, pauseSlices, shapePath, waitingBar } from '../src/renderer/lib/components/Icons/playPauseMotion.ts';
 import { downloadMotion } from '../src/renderer/lib/components/Icons/downloadMotion.ts';
 import { saveMotion } from '../src/renderer/lib/components/Icons/saveMotion.ts';
@@ -320,4 +325,54 @@ test('the visibility eye finishes blinking before drawing a short upper-right to
   }
   assert.equal(visibilityMotion(1).opacity, 1);
   assert.deepEqual(numbers(visibilityMotion(1).stroke), [19.5, 4.5, 4.5, 19.5]);
+});
+
+test('FluentIcon and EmptyTracksToggle share the animated visibility eye across Eye and EyeOff', () => {
+  const seen = [];
+  const VisibilityIcon = loadControl('Icons/VisibilityIcon.svelte', { Tween, untrack, visibilityMotion });
+  const FluentIcon = loadControl('Icons/FluentIcon.svelte', {
+    ICONS,
+    VisibilityIcon(payload, props) {
+      seen.push(props);
+      VisibilityIcon(payload, props);
+    },
+  });
+
+  const eyeHtml = render(FluentIcon, { props: { name: 'Eye', size: 12 } }).body;
+  const offHtml = render(FluentIcon, { props: { name: 'EyeOff', size: 18 } }).body;
+  const filledHtml = render(FluentIcon, { props: { name: 'EyeFilled', size: 24 } }).body;
+
+  assert.deepEqual(
+    seen.map(({ visible, filled, size }) => ({ visible, filled, size })),
+    [
+      { visible: true, filled: false, size: 12 },
+      { visible: false, filled: false, size: 18 },
+      { visible: true, filled: true, size: 24 },
+    ]
+  );
+  assert.match(eyeHtml, /<circle cx="12" cy="12" r="3.26"/);
+  assert.match(eyeHtml, /opacity="0"/);
+  assert.match(offHtml, /opacity="1"/);
+  assert.match(filledHtml, /fill-rule="evenodd"/);
+
+  const uiStore = { showEmptyTracks: false };
+  let buttonProps;
+  const RealButton = loadControl('Common/Button.svelte', { FluentIcon, tooltip: () => () => {} });
+  const EmptyTracksToggle = loadControl('Tracks/EmptyTracksToggle.svelte', {
+    uiStore,
+    t: key => key,
+    Button(payload, props) {
+      buttonProps = props;
+      RealButton(payload, props);
+    },
+  });
+
+  assert.match(render(EmptyTracksToggle).body, /opacity="1"/);
+  assert.equal(buttonProps.icon, 'EyeOff');
+  assert.equal(buttonProps.pressed, false);
+
+  buttonProps.onclick();
+  assert.match(render(EmptyTracksToggle).body, /opacity="0"/);
+  assert.equal(buttonProps.icon, 'Eye');
+  assert.equal(buttonProps.pressed, true);
 });

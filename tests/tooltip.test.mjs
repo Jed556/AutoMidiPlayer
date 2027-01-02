@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { compileModule } from 'svelte/compiler';
+import { compile, compileModule } from 'svelte/compiler';
 import * as svelte from 'svelte/internal/client';
 import { elementByClass, loadControl } from './svelte-harness.mjs';
 import { render } from 'svelte/server';
 import { tooltipRevealFrames } from '../src/renderer/lib/utils/textSweep.ts';
+import { enUS } from '../src/renderer/lib/i18n/locales/en-US.ts';
+import { zhCN } from '../src/renderer/lib/i18n/locales/zh-CN.ts';
 
 let harnessId = 0;
 
@@ -539,4 +541,63 @@ test('dropdowns keep descriptive help and respect an explicit tooltip opt-out', 
   const quiet = dropdownLabels({ ...props, showTooltips: false });
   assert.doesNotMatch(quiet.html, /data-tooltip="Choose a channel"/);
   assert.ok(quiet.labels.every(([, tooltip]) => !tooltip));
+});
+
+test('TooltipHost formats localized WIP tooltips with a centered secondary row and cone icon', () => {
+  const filename = 'TooltipHost.svelte';
+  const source = readFileSync(new URL('../src/renderer/lib/components/Feedback/' + filename, import.meta.url), 'utf8');
+  const { warnings } = compile(source, { filename, generate: 'client', css: 'external' });
+  assert.deepEqual(warnings.filter(w => w.code === 'css_unused_selector'), []);
+
+  const renderTooltip = (locale, text) => {
+    const icons = [];
+    const tooltipManager = {
+      isRendered: true,
+      isVisible: true,
+      coords: { top: 100, left: 100, actualPosition: 'top' },
+      options: { text },
+      contentRevision: 0,
+      morphContent: false,
+      registerTooltipElement() {},
+    };
+    const TooltipHost = loadControl('Feedback/TooltipHost.svelte', {
+      onMount() {},
+      onDestroy() {},
+      tick: async () => {},
+      untrack: fn => fn(),
+      fromAction: () => () => {},
+      portal: () => () => {},
+      tooltipManager,
+      animationStore: { durationMs: 0 },
+      t: key => key.split('.').reduce((value, part) => value[part], locale),
+      createFrameResizeObserver: () => ({ observe() {}, disconnect() {} }),
+      animateTextSweep: () => [],
+      tooltipRevealFrames: () => [],
+      FluentIcon(renderer, props) {
+        icons.push(props);
+        renderer.push(`<i data-icon="${props.name}" data-size="${props.size}" class="${props.class}"></i>`);
+      },
+      PedalIcon() {},
+      SettingsPathText() {},
+    });
+    return { html: render(TooltipHost).body, icons };
+  };
+
+  for (const locale of [enUS, zhCN]) {
+    const [heading, status] = locale.converter.sendToEditor.split('\n');
+    const { html, icons } = renderTooltip(locale, locale.converter.sendToEditor);
+    assert.match(html, /class="[^"]*\bamp-tooltip-label\b[^"]*\bis-wip\b/);
+    assert.match(html, new RegExp(`<span class="amp-tooltip-heading[^>]*>${heading}</span>`));
+    assert.match(
+      html,
+      new RegExp(`<span class="amp-tooltip-wip[^>]*>.*<i data-icon="RoadCone16" data-size="10" class="amp-tooltip-wip-icon"></i>.*<span>${status}</span>.*</span>`)
+    );
+    assert.equal(icons.length, 1);
+    assert.equal(icons[0].name, 'RoadCone16');
+    assert.equal(icons[0].size, 10);
+  }
+
+  const plain = renderTooltip(enUS, 'Favorites\n5 songs • 12:34');
+  assert.doesNotMatch(plain.html, /\bis-wip\b/);
+  assert.equal(plain.icons.length, 0);
 });

@@ -1910,6 +1910,75 @@ function scoreFor(draft, version) {
   };
 }
 
+test('the review footer keeps Edit unavailable and routes Export and Save to their destinations', () => {
+  const buttons = [], saves = [];
+  const version = completed(1, ['Piano']);
+  const converter = {
+    version, draft: { versions: [version] }, parts: version.parts, review: { count: 1 },
+    comparison: { expanded: false }, save: destination => saves.push(destination),
+  };
+  const Review = loadControl('Converter/TrackReview.svelte', {
+    converter, t: translateWith(enUS), onDestroy() {}, CustomScrollViewer() {},
+    Button(renderer, props) { buttons.push(props); props.children(renderer); },
+  });
+  const { body } = render(Review, { props: { tracks: [{ index: 0 }] } });
+  assert.match(body.replace(/<[^>]*>/g, ' ').trim(), /\bEdit\s+Export\s+Save$/);
+  assert.deepEqual(buttons.map(({ icon, title, disabled }) => [icon, title, !!disabled]), [
+    ['Edit', 'Send to MIDI editor\nWork in Progress', true],
+    ['ArrowExportUp', 'Export MIDI', false],
+    ['Save', 'Save to Songs', false],
+  ]);
+  assert.equal(buttons[0].onclick, undefined);
+  buttons[1].onclick();
+  buttons[2].onclick();
+  assert.deepEqual(saves, ['export', 'songs']);
+});
+
+test('the Combine shortcut follows the active tracks and returns after Cancel', async () => {
+  const { store } = await reviewHarness();
+  const tracks = new presentation.ConverterRoll().render(store.result, undefined, store.version.id, null);
+  let shortcut, header, inList;
+  const Review = loadControl('Converter/TrackReview.svelte', {
+    converter: store, t: translateWith(enUS), versionLabel: presentation.versionLabel,
+    onDestroy() {}, animationStore: { isOff: true },
+    CustomScrollViewer(renderer, { children }) {
+      inList = true;
+      children(renderer);
+      inList = false;
+    },
+    TrackCard(renderer, { part }) { renderer.push(part.name); },
+    StemsIcon(renderer) { renderer.push('Stems'); },
+    Button(renderer, props) {
+      if (inList) shortcut = props;
+      if (props.ariaExpanded !== undefined) header = props;
+      props.children(renderer);
+    },
+  });
+  const draw = () => {
+    shortcut = header = undefined;
+    return render(Review, { props: { tracks } }).body;
+  };
+  assert.match(draw(), /Bass[\s\S]*Drums[\s\S]*Stems[\s\S]*Combine with other transcriptions/);
+  assert.equal(header.title, 'Combine with other transcriptions');
+  assert.equal(shortcut.disabled, false);
+  shortcut.onclick();
+  assert.equal(store.comparison.expanded, true);
+  await settle();
+  const expanded = draw();
+  assert.doesNotMatch(expanded, /Combine with other transcriptions/);
+  assert.match(expanded, /Piano/);
+  assert.equal(header.title, 'Cancel');
+  header.onclick();
+  assert.match(draw(), /Combine with other transcriptions/);
+
+  store.review.saving = true;
+  draw();
+  assert.equal(shortcut.disabled, true);
+  store.review.saving = false;
+  store.draft = { ...store.draft, versions: [store.version] };
+  assert.doesNotMatch(draw(), /Combine with other transcriptions/);
+});
+
 test('Combine adds only other finished tracks to the roll and keeps choices in draft order', async () => {
   const draft = recording('one');
   const current = completed(2, ['Piano', 'Drums']);

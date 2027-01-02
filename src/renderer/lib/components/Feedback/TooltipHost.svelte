@@ -7,6 +7,7 @@
   import { t } from '../../i18n';
   import { createFrameResizeObserver } from '../../utils/frameResizeObserver';
   import { animateTextSweep, tooltipRevealFrames } from '../../utils/textSweep';
+  import FluentIcon from '../Icons/FluentIcon.svelte';
   import PedalIcon from '../Icons/PedalIcon.svelte';
   import SettingsPathText from '../Text/SettingsPathText.svelte';
 
@@ -21,6 +22,16 @@
   let label = $state<HTMLElement>();
   let animations: Animation[] = [];
   let outgoing: HTMLElement | null = null;
+
+  const wipParts = $derived.by(() => {
+    const text = tooltipManager.options.text ?? '';
+    const [, wipSuffix] = t('converter.sendToEditor').split('\n');
+    const newline = text.indexOf('\n');
+    if (!wipSuffix || newline <= 0) return null;
+    const heading = text.slice(0, newline);
+    const status = text.slice(newline + 1);
+    return status === wipSuffix ? { heading, status } : null;
+  });
 
   function cancelMorph() {
     animations.forEach(animation => animation.cancel());
@@ -157,8 +168,14 @@
                 </div>
               </div>
             {:else}
-              <span bind:this={label} class="amp-tooltip-label">
-                {#if tooltipManager.options.text === t('accessibility.locked')}
+              <span bind:this={label} class={['amp-tooltip-label', { 'is-wip': Boolean(wipParts) }]}>
+                {#if wipParts}
+                  <span class="amp-tooltip-heading">{wipParts.heading}</span>
+                  <span class="amp-tooltip-wip">
+                    <FluentIcon name="RoadCone16" size={10} class="amp-tooltip-wip-icon" />
+                    <span>{wipParts.status}</span>
+                  </span>
+                {:else if tooltipManager.options.text === t('accessibility.locked')}
                   <SettingsPathText text={tooltipManager.options.text} />
                 {:else}
                   {tooltipManager.options.text}
@@ -297,6 +314,38 @@
     box-sizing: border-box;
     white-space: pre;
     width: max-content;
+  }
+
+  .amp-tooltip-label.is-wip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 5px 10px;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  .amp-tooltip-heading {
+    line-height: 1.3;
+  }
+
+  .amp-tooltip-wip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3.5px;
+    font-size: 10px;
+    font-weight: 400;
+    line-height: 1;
+    color: var(--text-secondary);
+  }
+
+  .amp-tooltip-wip :global(.amp-tooltip-wip-icon) {
+    width: 1em;
+    height: 1em;
+    display: block;
+    flex-shrink: 0;
   }
 
   .amp-tooltip-pedal-card {

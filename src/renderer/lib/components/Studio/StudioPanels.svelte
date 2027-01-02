@@ -39,7 +39,8 @@
   const viewers = $state<Record<string, ReturnType<typeof CustomScrollViewer> | undefined>>({});
   const tracksTab = $derived(uiStore.studio.sidebarTab === 'tracks');
   const rows = $derived(trackRows(playbackStore.activeSong?.tracks ?? []));
-  const hasEmptyTracks = $derived(rows.some(row => row.empty));
+  const emptyTrackCount = $derived(rows.reduce((count, row) => count + Number(row.empty), 0));
+  const visibleTrackCount = $derived(uiStore.showEmptyTracks ? rows.length : rows.length - emptyTrackCount);
   const { height, gap, padding } = studioTrackLayout;
 
   // A removed row may never receive mouseleave or blur. Release its temporary
@@ -80,27 +81,28 @@
   ]);
 </script>
 
-<div class="sidebar-tabs">
-  <SlidingTabs
-    label="Studio panels"
-    value={uiStore.studio.sidebarTab}
-    onselect={id => uiStore.studio.sidebarTab = id as typeof uiStore.studio.sidebarTab}
-    {tabs}
-  />
-  {#if hasEmptyTracks}
-    <div class="track-filter">
-      <EmptyTracksToggle />
-    </div>
-  {/if}
-</div>
+<SlidingTabs
+  label="Studio panels"
+  value={uiStore.studio.sidebarTab}
+  onselect={id => uiStore.studio.sidebarTab = id as typeof uiStore.studio.sidebarTab}
+  {tabs}
+/>
 
 <SidebarPanels {tabs} value={uiStore.studio.sidebarTab}>
   {#snippet children(tab)}
+    {#if tab === 'tracks' && playbackStore.activeSong}
+      <div class="tracks-header">
+        <span aria-live="polite">{t(visibleTrackCount === 1 ? 'studio.trackCountOne' : 'studio.trackCount', { count: visibleTrackCount })}</span>
+        {#if emptyTrackCount}
+          <EmptyTracksToggle />
+        {/if}
+      </div>
+    {/if}
     <CustomScrollViewer
       persistenceKey={`studio-sidebar:${playbackStore.activeSong?.id ?? 'none'}:${tab}`}
       class="sidebar-content-viewer"
       contentClass="sidebar-content"
-      padding={tab === 'tracks' ? `${padding}px ${padding}px ${padding - gap}px` : `${padding}px`}
+      padding={tab === 'tracks' && playbackStore.activeSong ? `0 ${padding}px ${padding - gap}px` : `${padding}px`}
       bind:this={viewers[tab]}
     >
       {#if tab === 'tracks'}
@@ -377,22 +379,15 @@
     width: 100%;
   }
 
-  .sidebar-tabs {
-    display: flex;
-    flex: none;
-  }
-
-  .sidebar-tabs :global(.sliding-tabs) {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .track-filter {
+  .tracks-header {
     display: flex;
     align-items: center;
-    padding: 0 6px 0 2px;
-    background: rgba(255, 255, 255, 0.02);
-    border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
+    justify-content: space-between;
+    flex: none;
+    margin: 3px 12px 3px 16px;
+    min-height: 32px;
+    font-size: 12px;
+    color: var(--text-secondary);
   }
 
   .track-item {

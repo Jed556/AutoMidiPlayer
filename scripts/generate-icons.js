@@ -106,6 +106,7 @@ const FLUENT_ICONS = [
   { symbol: 'QuestionCircle', base: 'question_circle' },
   { symbol: 'ReadingList', base: 'reading_list' },
   { symbol: 'Reorder', base: 'reorder' },
+  { symbol: 'RoadCone16', base: 'road_cone', size: 16 },
   { symbol: 'ScanDash', base: 'scan_dash' },
   { symbol: 'Script', base: 'script' },
   { symbol: 'Script16', base: 'script', size: 16 },

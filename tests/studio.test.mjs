@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { render } from 'svelte/server';
+import { loadControl } from './svelte-harness.mjs';
+import { enUS } from '../src/renderer/lib/i18n/locales/en-US.ts';
 import { markIncoming, noteGrowth } from '../src/renderer/lib/utils/noteGrowth.ts';
 import { appendedNotes, createNoteIndex } from '../src/renderer/lib/utils/noteIndex.ts';
 import { PlaybackPositionGate } from '../src/renderer/lib/utils/playbackPosition.ts';
 import { getNoteTextColor } from '../src/renderer/lib/utils/noteAppearance.ts';
-import { TRACK_COLORS } from '../src/renderer/lib/utils/musicConstants.ts';
+import { TRACK_COLORS, formatSignedOffset, generateKeyOptions, getKeyNoteName } from '../src/renderer/lib/utils/musicConstants.ts';
 import {
   addedNotesOutsideView,
   calculateFitKeyHeight,
@@ -262,21 +265,56 @@ test('timeline reveals leave prior notes visible, reset per version and honor di
   assert.equal(reveal.sample(80), undefined);
 });
 
+test('Studio counts visible tracks beside the shared empty-track toggle above the scrolling list', () => {
+  const uiStore = { studio: { sidebarTab: 'tracks' }, showEmptyTracks: false };
+  const playbackStore = { activeSong: { tracks: [{ index: 0, noteCount: 0 }, { index: 1, notes: [{}] }] } };
+  const t = (key, params) => key.split('.').reduce((value, part) => value[part], enUS)
+    .replace(/\{(\w+)\}/g, (_, name) => params[name]);
+  let toggle;
+  const EmptyTracksToggle = loadControl('Tracks/EmptyTracksToggle.svelte', {
+    uiStore, t, Button(renderer, props) { toggle = props; renderer.push('toggle'); },
+  });
+  const Panels = loadControl('Studio/StudioPanels.svelte', {
+    uiStore, playbackStore, t, EmptyTracksToggle, trackRows, studioTrackLayout,
+    formatSignedOffset, generateKeyOptions, getKeyNoteName, PLAYBACK_SPEED_OPTIONS: [],
+    SlidingTabs(renderer) { renderer.push('tabs'); },
+    SidebarPanels(renderer, { children, value }) { children(renderer, value); },
+    CustomScrollViewer(renderer) { renderer.push('list'); },
+  });
+  const header = () => render(Panels).body.replace(/<[^>]*>/g, ' ').trim().replace(/\s+/g, ' ');
+  assert.equal(header(), 'tabs 1 track toggle list');
+  toggle.onclick();
+  assert.equal(header(), 'tabs 2 tracks toggle list');
+  assert.equal(toggle.pressed, true);
+  for (const tab of ['settings', 'markers']) {
+    uiStore.studio.sidebarTab = tab;
+    assert.equal(header(), 'tabs list');
+  }
+  uiStore.studio.sidebarTab = 'tracks';
+  playbackStore.activeSong.tracks.shift();
+  assert.equal(header(), 'tabs 1 track list');
+  uiStore.showEmptyTracks = false;
+  playbackStore.activeSong.tracks = [{ index: 0, noteCount: 0 }];
+  assert.equal(header(), 'tabs 0 tracks toggle list');
+  playbackStore.activeSong = null;
+  assert.equal(header(), 'tabs list');
+});
+
 test('Studio sidebar mounts a bounded range without changing the full scroll height', () => {
   const count = 10000;
   const { height, gap, padding } = studioTrackLayout;
   const step = height + gap;
-  const total = count * step - gap + 2 * padding;
+  const total = count * step - gap + padding;
   const rows = trackRows(Array.from({ length: count }, (_, index) => ({ index, noteCount: index % 3 })));
   const offsets = trackOffsets(rows, step, 0, [], 1);
-  assert.equal(offsets.at(-1) + 2 * padding - gap, total);
+  assert.equal(offsets.at(-1) + padding - gap, total);
   for (const viewport of [345, 595, 945]) {
-    for (const top of [0, padding + 100 * step + 9, total - viewport]) {
+    for (const top of [0, 100 * step + 9, total - viewport]) {
       const mounted = trackWindow(offsets, top, viewport, step * 4);
       const first = mounted[0], end = mounted.at(-1) + 1;
       assert.ok(mounted.length <= Math.ceil(viewport / step) + 9);
-      assert.ok(first === 0 || first * step + padding <= top);
-      assert.ok(end === count || end * step + padding >= top + viewport);
+      assert.ok(first * step <= top);
+      assert.ok(end === count || end * step >= top + viewport);
       if (top === total - viewport) assert.equal(end, count);
     }
   }

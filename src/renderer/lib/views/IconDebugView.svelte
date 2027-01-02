@@ -39,7 +39,7 @@
   const componentKeys: Record<string, string> = {
     Volume: 'Volume3', Speed: 'TopSpeed', Transpose: 'TransposeSmart',
     Refresh: 'ArrowClockwise', PlayPause: 'Play', Loop: 'Repeat', ThemeToggle: 'Moon',
-    Plug: 'PlugConnected24'
+    Plug: 'PlugConnected24', Visibility: 'Eye'
   };
   const standaloneIcons = Object.fromEntries(
     Object.entries(iconModules)
@@ -50,6 +50,7 @@
       })
   );
   standaloneIcons.PlugDisconnected24 = standaloneIcons.PlugConnected24;
+  standaloneIcons.EyeOff = standaloneIcons.Eye;
   const ALL_ICON_KEYS = [...new Set([...Object.keys(ICONS), ...Object.keys(standaloneIcons)])];
   const TOTAL_COUNT = ALL_ICON_KEYS.length;
   // Match the filled action icons used in the title bar.
@@ -584,6 +585,8 @@
       const isExplicitVariant =
         /^Volume[0-3]$/.test(key) ||
         key === 'Eyedropper' ||
+        key === 'Eye' ||
+        key === 'EyeOff' ||
         key === 'PlugConnected24' ||
         key === 'PlugDisconnected24' ||
         key === 'Play' ||
