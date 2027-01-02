@@ -39,5 +39,29 @@
       "https://bitmidi.com"
     ],
     "sharedMidi": true
+  },
+  {
+    "id": "musescore",
+    "name": "MuseScore",
+    "protocolVersion": 1,
+    "templateVersion": "0.3.2",
+    "origin": "https://amp-source-musescore.vercel.app",
+    "optInOnly": true,
+    "cloudflare": { "origin": "https://musescore.com" },
+    "icon": "/icon.png",
+    "endpoints": {
+      "browse": "/api/browse",
+      "search": "/api/search",
+      "details": "/api/details?id={id}",
+      "preview": "/api/preview?id={id}",
+      "download": "/api/download?id={id}",
+      "health": "/api/health"
+    },
+    "mediaOrigins": [
+      "https://musescore.com",
+      "https://s3w.musescore.com",
+      "https://cdn.ustatik.com"
+    ],
+    "sharedMidi": true
   }
 ]

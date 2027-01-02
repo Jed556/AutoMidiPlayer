@@ -1,22 +1,6 @@
 use super::*;
 
 #[test]
-fn only_explicit_upstream_challenges_enable_device_verification() {
-    assert!(hosted_challenge(
-        StatusCode::BAD_GATEWAY,
-        Some("cloudflare")
-    ));
-    assert!(!hosted_challenge(StatusCode::OK, Some("cloudflare")));
-    assert!(!hosted_challenge(StatusCode::BAD_GATEWAY, None));
-    let mut health = json!({"service":{"upstream":{"reachable":false,"httpStatus":403}}});
-    assert!(!needs_verification(&health));
-    health["service"]["upstream"]["verificationRequired"] = json!(true);
-    assert!(needs_verification(&health));
-    health["service"]["upstream"]["httpStatus"] = json!(503);
-    assert!(!needs_verification(&health));
-}
-
-#[test]
 fn device_page_and_details_use_the_hosted_item_format_and_pinned_links() {
     let mut row = json!({"id":431,"name":"A - Song.MID","views":12,"plays":0,
         "createdAt":"2018-07-13 20:10:09","image":"/img/covers/zelda.jpg","downloadUrl":"/uploads/431.mid"});

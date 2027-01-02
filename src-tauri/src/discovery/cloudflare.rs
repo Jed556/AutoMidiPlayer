@@ -1,12 +1,17 @@
 //! Interactive verification for anonymous sources. The browser owns its private
 //! session. No clearance cookies or challenge responses cross the browser boundary.
-use super::{bitmidi, custom, digest, health::EndpointKind, read_limited, Source};
+use super::{
+    bitmidi, custom, digest, health::EndpointKind, musescore, read_limited, upstream, Source,
+};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
-use tauri::{webview::NewWindowResponse, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    webview::{NewWindowResponse, PageLoadEvent},
+    Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
 use tokio::{
     sync::Mutex,
     time::{sleep, timeout},
@@ -64,12 +69,7 @@ impl Source {
         }
         let origin = &self.cloudflare.as_ref()?.origin;
         // A custom source can only ask to verify its own public HTTPS origin.
-        let allowed = origin == &self.origin
-            || (self.verified
-                && self.id == "bitmidi"
-                && self.origin == "https://amp-source-bitmidi.vercel.app"
-                && origin == bitmidi::ORIGIN
-                && self.media_origins.contains(origin));
+        let allowed = origin == &self.origin || upstream::approved(self, origin);
         allowed.then_some(origin)
     }
 }
@@ -96,8 +96,16 @@ fn is_challenge(status: StatusCode, marker: Option<&str>) -> bool {
     status == StatusCode::FORBIDDEN && marker == Some("challenge")
 }
 
+#[derive(Clone, Copy)]
+enum Request<'a> {
+    Json,
+    Media,
+    MuseScore(&'a Value),
+}
+
 pub(super) async fn get(s: &Source, url: Url, limit: usize, json: bool) -> Result<Reply, String> {
-    let reply = load(s, url, limit, json, true).await?;
+    let kind = if json { Request::Json } else { Request::Media };
+    let reply = load(s, url, limit, kind, true).await?;
     s.record_status(reply.status, EndpointKind::Api);
     Ok(reply)
 }
@@ -108,7 +116,26 @@ pub(super) async fn probe(
     limit: usize,
     interactive: bool,
 ) -> Result<Reply, String> {
-    load(s, url, limit, true, interactive).await
+    load(s, url, limit, Request::Json, interactive).await
+}
+
+pub(super) async fn score_request(
+    s: &Source,
+    params: &Value,
+    interactive: bool,
+) -> Result<Reply, String> {
+    if !upstream::approved(s, musescore::ORIGIN) {
+        return Err("Unapproved MuseScore source".into());
+    }
+    let entry = Url::parse(musescore::PROBE).unwrap();
+    load(
+        s,
+        entry,
+        2 * 1024 * 1024,
+        Request::MuseScore(params),
+        interactive,
+    )
+    .await
 }
 
 fn same_site(url: &Url, origin: &str) -> bool {
@@ -122,7 +149,7 @@ async fn load(
     s: &Source,
     url: Url,
     limit: usize,
-    json: bool,
+    kind: Request<'_>,
     interactive: bool,
 ) -> Result<Reply, String> {
     let origin = s
@@ -137,14 +164,14 @@ async fn load(
             .as_ref()
             .and_then(|app| app.get_webview_window(&label))
     };
-    // A cross-origin JSON operation is only reachable after the hosted
+    // A cross-origin catalog operation is only reachable after the hosted
     // adapter explicitly signalled a challenge. Start in the private browser.
-    if window().is_none() && (!json || origin == s.origin) {
+    if window().is_none() && (matches!(kind, Request::Media) || origin == s.origin) {
         let response = client
             .get(url.clone())
             .header(
                 "Accept",
-                if json {
+                if matches!(kind, Request::Json) {
                     "application/json"
                 } else {
                     "audio/midi, application/octet-stream"
@@ -194,11 +221,11 @@ async fn load(
         timer.abort();
     }
     let mut existing = window();
-    // A protected JSON document supplies the same-origin context. Never navigate
+    // A fixed landing page supplies the same-origin context. Never navigate
     // to a media download or put request data in an app IPC message.
     let entry = if origin == bitmidi::ORIGIN && s.verified {
         Url::parse(bitmidi::PROBE).unwrap()
-    } else if json {
+    } else if !matches!(kind, Request::Media) {
         url.clone()
     } else {
         s.manifest_url()?
@@ -209,7 +236,7 @@ async fn load(
 
     let result = async {
         if let Some(view) = &existing {
-            let reply = browser_get(view, &url, limit).await?;
+            let reply = browser_get(view, &url, limit, kind).await?;
             if !reply.challenge || !interactive {
                 return Ok(reply);
             }
@@ -230,8 +257,8 @@ async fn load(
             }
             None => open(app, &label, &entry)?,
         };
-        verify(&view, &entry).await?;
-        browser_get(&view, &url, limit).await
+        verify(&view, &entry, matches!(kind, Request::MuseScore(_))).await?;
+        browser_get(&view, &url, limit, kind).await
     }
     .await;
 
@@ -248,17 +275,40 @@ async fn load(
     result
 }
 
+fn source_name(entry: &Url) -> &str {
+    match entry.origin().ascii_serialization().as_str() {
+        musescore::ORIGIN => "MuseScore",
+        bitmidi::ORIGIN => "BitMidi",
+        _ => entry.host_str().unwrap_or("Auto MIDI Player"),
+    }
+}
+
 fn open(app: &tauri::AppHandle, label: &str, entry: &Url) -> Result<WebviewWindow, String> {
     let origin = entry.origin().ascii_serialization();
+    let name = source_name(entry);
     let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(entry.clone()))
-        .title(format!("Verify {origin} — Auto MIDI Player"))
-        .inner_size(600.0, 560.0)
+        .title(format!("Verify {name}"))
+        .inner_size(360.0, 216.0)
+        .decorations(false)
+        .resizable(false)
         .center()
         .visible(false)
         .focused(false)
         .incognito(true)
         .devtools(false)
         .disable_drag_drop_handler()
+        .initialization_script(format!(
+            "({})({}, {});",
+            include_str!("verification.js"),
+            json!(origin),
+            json!(name)
+        ))
+        .on_page_load(|view, page| {
+            // Don't flash the destination while waiting for the next poll.
+            if matches!(page.event(), PageLoadEvent::Started) {
+                let _ = view.hide();
+            }
+        })
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_download(|_, _| false)
         .on_navigation(move |url| same_site(url, &origin));
@@ -286,11 +336,23 @@ async fn evaluate(view: &WebviewWindow, script: &str) -> Result<Value, String> {
     serde_json::from_str(&data).map_err(|_| "Invalid verification response".into())
 }
 
-async fn verify(view: &WebviewWindow, entry: &Url) -> Result<(), String> {
+async fn popup_background(view: &WebviewWindow) -> tauri::window::Color {
+    if let Some(main) = view.get_webview_window("main") {
+        let script =
+            "getComputedStyle(document.documentElement).getPropertyValue('--bg-primary').trim()";
+        if let Ok(Value::String(color)) = evaluate(&main, script).await {
+            if let Ok(color) = color.parse() {
+                return color;
+            }
+        }
+    }
+    tauri::window::Color(18, 18, 18, 255)
+}
+
+async fn verify(view: &WebviewWindow, entry: &Url, score_page: bool) -> Result<(), String> {
     let expected = entry.origin().ascii_serialization();
-    let title = format!("Verify {expected} — Auto MIDI Player");
+    let check = format!("window.__ampVerification?.({score_page}) ?? 'waiting'");
     timeout(Duration::from_secs(180), async {
-        let mut shown = false;
         loop {
             sleep(Duration::from_millis(250)).await;
             let location = view.url().map_err(|_| "Verification cancelled")?;
@@ -300,23 +362,30 @@ async fn verify(view: &WebviewWindow, entry: &Url) -> Result<(), String> {
             if !same_site(&location, &expected) || location.path() != entry.path() {
                 return Err("Verification left the source".to_string());
             }
-            // Only inspect the document type. The user interacts with Cloudflare
-            // directly, and the browser reloads the JSON document on success.
-            let page = evaluate(
-                view,
-                "({type:document.contentType, state:document.readyState})",
-            )
-            .await?;
-            if page["type"] == "application/json" && page["state"] == "complete" {
-                view.hide().map_err(|_| "Verification cancelled")?;
-                return Ok(());
+            let state = evaluate(view, &check).await?;
+            let visible = view.is_visible().map_err(|_| "Verification cancelled")?;
+            if state == "cancelled" {
+                return Err("Verification cancelled".into());
             }
-            if !shown && page["type"] == "text/html" {
-                view.set_title(&title)
-                    .map_err(|_| "Verification cancelled")?;
-                view.show().map_err(|_| "Verification cancelled")?;
-                let _ = view.set_focus();
-                shown = true;
+            if state != "interactive" {
+                if visible {
+                    view.hide().map_err(|_| "Verification cancelled")?;
+                }
+                if state == "ready" {
+                    return Ok(());
+                }
+            } else if !visible {
+                let color = popup_background(view).await;
+                let _ = view.set_background_color(Some(color));
+                // Recheck after reading the theme. A short check can already be over.
+                let style = format!(
+                    "window.__ampVerification?.({score_page}, [{},{},{}]) ?? 'waiting'",
+                    color.0, color.1, color.2
+                );
+                if evaluate(view, &style).await? == "interactive" {
+                    view.show().map_err(|_| "Verification cancelled")?;
+                    let _ = view.set_focus();
+                }
             }
         }
     })
@@ -324,14 +393,22 @@ async fn verify(view: &WebviewWindow, entry: &Url) -> Result<(), String> {
     .map_err(|_| "Cloudflare verification timed out")?
 }
 
-async fn browser_get(view: &WebviewWindow, url: &Url, limit: usize) -> Result<Reply, String> {
+async fn browser_get(
+    view: &WebviewWindow,
+    url: &Url,
+    limit: usize,
+    kind: Request<'_>,
+) -> Result<Reply, String> {
     // The target is a JSON string literal. Source-provided text is never evaluated.
-    let script = format!(
-        "({})({}, {})",
-        include_str!("browser_get.js"),
-        json!(url.as_str()),
-        limit
-    );
+    let script = match kind {
+        Request::MuseScore(params) => musescore::script(params),
+        _ => format!(
+            "({})({}, {})",
+            include_str!("browser_get.js"),
+            json!(url.as_str()),
+            limit
+        ),
+    };
     let started = evaluate(view, &script).await?;
     if started["started"] != true {
         return Err("Invalid verification session".into());

@@ -804,7 +804,9 @@ fn hosted_source_preview_and_import() {
     tauri::async_runtime::block_on(async {
         let access = s.current_manifest(false).await.unwrap();
         let url = endpoint(s, &access.paths, "browse", "").unwrap();
-        let bitmidi::Route::Hosted(bytes) = bitmidi::route(s, &access, url, 2 * 1024 * 1024).await.unwrap() else {
+        let upstream::Route::Hosted(bytes) =
+            upstream::route(s, &access, url, 2 * 1024 * 1024).await.unwrap()
+        else {
             panic!("The hosted route requires interactive verification");
         };
         let page: Value = serde_json::from_slice(&bytes).unwrap();
@@ -868,7 +870,7 @@ fn bitmidi_browser_session() {
         tauri::async_runtime::spawn(async move {
             let result = tokio::time::timeout(Duration::from_secs(70), async {
                 let access = source.current_manifest(false).await?;
-                if !bitmidi::active(&source, &access) {
+                if upstream::active(&source, &access) != Some(upstream::Provider::BitMidi) {
                     return Err("The deployed manifest does not declare the reviewed origin".to_owned());
                 }
                 let report = bitmidi::probe(&source, true).await;
@@ -884,7 +886,7 @@ fn bitmidi_browser_session() {
                         return Err("Unexpected page".into());
                     }
                 }
-                let url = bitmidi::media_url(&source, "77261")?;
+                let url = bitmidi::media_url(&source, "77261").await?;
                 let bytes = cloudflare::get(&source, url, 8 * 1024 * 1024, false).await?.success()?;
                 amp_core::parse_midi_bytes(&bytes).map_err(|_| "Invalid MIDI".to_owned())?;
                 cloudflare::check_cancellation(&app).await?;
@@ -912,14 +914,85 @@ fn bitmidi_is_an_official_source_with_separate_media_and_api_origins() {
     assert_eq!(source.media_origins, ["https://bitmidi.com"]);
     assert!(resolve_image_url(source, source.icon.as_deref().unwrap()).is_ok());
     let mut document = json!({"id":"bitmidi","protocolVersion":1,"endpoints":source.endpoints});
-    assert!(!bitmidi::active(source, &published_manifest(source, &document).unwrap()));
+    assert!(upstream::active(source, &published_manifest(source, &document).unwrap()).is_none());
     document["cloudflare"] = json!({"origin":"https://unexpected.example"});
     assert!(!published_manifest(source,&document).unwrap().cloudflare);
     document["cloudflare"] = json!({"origin":"https://bitmidi.com"});
-    assert!(bitmidi::active(source,&published_manifest(source,&document).unwrap()));
+    assert_eq!(
+        upstream::active(source, &published_manifest(source, &document).unwrap()),
+        Some(upstream::Provider::BitMidi)
+    );
     let mut untrusted = source.clone();
     untrusted.verified = false;
     assert!(untrusted.challenge_origin().is_none());
+}
+
+#[test]
+fn musescore_is_available_on_request_and_keeps_media_on_approved_origins() {
+    let directory = discovery_directory();
+    let source = directory.iter().find(|s| s.id == "musescore").unwrap();
+    assert!(source.verified && source.shared_midi && source.opt_in_only);
+    assert!(!preset_ids().contains(&"musescore"));
+    let settings = json!({"midiSources": [{"id": "musescore", "enabled": true}]});
+    assert_eq!(enabled_sources(directory, &settings)[0].id, "musescore");
+    assert_eq!(
+        source.manifest_url().unwrap().as_str(),
+        "https://amp-source-musescore.vercel.app/manifest.json"
+    );
+    assert!(resolve_image_url(source, source.icon.as_deref().unwrap()).is_ok());
+    for action in ["preview", "download"] {
+        let url = endpoint(source, &source.endpoints, action, "123").unwrap();
+        assert_eq!(
+            url.as_str(),
+            format!("{}/api/{action}?id=123", source.origin)
+        );
+    }
+    let resolve = |url: &str| media_url(source, json!({"url": url}).to_string().into_bytes());
+    assert!(resolve("/api/midi?id=123").is_err());
+    assert!(resolve("https://s3w.musescore.com/musescore.scoredata/g/abc/score.mid?sig=test").is_ok());
+    assert!(resolve("https://musescore.com/file.mid").is_err());
+    assert!(resolve("https://cdn.ustatik.com/file.mid").is_err());
+    assert!(resolve_image_url(source, "https://cdn.ustatik.com/cover.png").is_ok());
+    assert!(resolve("https://musescore.com.example/file.mid").is_err());
+    assert!(resolve("https://bitmidi.com/uploads/123.mid").is_err());
+}
+
+#[test]
+fn musescore_device_access_requires_the_reviewed_preset_and_published_origin() {
+    let source = sources().iter().find(|s| s.id == "musescore").unwrap();
+    let mut document = serde_json::to_value(source).unwrap();
+    let access = published_manifest(source, &document).unwrap();
+    assert_eq!(
+        upstream::active(source, &access),
+        Some(upstream::Provider::MuseScore)
+    );
+    assert_eq!(source.challenge_origin(), Some("https://musescore.com"));
+
+    document["auth"] = json!({"cookieName": "amp", "status": "/status"});
+    assert!(upstream::active(source, &published_manifest(source, &document).unwrap()).is_none());
+    document["auth"] = Value::Null;
+    for declaration in [
+        Value::Null,
+        json!({"origin": "https://bitmidi.com"}),
+        json!({"origin": source.origin}),
+    ] {
+        document["cloudflare"] = declaration;
+        let access = published_manifest(source, &document).unwrap();
+        assert!(upstream::active(source, &access).is_none());
+    }
+
+    let mut changed = source.clone();
+    changed.verified = false;
+    assert!(upstream::active(&changed, &access).is_none());
+    changed = source.clone();
+    changed.origin = "https://another.example".into();
+    assert!(upstream::active(&changed, &access).is_none());
+    changed = source.clone();
+    changed.id = "bitmidi".into();
+    assert!(upstream::active(&changed, &access).is_none());
+    changed = source.clone();
+    changed.media_origins.clear();
+    assert!(upstream::active(&changed, &access).is_none());
 }
 
 #[test]
@@ -935,7 +1008,7 @@ fn custom_cloudflare_access_is_bound_to_the_installed_public_origin() {
     let s = install(&document);
     assert_eq!(s.challenge_origin(), Some("https://example.org"));
     assert!(s.installed_access().cloudflare);
-    assert!(!bitmidi::active(&s,&s.installed_access()));
+    assert!(upstream::active(&s, &s.installed_access()).is_none());
     document["auth"] = json!({"cookieName":"amp","status":"/status"});
     assert!(install(&document).challenge_origin().is_none());
 }

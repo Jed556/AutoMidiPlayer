@@ -7,6 +7,8 @@ mod custom;
 pub(crate) use custom::{check_url as check_public_url, PublicDns};
 pub(crate) mod health;
 pub(crate) mod matching;
+mod musescore;
+mod upstream;
 use compatibility::{Versions, Warning as SourceWarning};
 use amp_core::audio::{AudioSynth, MidiPreview};
 use custom::CustomSource;
@@ -604,10 +606,10 @@ async fn fetch_catalog(s: &Source, query: String, cursor: Option<String>,
     let refresh = async {
         let access = s.current_manifest(false).await?;
         let url = catalog_url(&access.paths)?;
-        let bytes = match bitmidi::route(s, &access, url, 2 * 1024 * 1024).await? {
-            bitmidi::Route::Hosted(bytes) => bytes,
-            bitmidi::Route::VerifyOnDevice => {
-                bitmidi::catalog(s, &query, cursor.as_deref(), item_id.as_deref(), filter_field.as_deref()).await?
+        let bytes = match upstream::route(s, &access, url, 2 * 1024 * 1024).await? {
+            upstream::Route::Hosted(bytes) => bytes,
+            upstream::Route::VerifyOnDevice(provider) => {
+                provider.catalog(s, &query, cursor.as_deref(), item_id.as_deref(), filter_field.as_deref()).await?
             }
         };
         tauri::async_runtime::spawn_blocking(move || {
@@ -873,15 +875,9 @@ async fn preview_media(
 async fn fetch_midi(s: &Source, id: &str, action: &str) -> Result<Vec<u8>, String> {
     let access = s.current_manifest(false).await?;
     let url = endpoint(s, &access.paths, action, id)?;
-    let url = match bitmidi::route(s, &access, url, 64 * 1024).await? {
-        bitmidi::Route::Hosted(bytes) => media_url(s, bytes)?,
-        bitmidi::Route::VerifyOnDevice => {
-            let media = bitmidi::media_url(s, id)?;
-            if !s.browser.active(s) {
-                cloudflare::probe(s, Url::parse(bitmidi::PROBE).unwrap(), 1024 * 1024, true).await?.success()?;
-            }
-            media
-        },
+    let url = match upstream::route(s, &access, url, 64 * 1024).await? {
+        upstream::Route::Hosted(bytes) => media_url(s, bytes)?,
+        upstream::Route::VerifyOnDevice(provider) => provider.media_url(s, id).await?,
     };
     let limit = 8 * 1024 * 1024;
     let bytes = if access.cloudflare && s.challenge_origin() == Some(url.origin().ascii_serialization().as_str()) {
@@ -900,7 +896,11 @@ fn media_url(s: &Source, data: Vec<u8>) -> Result<Url, String> {
     let link: Value = serde_json::from_slice(&data).map_err(|_| "Invalid media response")?;
     let link = link["url"].as_str().ok_or("Missing media URL")?;
     if s.verified {
-        locked_url(&s.origin, link, &s.media_origins)
+        let url = locked_url(&s.origin, link, &s.media_origins)?;
+        if s.id == "musescore" && !musescore::is_midi(&url) {
+            return Err("Invalid MuseScore MIDI URL".into());
+        }
+        Ok(url)
     } else {
         Url::parse(&s.origin)
             .and_then(|origin| origin.join(link))

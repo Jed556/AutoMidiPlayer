@@ -957,6 +957,14 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
+<!-- amp-license: {"name":"dl-librescore","version":"0.35.40","url":"https://github.com/LibreScore/dl-librescore/tree/39f72f24d40e0b57005d737ba6b1ee15bb85f180","kind":"resource","licenseName":"MIT","textId":"564506d365580f2f5d65"} -->
+### dl-librescore 0.35.40
+
+- License: MIT
+- Repository/source: [https://github.com/LibreScore/dl-librescore/tree/39f72f24d40e0b57005d737ba6b1ee15bb85f180](https://github.com/LibreScore/dl-librescore/tree/39f72f24d40e0b57005d737ba6b1ee15bb85f180)
+- Category: resource
+- Full notice: [564506d365580f2f5d65](#notice-564506d365580f2f5d65)
+
 <!-- amp-license: {"name":"dlopen2","version":"0.8.2","licenseName":"MIT","url":"https://github.com/OpenByteDev/dlopen2","kind":"rust","textId":"07c7993a082dd28479b2"} -->
 ### dlopen2 0.8.2
 
@@ -1910,6 +1918,14 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Repository/source: [https://github.com/dtolnay/itoa](https://github.com/dtolnay/itoa)
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
+
+<!-- amp-license: {"name":"JavaScript MD5","version":"2.19.0","url":"https://github.com/blueimp/JavaScript-MD5/tree/v2.19.0","kind":"resource","licenseName":"MIT","textId":"0f156f43b024bce6f0c7"} -->
+### JavaScript MD5 2.19.0
+
+- License: MIT
+- Repository/source: [https://github.com/blueimp/JavaScript-MD5/tree/v2.19.0](https://github.com/blueimp/JavaScript-MD5/tree/v2.19.0)
+- Category: resource
+- Full notice: [0f156f43b024bce6f0c7](#notice-0f156f43b024bce6f0c7)
 
 <!-- amp-license: {"name":"javascriptcore-rs","version":"2.1.0","licenseName":"MIT","url":"https://github.com/tauri-apps/javascriptcore-rs","kind":"rust","textId":"8a08757a7c385903176a"} -->
 ### javascriptcore-rs 2.1.0
@@ -8205,6 +8221,33 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+<!-- amp-license-text: 564506d365580f2f5d65 -->
+### Notice 564506d365580f2f5d65
+
+```text
+MIT License
+
+Copyright (c) 2024 LibreScore
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 <!-- amp-license-text: 8f8eade124ab46b25108 -->
 ### Notice 8f8eade124ab46b25108
 
@@ -10078,6 +10121,32 @@ LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE A
 EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
 USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+<!-- amp-license-text: 0f156f43b024bce6f0c7 -->
+### Notice 0f156f43b024bce6f0c7
+
+```text
+MIT License
+
+Copyright © 2011 Sebastian Tschan, https://blueimp.net
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 <!-- amp-license-text: 8a08757a7c385903176a -->

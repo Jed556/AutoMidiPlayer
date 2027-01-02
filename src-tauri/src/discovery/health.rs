@@ -1,5 +1,5 @@
 use super::{
-    bitmidi, cloudflare, custom, endpoint, installed_or_directory_source, read_limited,
+    cloudflare, custom, endpoint, installed_or_directory_source, read_limited, upstream,
     ManifestAccess, Source, SourceWarning,
 };
 use reqwest::StatusCode;
@@ -142,12 +142,14 @@ pub(super) async fn source_health(
         .await
         .map_err(|e| e.without_url().to_string())?;
     let mut report = read_health(response, start).await?;
-    if (200..300).contains(&report.http_status)
-        && access.as_ref().is_some_and(|a| bitmidi::active(source, a))
+    if let Some(provider) = access
+        .as_ref()
+        .filter(|_| (200..300).contains(&report.http_status))
+        .and_then(|a| upstream::active(source, a))
     {
-        let challenge = bitmidi::needs_verification(&report.body);
+        let challenge = upstream::needs_verification(&report.body);
         if source.browser.active(source) || (challenge && interactive) {
-            report.device = Some(bitmidi::probe(source, interactive).await);
+            report.device = Some(provider.probe(source, interactive).await);
         } else {
             report.verification_required = challenge;
         }

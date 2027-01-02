@@ -1,10 +1,7 @@
 //! Only the bundled BitMidi preset can use this public upstream protocol.
 //! The hosted add-on still declares its actions and supplies service health.
-use super::{
-    cloudflare, locked_url, public_client, read_success, request, EndpointKind, ManifestAccess,
-    Source,
-};
-use reqwest::{StatusCode, Url};
+use super::{cloudflare, locked_url, Source};
+use reqwest::Url;
 use serde_json::{json, Value};
 use std::time::Instant;
 
@@ -13,67 +10,21 @@ pub(super) const PROBE: &str = "https://bitmidi.com/api/midi/all?page=0&pageSize
 const PAGE_SIZE: usize = 25;
 const MAX_BYTES: usize = 1024 * 1024;
 
-pub(super) fn active(s: &Source, access: &ManifestAccess) -> bool {
-    access.cloudflare
-        && s.verified
-        && s.id == "bitmidi"
-        && s.origin == "https://amp-source-bitmidi.vercel.app"
-        && s.challenge_origin() == Some(ORIGIN)
-}
-
-pub(super) enum Route {
-    Hosted(Vec<u8>),
-    VerifyOnDevice,
-}
-
-fn hosted_challenge(status: StatusCode, marker: Option<&str>) -> bool {
-    status == StatusCode::BAD_GATEWAY && marker == Some("cloudflare")
-}
-
-// The normal route remains the add-on's own API. Only a reviewed provider
-// reporting an explicit upstream challenge can start an on-device session.
-pub(super) async fn route(
-    s: &Source,
-    access: &ManifestAccess,
-    url: Url,
-    limit: usize,
-) -> Result<Route, String> {
-    if !active(s, access) {
-        return access.fetch_api(s, url, limit).await.map(Route::Hosted);
-    }
-    if s.browser.active(s) {
-        return Ok(Route::VerifyOnDevice);
-    }
-    let response = request(public_client(), url).await?;
-    s.record_status(response.status(), EndpointKind::Api);
-    if hosted_challenge(
-        response.status(),
-        response
-            .headers()
-            .get("x-amp-verify")
-            .and_then(|v| v.to_str().ok()),
-    ) {
-        return Ok(Route::VerifyOnDevice);
-    }
-    read_success(response, limit).await.map(Route::Hosted)
-}
-
-pub(super) fn needs_verification(health: &Value) -> bool {
-    let upstream = &health["service"]["upstream"];
-    upstream["httpStatus"] == 403
-        && upstream["verificationRequired"] == true
-        && upstream["reachable"] == false
-}
-
 fn valid_id(id: &str) -> bool {
     (1..=10).contains(&id.len()) && !id.starts_with('0') && id.bytes().all(|b| b.is_ascii_digit())
 }
 
-pub(super) fn media_url(s: &Source, id: &str) -> Result<Url, String> {
+pub(super) async fn media_url(s: &Source, id: &str) -> Result<Url, String> {
     if !valid_id(id) {
         return Err("Invalid BitMidi item ID".into());
     }
-    locked_url(ORIGIN, &format!("/uploads/{id}.mid"), &s.media_origins)
+    let url = locked_url(ORIGIN, &format!("/uploads/{id}.mid"), &s.media_origins)?;
+    if !s.browser.active(s) {
+        cloudflare::probe(s, Url::parse(PROBE).unwrap(), MAX_BYTES, true)
+            .await?
+            .success()?;
+    }
+    Ok(url)
 }
 
 fn normalize(record: &Value) -> Result<Value, String> {
