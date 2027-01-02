@@ -259,8 +259,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"async-io","version":"2.6.0","licenseName":"MIT","url":"https://github.com/smol-rs/async-io","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### async-io 2.6.0
+<!-- amp-license: {"name":"async-io","version":"2.7.0","licenseName":"MIT","url":"https://github.com/smol-rs/async-io","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### async-io 2.7.0
 
 - License: MIT
 - Repository/source: [https://github.com/smol-rs/async-io](https://github.com/smol-rs/async-io)
@@ -419,8 +419,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [5ff5253f2cb9347c4b3b](#notice-5ff5253f2cb9347c4b3b)
 
-<!-- amp-license: {"name":"block-buffer","version":"0.12.2","licenseName":"MIT","url":"https://github.com/RustCrypto/utils","kind":"rust","textId":"775a3e20a9af71609927"} -->
-### block-buffer 0.12.2
+<!-- amp-license: {"name":"block-buffer","version":"0.12.3","licenseName":"MIT","url":"https://github.com/RustCrypto/utils","kind":"rust","textId":"775a3e20a9af71609927"} -->
+### block-buffer 0.12.3
 
 - License: MIT
 - Repository/source: [https://github.com/RustCrypto/utils](https://github.com/RustCrypto/utils)
@@ -578,14 +578,6 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Repository/source: [https://github.com/RustCrypto/traits](https://github.com/RustCrypto/traits)
 - Category: rust
 - Full notice: [92f01fc7ca904e16f13e](#notice-92f01fc7ca904e16f13e)
-
-<!-- amp-license: {"name":"clsx","version":"2.1.1","licenseName":"MIT","url":"https://www.npmjs.com/package/clsx/v/2.1.1","kind":"javascript","textId":"3d5b63706380c8c746b8"} -->
-### clsx 2.1.1
-
-- License: MIT
-- Repository/source: [https://www.npmjs.com/package/clsx/v/2.1.1](https://www.npmjs.com/package/clsx/v/2.1.1)
-- Category: javascript
-- Full notice: [3d5b63706380c8c746b8](#notice-3d5b63706380c8c746b8)
 
 <!-- amp-license: {"name":"colorchoice","version":"1.0.6","licenseName":"MIT","url":"https://github.com/rust-cli/anstyle","kind":"rust","textId":"4498464c2864825d7bb4"} -->
 ### colorchoice 1.0.6
@@ -981,8 +973,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [07c7993a082dd28479b2](#notice-07c7993a082dd28479b2)
 
-<!-- amp-license: {"name":"dom_query","version":"0.30.0","licenseName":"MIT","url":"https://github.com/niklak/dom_query","kind":"rust","textId":"8f8eade124ab46b25108"} -->
-### dom_query 0.30.0
+<!-- amp-license: {"name":"dom_query","version":"0.30.1","licenseName":"MIT","url":"https://github.com/niklak/dom_query","kind":"rust","textId":"8f8eade124ab46b25108"} -->
+### dom_query 0.30.1
 
 - License: MIT
 - Repository/source: [https://github.com/niklak/dom_query](https://github.com/niklak/dom_query)
@@ -1189,8 +1181,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [77949ead506e84e3ff5c](#notice-77949ead506e84e3ff5c)
 
-<!-- amp-license: {"name":"field-offset","version":"0.3.6","licenseName":"MIT","url":"https://github.com/Diggsey/rust-field-offset","kind":"rust","textId":"f4bc3f3c5bfd943cf580"} -->
-### field-offset 0.3.6
+<!-- amp-license: {"name":"field-offset","version":"0.3.7","licenseName":"MIT","url":"https://github.com/Diggsey/rust-field-offset","kind":"rust","textId":"f4bc3f3c5bfd943cf580"} -->
+### field-offset 0.3.7
 
 - License: MIT
 - Repository/source: [https://github.com/Diggsey/rust-field-offset](https://github.com/Diggsey/rust-field-offset)
@@ -1670,8 +1662,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [57f841bc9767b5b843e0](#notice-57f841bc9767b5b843e0)
 
-<!-- amp-license: {"name":"http-range","version":"0.1.6","licenseName":"MIT","url":"https://github.com/bancek/rust-http-range","kind":"rust","textId":"7eae6ec4d1b415ca5d56"} -->
-### http-range 0.1.6
+<!-- amp-license: {"name":"http-range","version":"0.1.7","licenseName":"MIT","url":"https://github.com/bancek/rust-http-range","kind":"rust","textId":"7eae6ec4d1b415ca5d56"} -->
+### http-range 0.1.7
 
 - License: MIT
 - Repository/source: [https://github.com/bancek/rust-http-range](https://github.com/bancek/rust-http-range)
@@ -2023,8 +2015,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [07c7993a082dd28479b2](#notice-07c7993a082dd28479b2)
 
-<!-- amp-license: {"name":"libc","version":"0.2.191","licenseName":"MIT","url":"https://github.com/rust-lang/libc","kind":"rust","textId":"c96302294382bf166f39"} -->
-### libc 0.2.191
+<!-- amp-license: {"name":"libc","version":"0.2.192","licenseName":"MIT","url":"https://github.com/rust-lang/libc","kind":"rust","textId":"c96302294382bf166f39"} -->
+### libc 0.2.192
 
 - License: MIT
 - Repository/source: [https://github.com/rust-lang/libc](https://github.com/rust-lang/libc)
@@ -2216,8 +2208,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [c804065b0956d00a65ce](#notice-c804065b0956d00a65ce)
 
-<!-- amp-license: {"name":"muda","version":"0.22.2","licenseName":"MIT","url":"https://github.com/tauri-apps/muda","kind":"rust","textId":"859a90323b684e461878"} -->
-### muda 0.22.2
+<!-- amp-license: {"name":"muda","version":"0.22.3","licenseName":"MIT","url":"https://github.com/tauri-apps/muda","kind":"rust","textId":"859a90323b684e461878"} -->
+### muda 0.22.3
 
 - License: MIT
 - Repository/source: [https://github.com/tauri-apps/muda](https://github.com/tauri-apps/muda)
@@ -2300,8 +2292,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [e9f8a16f9ed6671fc411](#notice-e9f8a16f9ed6671fc411)
 
-<!-- amp-license: {"name":"notify","version":"9.0.0","licenseName":"CC0-1.0","url":"https://github.com/notify-rs/notify","kind":"rust","textId":"3b9a96c5f74727eb1b07"} -->
-### notify 9.0.0
+<!-- amp-license: {"name":"notify","version":"9.0.1","licenseName":"CC0-1.0","url":"https://github.com/notify-rs/notify","kind":"rust","textId":"3b9a96c5f74727eb1b07"} -->
+### notify 9.0.1
 
 - License: CC0-1.0
 - Repository/source: [https://github.com/notify-rs/notify](https://github.com/notify-rs/notify)
@@ -2556,8 +2548,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [4498464c2864825d7bb4](#notice-4498464c2864825d7bb4)
 
-<!-- amp-license: {"name":"openssl","version":"0.10.82","licenseName":"Apache-2.0","url":"https://github.com/rust-openssl/rust-openssl","kind":"rust","textId":"6dc0e068dcf3a5bc8e05"} -->
-### openssl 0.10.82
+<!-- amp-license: {"name":"openssl","version":"0.10.83","licenseName":"Apache-2.0","url":"https://github.com/rust-openssl/rust-openssl","kind":"rust","textId":"6dc0e068dcf3a5bc8e05"} -->
+### openssl 0.10.83
 
 - License: Apache-2.0
 - Repository/source: [https://github.com/rust-openssl/rust-openssl](https://github.com/rust-openssl/rust-openssl)
@@ -2580,8 +2572,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [84e1bbfebd74e4196cfa](#notice-84e1bbfebd74e4196cfa)
 
-<!-- amp-license: {"name":"openssl-sys","version":"0.9.118","licenseName":"MIT","url":"https://github.com/rust-openssl/rust-openssl","kind":"rust","textId":"84e1bbfebd74e4196cfa"} -->
-### openssl-sys 0.9.118
+<!-- amp-license: {"name":"openssl-sys","version":"0.9.119","licenseName":"MIT","url":"https://github.com/rust-openssl/rust-openssl","kind":"rust","textId":"84e1bbfebd74e4196cfa"} -->
+### openssl-sys 0.9.119
 
 - License: MIT
 - Repository/source: [https://github.com/rust-openssl/rust-openssl](https://github.com/rust-openssl/rust-openssl)
@@ -2596,11 +2588,11 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [86cf9656479f1edb8224](#notice-86cf9656479f1edb8224)
 
-<!-- amp-license: {"name":"ordered-stream","version":"0.2.0","licenseName":"MIT","url":"https://github.com/danieldg/ordered-stream","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### ordered-stream 0.2.0
+<!-- amp-license: {"name":"ordered-stream","version":"0.2.1","licenseName":"MIT","url":"https://github.com/z-galaxy/ordered-stream","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### ordered-stream 0.2.1
 
 - License: MIT
-- Repository/source: [https://github.com/danieldg/ordered-stream](https://github.com/danieldg/ordered-stream)
+- Repository/source: [https://github.com/z-galaxy/ordered-stream](https://github.com/z-galaxy/ordered-stream)
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
@@ -2724,8 +2716,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"plist","version":"1.10.5","licenseName":"MIT","url":"https://github.com/ebarnard/rust-plist/","kind":"rust","textId":"5b0ae40d1a35f7ae6591"} -->
-### plist 1.10.5
+<!-- amp-license: {"name":"plist","version":"1.11.0","licenseName":"MIT","url":"https://github.com/ebarnard/rust-plist/","kind":"rust","textId":"5b0ae40d1a35f7ae6591"} -->
+### plist 1.11.0
 
 - License: MIT
 - Repository/source: [https://github.com/ebarnard/rust-plist/](https://github.com/ebarnard/rust-plist/)
@@ -2798,6 +2790,14 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 
 <!-- amp-license: {"name":"quick-xml","version":"0.42.0","licenseName":"MIT","url":"https://github.com/tafia/quick-xml","kind":"rust","textId":"12bfa73c9eacbe1e22c7"} -->
 ### quick-xml 0.42.0
+
+- License: MIT
+- Repository/source: [https://github.com/tafia/quick-xml](https://github.com/tafia/quick-xml)
+- Category: rust
+- Full notice: [12bfa73c9eacbe1e22c7](#notice-12bfa73c9eacbe1e22c7)
+
+<!-- amp-license: {"name":"quick-xml","version":"0.43.0","licenseName":"MIT","url":"https://github.com/tafia/quick-xml","kind":"rust","textId":"12bfa73c9eacbe1e22c7"} -->
+### quick-xml 0.43.0
 
 - License: MIT
 - Repository/source: [https://github.com/tafia/quick-xml](https://github.com/tafia/quick-xml)
@@ -2940,8 +2940,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"rustix","version":"1.1.6","licenseName":"MIT","url":"https://github.com/bytecodealliance/rustix","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### rustix 1.1.6
+<!-- amp-license: {"name":"rustix","version":"1.1.7","licenseName":"MIT","url":"https://github.com/bytecodealliance/rustix","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### rustix 1.1.7
 
 - License: MIT
 - Repository/source: [https://github.com/bytecodealliance/rustix](https://github.com/bytecodealliance/rustix)
@@ -3276,8 +3276,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [12c7116c4425c559c9d7](#notice-12c7116c4425c559c9d7)
 
-<!-- amp-license: {"name":"smallvec","version":"1.16.6","licenseName":"MIT","url":"https://github.com/smallvec/smallvec","kind":"rust","textId":"7f194ae45c2525a57443"} -->
-### smallvec 1.16.6
+<!-- amp-license: {"name":"smallvec","version":"1.16.7","licenseName":"MIT","url":"https://github.com/smallvec/smallvec","kind":"rust","textId":"7f194ae45c2525a57443"} -->
+### smallvec 1.16.7
 
 - License: MIT
 - Repository/source: [https://github.com/smallvec/smallvec](https://github.com/smallvec/smallvec)
@@ -3365,8 +3365,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [24fa06d8eae3c3ba93e1](#notice-24fa06d8eae3c3ba93e1)
 
-<!-- amp-license: {"name":"svelte","version":"5.61.1","licenseName":"MIT","url":"https://github.com/sveltejs/svelte","kind":"javascript","textId":"849000b9b032ab8acdd3"} -->
-### svelte 5.61.1
+<!-- amp-license: {"name":"svelte","version":"5.63.0","licenseName":"MIT","url":"https://github.com/sveltejs/svelte","kind":"javascript","textId":"849000b9b032ab8acdd3"} -->
+### svelte 5.63.0
 
 - License: MIT
 - Repository/source: [https://github.com/sveltejs/svelte](https://github.com/sveltejs/svelte)
@@ -3685,8 +3685,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"thiserror","version":"2.0.21","licenseName":"MIT","url":"https://github.com/dtolnay/thiserror","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### thiserror 2.0.21
+<!-- amp-license: {"name":"thiserror","version":"2.0.24","licenseName":"MIT","url":"https://github.com/dtolnay/thiserror","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### thiserror 2.0.24
 
 - License: MIT
 - Repository/source: [https://github.com/dtolnay/thiserror](https://github.com/dtolnay/thiserror)
@@ -3701,8 +3701,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
 
-<!-- amp-license: {"name":"thiserror-impl","version":"2.0.21","licenseName":"MIT","url":"https://github.com/dtolnay/thiserror","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
-### thiserror-impl 2.0.21
+<!-- amp-license: {"name":"thiserror-impl","version":"2.0.24","licenseName":"MIT","url":"https://github.com/dtolnay/thiserror","kind":"rust","textId":"30fefc3a7d6a00415418"} -->
+### thiserror-impl 2.0.24
 
 - License: MIT
 - Repository/source: [https://github.com/dtolnay/thiserror](https://github.com/dtolnay/thiserror)
@@ -3741,8 +3741,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [cde87abe221f413fede5](#notice-cde87abe221f413fede5)
 
-<!-- amp-license: {"name":"tokio","version":"1.54.2","licenseName":"MIT","url":"https://github.com/tokio-rs/tokio","kind":"rust","textId":"3e1bef82aa0dfee4504a"} -->
-### tokio 1.54.2
+<!-- amp-license: {"name":"tokio","version":"1.55.0","licenseName":"MIT","url":"https://github.com/tokio-rs/tokio","kind":"rust","textId":"3e1bef82aa0dfee4504a"} -->
+### tokio 1.55.0
 
 - License: MIT
 - Repository/source: [https://github.com/tokio-rs/tokio](https://github.com/tokio-rs/tokio)
@@ -3797,8 +3797,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [4498464c2864825d7bb4](#notice-4498464c2864825d7bb4)
 
-<!-- amp-license: {"name":"toml_edit","version":"0.25.21+spec-1.1.0","licenseName":"MIT","url":"https://github.com/toml-rs/toml","kind":"rust","textId":"4498464c2864825d7bb4"} -->
-### toml_edit 0.25.21+spec-1.1.0
+<!-- amp-license: {"name":"toml_edit","version":"0.25.22+spec-1.1.0","licenseName":"MIT","url":"https://github.com/toml-rs/toml","kind":"rust","textId":"4498464c2864825d7bb4"} -->
+### toml_edit 0.25.22+spec-1.1.0
 
 - License: MIT
 - Repository/source: [https://github.com/toml-rs/toml](https://github.com/toml-rs/toml)
@@ -4013,8 +4013,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [db2c904eb5685e69d3ea](#notice-db2c904eb5685e69d3ea)
 
-<!-- amp-license: {"name":"uuid","version":"1.29.3","licenseName":"MIT","url":"https://github.com/uuid-rs/uuid","kind":"rust","textId":"11cd7e6caed4b2377bdc"} -->
-### uuid 1.29.3
+<!-- amp-license: {"name":"uuid","version":"1.30.0","licenseName":"MIT","url":"https://github.com/uuid-rs/uuid","kind":"rust","textId":"11cd7e6caed4b2377bdc"} -->
+### uuid 1.30.0
 
 - License: MIT
 - Repository/source: [https://github.com/uuid-rs/uuid](https://github.com/uuid-rs/uuid)
@@ -4350,8 +4350,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [07c7993a082dd28479b2](#notice-07c7993a082dd28479b2)
 
-<!-- amp-license: {"name":"windows-registry","version":"0.6.1","licenseName":"MIT","url":"https://github.com/microsoft/windows-rs","kind":"rust","textId":"07c7993a082dd28479b2"} -->
-### windows-registry 0.6.1
+<!-- amp-license: {"name":"windows-registry","version":"0.101.0","licenseName":"MIT","url":"https://github.com/microsoft/windows-rs","kind":"rust","textId":"07c7993a082dd28479b2"} -->
+### windows-registry 0.101.0
 
 - License: MIT
 - Repository/source: [https://github.com/microsoft/windows-rs](https://github.com/microsoft/windows-rs)
@@ -4400,6 +4400,14 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 
 <!-- amp-license: {"name":"windows-strings","version":"0.101.0","licenseName":"MIT","url":"https://github.com/microsoft/windows-rs","kind":"rust","textId":"07c7993a082dd28479b2"} -->
 ### windows-strings 0.101.0
+
+- License: MIT
+- Repository/source: [https://github.com/microsoft/windows-rs](https://github.com/microsoft/windows-rs)
+- Category: rust
+- Full notice: [07c7993a082dd28479b2](#notice-07c7993a082dd28479b2)
+
+<!-- amp-license: {"name":"windows-sys","version":"0.52.0","licenseName":"MIT","url":"https://github.com/microsoft/windows-rs","kind":"rust","textId":"07c7993a082dd28479b2"} -->
+### windows-sys 0.52.0
 
 - License: MIT
 - Repository/source: [https://github.com/microsoft/windows-rs](https://github.com/microsoft/windows-rs)
@@ -4622,8 +4630,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [a0e7d0739e030804991c](#notice-a0e7d0739e030804991c)
 
-<!-- amp-license: {"name":"zbus","version":"6.6.0","licenseName":"MIT","url":"https://github.com/z-galaxy/zbus/","kind":"rust","textId":"a0e7d0739e030804991c"} -->
-### zbus 6.6.0
+<!-- amp-license: {"name":"zbus","version":"6.9.0","licenseName":"MIT","url":"https://github.com/z-galaxy/zbus/","kind":"rust","textId":"a0e7d0739e030804991c"} -->
+### zbus 6.9.0
 
 - License: MIT
 - Repository/source: [https://github.com/z-galaxy/zbus/](https://github.com/z-galaxy/zbus/)
@@ -4638,8 +4646,8 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Category: rust
 - Full notice: [a0e7d0739e030804991c](#notice-a0e7d0739e030804991c)
 
-<!-- amp-license: {"name":"zbus_macros","version":"6.6.0","licenseName":"MIT","url":"https://github.com/z-galaxy/zbus/","kind":"rust","textId":"a0e7d0739e030804991c"} -->
-### zbus_macros 6.6.0
+<!-- amp-license: {"name":"zbus_macros","version":"6.9.0","licenseName":"MIT","url":"https://github.com/z-galaxy/zbus/","kind":"rust","textId":"a0e7d0739e030804991c"} -->
+### zbus_macros 6.9.0
 
 - License: MIT
 - Repository/source: [https://github.com/z-galaxy/zbus/](https://github.com/z-galaxy/zbus/)
@@ -4757,6 +4765,14 @@ Regenerate dependency entries with `pnpm licenses:generate` after updating lockf
 - Repository/source: [https://github.com/dtolnay/zmij](https://github.com/dtolnay/zmij)
 - Category: rust
 - Full notice: [30fefc3a7d6a00415418](#notice-30fefc3a7d6a00415418)
+
+<!-- amp-license: {"name":"zocket","version":"0.2.2","licenseName":"MIT","url":"https://github.com/z-galaxy/zocket","kind":"rust","textId":"8e502282f5cc64c7f950"} -->
+### zocket 0.2.2
+
+- License: MIT
+- Repository/source: [https://github.com/z-galaxy/zocket](https://github.com/z-galaxy/zocket)
+- Category: rust
+- Full notice: [8e502282f5cc64c7f950](#notice-8e502282f5cc64c7f950)
 
 <!-- amp-license: {"name":"zruntime","version":"0.2.5","licenseName":"MIT","url":"https://github.com/z-galaxy/zruntime","kind":"rust","textId":"23671245a8530ffd043e"} -->
 ### zruntime 0.2.5
@@ -6214,21 +6230,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-```
-
-<!-- amp-license-text: 3d5b63706380c8c746b8 -->
-### Notice 3d5b63706380c8c746b8
-
-```text
-MIT License
-
-Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 <!-- amp-license-text: ea753cf1e3ec3e02b9f8 -->
@@ -15906,6 +15907,37 @@ freely, subject to the following restrictions:
    misrepresented as being the original software.
 
 3. This notice may not be removed or altered from any source distribution.
+```
+
+<!-- amp-license-text: 8e502282f5cc64c7f950 -->
+### Notice 8e502282f5cc64c7f950
+
+```text
+Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ```
 
 <!-- amp-license-text: 23671245a8530ffd043e -->
