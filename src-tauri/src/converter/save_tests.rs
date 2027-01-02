@@ -71,6 +71,7 @@ impl Review {
         let mut version = Version {
             id: drafts::id().unwrap(),
             number: d.next_number(),
+            custom_name: None,
             model: Some(Revision {
                 source: "testing".into(),
                 model: "medium".into(),
@@ -145,6 +146,31 @@ impl Review {
             Preparation::Done(result) => Ok(result),
         }
     }
+}
+
+#[test]
+fn renaming_only_changes_the_selected_version_label_and_blank_restores_the_default() {
+    let r = Review::new();
+    r.add(duet());
+    let second = r.add(duet());
+    let store = r.service.store().unwrap();
+    let read = || serde_json::to_value(store.draft(&r.draft).unwrap()).unwrap();
+    let before = read();
+    assert!(before["versions"][1].get("customName").is_none());
+
+    let rename = |name: &str| store.rename_version(&r.draft, &second.id, name);
+    let name = "音".repeat(100);
+    rename(&format!("  {name}  ")).unwrap();
+    let mut expected = before.clone();
+    expected["versions"][1]["customName"] = json!(name);
+    assert_eq!(read(), expected);
+
+    assert!(rename(&"音".repeat(101)).is_err());
+    assert!(rename("a\nb").is_err());
+    assert!(store.rename_version(&r.draft, "missing", "Test").is_err());
+    assert_eq!(read(), expected);
+    rename("  ").unwrap();
+    assert_eq!(read(), before);
 }
 
 #[test]
@@ -270,6 +296,7 @@ fn combine_copies_notes_independently_and_keeps_stable_source_labels_after_resta
     assert_eq!(before, serde_json::to_value(&draft.versions[..2]).unwrap());
     let v3 = &draft.versions[2];
     assert!(v3.model.is_none());
+    assert!(v3.custom_name.is_none());
     assert_eq!(v3.number, 3);
     assert!(v3.parts.iter().all(|p| !ids.contains(&p.id)
         && p.controls.save
@@ -282,6 +309,9 @@ fn combine_copies_notes_independently_and_keeps_stable_source_labels_after_resta
             .collect::<Vec<_>>(),
         [1, 2, 2]
     );
+    store
+        .rename_version(&r.draft, &combined, "Full mix")
+        .unwrap();
     store.remove_version(&r.draft, &v1.id).unwrap();
     store.remove_version(&r.draft, &v2.id).unwrap();
     drop(store);
@@ -296,7 +326,9 @@ fn combine_copies_notes_independently_and_keeps_stable_source_labels_after_resta
             track("Drums", None, 42)
         ]
     );
-    assert_eq!(store.draft(&r.draft).unwrap().versions[0].number, 3);
+    let version = &store.draft(&r.draft).unwrap().versions[0];
+    assert_eq!(version.number, 3);
+    assert_eq!(version.custom_name.as_deref(), Some("Full mix"));
     let bytes = store
         .selection(
             &r.draft,

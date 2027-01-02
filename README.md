@@ -149,7 +149,7 @@ Have a recording but no MIDI? Drop it into AMP or choose **Transcribe → Open A
 
 * **Listen as the notes appear** - MuScriptor shows notes while it works. Use the **Song / MIDI** slider to compare the recording with the detected notes. **Pause** and **Continue** work across restarts if you keep the original recording in place.
 * **Review a full performance** - dettato returns all tracks together when it finishes. For drum detection, use a recording with an original sample rate of at least 40 kHz.
-* **Compare versions** - Transcribe the same recording again with a different model or instrument selection. Like the piano from one version and the bass from another? **Combine** them into a new version.
+* **Compare versions** - Try a different model or instrument selection on the same recording. Open **Versions** and click the pencil beside **Transcription 1** or any other take to rename it. Like the piano from one version and the bass from another? **Combine** them into a new version.
 * **Keep the parts you want** - Green **Save** icons mark the tracks to include. Choose **Add to Songs** to play them in AMP or **Export MIDI** to save a separate file.
 
 Use recordings you have permission to transcribe. The [Default models][wiki-transcription-models] run on your device. MuScriptor weights have [noncommercial terms](THIRD-PARTY-LICENSES.md#notice-73f622ef0e26a8487a5d), and [dettato by KobiMusic](https://github.com/kobimusic/dettato) uses Apache 2.0. AMP asks before uploading audio to a hosted provider.

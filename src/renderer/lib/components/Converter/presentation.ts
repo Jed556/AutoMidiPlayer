@@ -7,6 +7,8 @@ import { getTrackColor } from '../../utils/musicConstants.ts';
 import { getNoteTextColor } from '../../utils/noteAppearance.ts';
 import { createNoteIndex, type RollTrack } from '../../utils/noteIndex.ts';
 
+export const COMPACT_FOOTER_WIDTH = 555;
+
 export function modelSize(bytes: number) {
   return bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
 }
@@ -19,6 +21,14 @@ export function timeLabel(us: number, tenths = false) {
 
 export function instrumentName(id: string) {
   return id.replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
+export function versionName(version: Pick<ConversionVersion, 'customName' | 'number'>, translate: typeof t) {
+  return version.customName || translate('converter.version', { number: version.number });
+}
+
+export function versionLabel(version: ConversionVersion, translate: typeof t) {
+  return versionName(version, translate) + ' · ' + (version.model ? version.name : translate('converter.combined'));
 }
 
 export function versionDetails(version: ConversionVersion, activeLabel: string | undefined, translate: typeof t) {

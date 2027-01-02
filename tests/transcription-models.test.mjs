@@ -156,7 +156,7 @@ test('Settings shares embedded artwork by source and keeps the framed fallback f
   assert.deepEqual([...html.matchAll(/<img [^>]*src="([^"]+)"[^>]*width="56" height="56"/g)].map(m => m[1]),
     [images[url], images[url], images[local.source], images[published.source]]);
   assert.doesNotMatch(html, /invalid\.example|svg\+xml/);
-  assert.deepEqual(icons.slice(-3).map(i => i.fallback), ['Document', 'Document', 'Layer']);
+  assert.deepEqual(icons.slice(-3).map(i => i.fallback), ['Document', 'Document', 'SparkCube']);
 });
 
 test('model status tags show the size, checkmark and draft pencil without repeating the location', () => {

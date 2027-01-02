@@ -7,7 +7,7 @@
   import Slider from '../Common/Slider.svelte';
   import SoloIcon from '../Icons/SoloIcon.svelte';
   import VolumeIcon from '../Icons/VolumeIcon.svelte';
-  import { instrumentName } from './presentation';
+  import { instrumentName, versionName } from './presentation';
 
   let { track, part, highlight = $bindable(null) }: {
     track: RollTrack;
@@ -17,6 +17,8 @@
 
   const i = $derived(track.index);
   const name = $derived(instrumentName(part.name));
+  const source = $derived(part.source == null ? '' : versionName(
+    converter.draft?.versions.find(v => v.number === part.source) ?? { number: part.source }, t));
   const review = converter.review;
   const preview = converter.transport;
   const state = $derived(converter.mixControls[i]);
@@ -51,7 +53,10 @@
         <span class="swatch"></span>
         <span class="label">
           <strong>{name}</strong>
-          <span>{#if part.source}V{part.source} · {/if}{t('converter.notes', { count: track.notes.length })}</span>
+          <span class="notes">
+            {#if source}<span class="source" title={source}>{source}</span><span>·</span>{/if}
+            {t('converter.notes', { count: track.notes.length })}
+          </span>
         </span>
       </button>
       <Button variant="ghost" size="icon" pressed={muted} colorMode={volume === 0 ? 'danger' : 'default'} disabled={busy}
@@ -102,6 +107,8 @@
   .label { min-width: 0; display: grid; gap: 2px; margin-right: 4px; }
   .label strong { font-weight: 600; font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
   .label span, .fader span { font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .notes { display: flex; gap: 3px; white-space: nowrap; min-width: 0; }
+  .source { overflow: hidden; text-overflow: ellipsis; }
   .quiet .label, .quiet .swatch { opacity: .56; }
   .fader { display: grid; grid-template-columns: minmax(0, 1fr) 36px; gap: 7px; align-items: center;
     margin: 0 2px 0 10px; --accent-color: var(--part-color); }

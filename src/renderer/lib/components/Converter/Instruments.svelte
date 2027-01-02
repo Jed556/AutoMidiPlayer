@@ -19,8 +19,8 @@
   } = $props();
   let filter = $state('');
   const tabs = $derived([
-    { id: 'tracks', label: t('studio.tracks'), icon: 'Layer' },
-    { id: 'targets', label: t('converter.targets'), icon: 'MusicNote2' },
+    { id: 'tracks', label: t('studio.tracks'), icon: 'Faders' },
+    { id: 'targets', label: t('converter.targets'), icon: 'Guitar' },
   ]);
   const versionId = $derived(converter.version?.id);
   // Restoring a score clears its note arrays before the saved or live snapshot arrives.

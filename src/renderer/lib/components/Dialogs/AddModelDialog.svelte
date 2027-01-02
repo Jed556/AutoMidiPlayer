@@ -59,7 +59,7 @@
   }
 </script>
 
-<ContentDialog title={dialog.title} icon="Layer">
+<ContentDialog title={dialog.title} icon="SparkCube">
   {#snippet toolbar()}
     {#if !link}
       <SlidingTabs {tabs} value={method} label={dialog.title} idPrefix="add-model" panelId="add-model-panel"

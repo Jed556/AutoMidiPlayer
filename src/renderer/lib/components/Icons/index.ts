@@ -1,6 +1,7 @@
 export { default as AutoplayIcon } from './AutoplayIcon.svelte';
 export { default as DeleteIcon } from './DeleteIcon.svelte';
 export { default as EyedropperIcon } from './EyedropperIcon.svelte';
+export { default as FadersIcon } from './FadersIcon.svelte';
 export { default as FluentIcon } from './FluentIcon.svelte';
 export { default as FolderIcon } from './FolderIcon.svelte';
 export { default as FolderLinkIcon } from './FolderLinkIcon.svelte';
@@ -15,6 +16,7 @@ export { default as RefreshIcon } from './RefreshIcon.svelte';
 export { default as SaveIcon } from './SaveIcon.svelte';
 export { default as ShuffleIcon } from './ShuffleIcon.svelte';
 export { default as SoloIcon } from './SoloIcon.svelte';
+export { default as SparkCubeIcon } from './SparkCubeIcon.svelte';
 export { default as SpeedIcon } from './SpeedIcon.svelte';
 export { default as ThemeToggleIcon } from './ThemeToggleIcon.svelte';
 export { default as TransposeIcon } from './TransposeIcon.svelte';

@@ -371,6 +371,7 @@ test('Converter sends version-scoped playback, review and save actions through i
   await api.converter.save({ action: 'resolve', token: 'pending', keepBoth: true });
   await api.converter.combine('d', ['v1-0', 'v2-1']);
   await api.converter.releaseScore('v1');
+  await api.converter.renameVersion('d', 'v1', 'Piano take');
   await api.converter.removeVersion('d', 'v1');
   assert.deepEqual(calls, [
     ['converter_preview', { draftId: 'd', request: play }],
@@ -383,6 +384,7 @@ test('Converter sends version-scoped playback, review and save actions through i
     ['converter_save', { request: { action: 'resolve', token: 'pending', keepBoth: true } }],
     ['converter_combine', { draftId: 'd', partIds: ['v1-0', 'v2-1'] }],
     ['converter_release_score', { versionId: 'v1' }],
+    ['converter_rename_version', { draftId: 'd', versionId: 'v1', name: 'Piano take' }],
     ['converter_remove_version', { draftId: 'd', versionId: 'v1' }],
   ]);
 });

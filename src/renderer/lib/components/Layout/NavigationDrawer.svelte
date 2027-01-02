@@ -31,7 +31,7 @@
 
   // Primary page navigation
   let navItems = $derived([
-    { id: 'tracks', icon: 'Layer', labelKey: 'nav.tracks' },
+    { id: 'tracks', icon: 'Faders', labelKey: 'nav.tracks' },
     { id: 'studio', icon: 'CalendarMonth', labelKey: 'nav.studio' },
     { id: 'sheet', icon: 'ReadingList', labelKey: 'nav.sheet' },
     { id: 'instrument', icon: 'Guitar', labelKey: 'nav.instrument' },

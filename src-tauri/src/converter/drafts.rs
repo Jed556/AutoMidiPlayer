@@ -58,6 +58,9 @@ pub(super) struct Version {
     pub id: String,
     #[serde(default)]
     pub number: usize,
+    // The renderer localizes the numbered default when no label was chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_name: Option<String>,
     // Combined versions own their notes and have no model job.
     pub model: Option<Revision>,
     pub name: String,
@@ -437,6 +440,7 @@ impl Store {
         let mut combined = Version {
             id: version_id.clone(),
             number: draft.next_number(),
+            custom_name: None,
             model: None,
             name: "Combined".into(),
             instruments: vec![],
@@ -463,6 +467,23 @@ impl Store {
             return Err(e);
         }
         Ok(version_id)
+    }
+
+    pub fn rename_version(&self, key: &str, version_id: &str, name: &str) -> Result<()> {
+        let name = name.trim();
+        if name.chars().count() > 100 || name.contains(char::is_control) {
+            return Err(
+                "Use a single line of up to 100 characters for the transcription name.".into(),
+            );
+        }
+        let mut draft = self.draft(key)?;
+        let version = draft
+            .versions
+            .iter_mut()
+            .find(|v| v.id == version_id)
+            .ok_or("Version no longer exists.")?;
+        version.custom_name = (!name.is_empty()).then(|| name.to_owned());
+        self.save(&draft)
     }
 
     pub fn remove_version(&self, key: &str, version_id: &str) -> Result<()> {

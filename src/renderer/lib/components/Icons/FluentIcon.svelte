@@ -1,5 +1,7 @@
 <script lang="ts">
   import { ICONS, type IconName } from './iconData.js';
+  import FadersIcon from './FadersIcon.svelte';
+  import SparkCubeIcon from './SparkCubeIcon.svelte';
   import ArrowDownloadIcon from './ArrowDownloadIcon.svelte';
   import FolderIcon from './FolderIcon.svelte';
   import DeleteIcon from './DeleteIcon.svelte';
@@ -216,6 +218,10 @@
   <WindowMinimizeIcon {hovered} {trigger} {size} class={className} {style} {title} {duration} />
 {:else if name === 'WindowMaximize'}
   <WindowMaximizeIcon {maximized} {hovered} {trigger} {size} class={className} {style} {title} {duration} />
+{:else if base === 'Faders'}
+  <FadersIcon filled={isExplicitFilled} {size} class={className} {style} {title} />
+{:else if base === 'SparkCube'}
+  <SparkCubeIcon {size} class={className} {style} {title} />
 {:else if base === 'Folder' || base === 'FolderLink'}
   <FolderIcon linked={base === 'FolderLink'} filled={isExplicitFilled}
     {hovered} {size} class={className} {style} {title} {duration} {trigger} />

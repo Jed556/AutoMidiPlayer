@@ -830,6 +830,13 @@ class ConverterStore {
     finally { this.combining = false; }
   }
 
+  async renameVersion(draftId: string, versionId: string, name: string) {
+    try {
+      await api.converter.renameVersion(draftId, versionId, name);
+      await this.reload();
+    } catch (error) { report(error); }
+  }
+
   async removeVersion(draftId: string, versionId: string) {
     try {
       await this.review.flush();

@@ -556,6 +556,17 @@ pub async fn converter_combine(
 }
 
 #[tauri::command]
+pub async fn converter_rename_version(
+    service: State<'_, Converter>,
+    draft_id: String,
+    version_id: String,
+    name: String,
+) -> Result<()> {
+    let c = service.inner().clone();
+    background(move || c.store()?.rename_version(&draft_id, &version_id, &name)).await
+}
+
+#[tauri::command]
 pub async fn converter_remove_version(
     service: State<'_, Converter>,
     draft_id: String,

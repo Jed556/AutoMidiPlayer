@@ -151,6 +151,8 @@ export interface ConversionPart {
 export interface ConversionVersion {
   id: string;
   number: number;
+  /** Optional user label. The model name stays separate for display and recovery. */
+  customName?: string;
   model: { source: string; model: string; revision: string; sha256: string } | null;
   name: string;
   instruments: string[];
@@ -298,6 +300,7 @@ export interface ConverterApi {
   notes: (draftId: string, versionId: string, after: number) => Promise<NoteUpdates | null>;
   review: (draftId: string, versionId: string, controls: TrackControls[]) => Promise<void>;
   combine: (draftId: string, partIds: string[]) => Promise<string>;
+  renameVersion: (draftId: string, versionId: string, name: string) => Promise<void>;
   removeVersion: (draftId: string, versionId: string) => Promise<void>;
   save: (request: SaveRequest) => Promise<SaveOutcome>;
   discard: (draftId: string) => Promise<void>;

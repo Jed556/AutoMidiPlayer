@@ -8,6 +8,7 @@
   import { converterStore } from '../../state/converterStore.svelte';
   import { playbackStore } from '../../state/playbackStore.svelte';
   import { t } from '../../i18n';
+  import { versionName } from '../Converter/presentation';
   import { peekDiscoveryImage, resolveDiscoveryImage } from '../../utils/discoveryImage';
   import FluentIcon from '../Icons/FluentIcon.svelte';
   import GradientSweep from '../Common/GradientSweep.svelte';
@@ -79,7 +80,7 @@
     if (!version || !preview.versionId || preview.effectiveMidiPercent === 0) return t('converter.original');
     const source = preview.effectiveMidiPercent < 100
       ? t('converter.audio') + ' + MIDI' : 'MIDI';
-    const label = preview.extraVersionIds.length ? t('converter.combineTracks') : `V${version.number}`;
+    const label = preview.extraVersionIds.length ? t('converter.combineTracks') : versionName(version, t);
     return `${label} · ${source}`;
   });
   let displayTitle = $derived(

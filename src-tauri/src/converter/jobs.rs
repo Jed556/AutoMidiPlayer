@@ -635,6 +635,7 @@ impl Converter {
                     id: drafts::id()?,
                     model: Some(model.revision),
                     number: draft.next_number(),
+                    custom_name: None,
                     parts: vec![],
                     name: model.name,
                     processing: settings,

@@ -202,6 +202,7 @@ impl Converter {
             let mut v = Version {
                 id: drafts::id()?,
                 number: draft.next_number(),
+                custom_name: None,
                 name: service.name.clone(),
                 model: Some(Revision {
                     source: source.to_owned(),

@@ -354,6 +354,7 @@ pub(super) fn version(model: &Model) -> Version {
         id: drafts::id().unwrap(),
         model: Some(Revision::of(model)),
         number: 1,
+        custom_name: None,
         parts: vec![],
         name: model.name.clone(),
         instruments: vec![],

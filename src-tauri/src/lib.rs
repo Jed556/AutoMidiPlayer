@@ -3192,6 +3192,7 @@ pub fn run() {
             converter::converter_result,
             converter::converter_review,
             converter::converter_combine,
+            converter::converter_rename_version,
             converter::converter_remove_version,
             converter::save::converter_save,
             converter::converter_discard,

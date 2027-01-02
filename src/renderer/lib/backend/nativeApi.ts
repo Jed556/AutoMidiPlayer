@@ -144,6 +144,7 @@ export function createAppApi(): AppWindowApi {
       notes: (draftId, versionId, after) => invokeTauri('Converter', 'converter_notes', { draftId, versionId, after }),
       review: (draftId, versionId, controls) => invokeTauri('Converter', 'converter_review', { draftId, versionId, controls }),
       combine: (draftId, partIds) => invokeTauri('Converter', 'converter_combine', { draftId, partIds }),
+      renameVersion: (draftId, versionId, name) => invokeTauri('Converter', 'converter_rename_version', { draftId, versionId, name }),
       removeVersion: (draftId, versionId) => invokeTauri('Converter', 'converter_remove_version', { draftId, versionId }),
       save: async (request) => {
         await settingsWrites;

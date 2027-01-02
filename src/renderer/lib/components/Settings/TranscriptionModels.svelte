@@ -116,7 +116,7 @@
       {const size = $derived(modelSize(needDownload ? choice.downloadBytes ?? entry.bytes : installed?.model.bytes ?? entry.bytes))}
       <SourceRow {sourceId} name={entry.name} embedded={converter.catalog?.icons?.[sourceId]}
         official={!!official} muted={!visible}
-        fallback={published?.endpoint ? 'Globe' : local?.endpoint ? 'PlugConnected' : local ? 'Document' : 'Layer'}>
+        fallback={published?.endpoint ? 'Globe' : local?.endpoint ? 'PlugConnected' : local ? 'Document' : 'SparkCube'}>
         {#snippet details()}
           {#if address && address !== entry.name}
             {#if (official || catalog) && address.startsWith('https://')}

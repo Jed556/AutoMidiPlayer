@@ -125,7 +125,7 @@
     <Dropdown variant="ghost" placement="top" align="left"
       {options} value={converter.selectedModel} disabled={!catalog}
       title={current?.published?.endpoint ?? current?.local?.endpoint ?? t('converter.selectModel')} ariaLabel={t('converter.models')} onchange={choose}>
-      <PickerLabel {rollWidth} icon={current?.published?.endpoint ? 'Globe' : 'Layer'}
+      <PickerLabel {rollWidth} icon={current?.published?.endpoint ? 'Globe' : 'SparkCube'}
         prefix={t(current?.published?.endpoint ? 'converter.hosted' : 'converter.models')}
         value={current?.entry.name ?? (catalog && !converter.visibleModels.length ? t('converter.noVisibleModels')
           : /^(local|published):/.test(converter.selectedModel) ? t('converter.offline') : '…')} />

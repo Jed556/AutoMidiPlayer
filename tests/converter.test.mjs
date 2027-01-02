@@ -1049,6 +1049,94 @@ test('version details summarize manual instruments and distinguish automatic and
   assert.equal(details({ model: null, device: '' }), '2273 notes');
 });
 
+test('transcription names follow stable numbers and keep the model or combined label separate', () => {
+  const version = { ...completed(7, ['Piano']), model: {}, name: 'Medium' };
+  const english = translateWith(enUS);
+  const chinese = translateWith(zhCN);
+  assert.equal(presentation.versionLabel(version, english), 'Transcription 7 · Medium');
+  assert.equal(presentation.versionName(version, chinese), '转录 7');
+  version.customName = 'Piano take';
+  assert.equal(presentation.versionLabel(version, english), 'Piano take · Medium');
+  assert.equal(presentation.versionName(version, chinese), 'Piano take');
+  assert.equal(presentation.versionLabel({ ...version, model: null }, english), 'Piano take · Combined');
+});
+
+function loadPickerOption(FluentIcon) {
+  return loadControl('Converter/PickerOption.svelte', {
+    t: translateWith(enUS), FluentIcon, OverflowText(renderer, { text }) { renderer.push(text); },
+  });
+}
+
+test('draft rows show only the discard action and hide it while the draft is in use', () => {
+  const icons = [];
+  const Option = loadPickerOption((_, { name }) => icons.push(name));
+  const props = { label: 'Take.wav', description: '1:45', removeTitle: enUS.converter.discard };
+  const active = render(Option, { props }).body;
+  assert.doesNotMatch(active, /role="button"/);
+  const idle = render(Option, { props: { ...props, onremove() {} } }).body;
+  assert.match(idle, /Take\.wav[\s\S]*1:45[\s\S]*aria-label="Discard draft"/);
+  assert.deepEqual(icons, ['Delete']);
+});
+
+test('the versions menu offers rename on every row and protects the active transcription from deletion', () => {
+  const draft = recording('one');
+  const version = { ...completed(2, ['Bass']), model: {}, name: 'Medium', customName: 'Bass take', status: 'pending' };
+  draft.versions.push(completed(1, ['Piano']), version);
+  const rows = [];
+  const Menu = loadControl('Converter/VersionMenu.svelte', {
+    ...presentation, t: translateWith(enUS), uiStore: {},
+    converter: { operation: { versionId: version.id }, operationLabel: 'Transcribing', review: { saving: false } },
+    Dropdown(renderer, { options, children, itemSnippet }) {
+      children(renderer);
+      for (const option of options) {
+        rows.push({ label: option.label, icons: [] });
+        itemSnippet(renderer, option);
+      }
+    },
+    PickerLabel(_, { value }) { assert.equal(value, 'Bass take'); },
+    PickerOption: loadPickerOption((_, { name }) => rows.at(-1).icons.push(name)),
+  });
+  const { body } = render(Menu, { props: { draft, version, rollWidth: 720 } });
+  assert.equal(body.match(/aria-label="Rename transcription"/g)?.length, 2);
+  assert.deepEqual(rows, [
+    { label: 'Bass take · Medium', icons: ['Edit'] },
+    { label: 'Transcription 1 · Combined', icons: ['Edit', 'Delete'] },
+  ]);
+});
+
+test('renaming a version updates combined track sources without changing the audition or track picks', async () => {
+  const { store, state, converter } = await reviewHarness();
+  const draft = state.drafts[1];
+  converter.renameVersion = async (draftId, versionId, name) => {
+    assert.equal(draftId, draft.id);
+    draft.versions.find(v => v.id === versionId).customName = name || undefined;
+  };
+  const Card = loadControl('Converter/TrackCard.svelte', {
+    converter: store, t: translateWith(enUS), instrumentName: presentation.instrumentName,
+    versionName: presentation.versionName, Button() {}, Slider() {},
+  });
+  const source = number => render(Card, { props: {
+    track: { index: 0, notes: [] }, part: { name: 'Piano', source: number },
+  } }).body;
+  await store.openComparison();
+  store.updatePart(0, { save: false });
+  const ids = store.comparison.ids;
+  const score = store.result;
+  assert.match(source(1), /Transcription 1/);
+  await store.renameVersion(draft.id, 'version-1', 'Piano take');
+  assert.match(source(1), /Piano take/);
+  assert.match(source(9), /Transcription 9/, 'a removed source still has its original number');
+  assert.equal(store.version.id, 'version-2');
+  await store.renameVersion(draft.id, 'version-2', 'Bass take');
+  assert.equal(store.version.customName, 'Bass take');
+  await store.renameVersion(draft.id, 'version-1', '');
+  assert.match(source(1), /Transcription 1/);
+  assert.equal(store.transport.versionId, 'version-2');
+  assert.equal(store.result, score);
+  assert.equal(store.comparison.expanded, true);
+  assert.deepEqual(store.comparison.ids, ids);
+});
+
 test('model requirements start collapsed and compare both hardware tiers for each MuScriptor model', () => {
   const estimates = defaultModels.filter(model => model.engine === 'muscriptor.cpp');
   for (const locale of [enUS, zhCN]) {
@@ -1264,7 +1352,10 @@ test('the Transcription sidebar opens the correct panel without mounting hidden 
   const converter = { targets: [], version: null };
   const Instruments = loadControl('Converter/Instruments.svelte', {
     SidebarPanels, t: key => key, converter,
-    SlidingTabs(_, { value }) { rendered.push(value); },
+    SlidingTabs(_, { tabs, value }) {
+      assert.deepEqual(tabs.map(tab => tab.icon), ['Faders', 'Guitar']);
+      rendered.push(value);
+    },
     TrackReview() { rendered.push('review'); },
     ToggleSwitch() { rendered.push('detection'); },
     Button() {},
@@ -1420,7 +1511,9 @@ test('the player groups status, progress and elapsed time under the selected sou
   store.operation = run;
   const Info = loadControl('Playback/SongInfoControl.svelte', {
     converterStore: store, playbackStore, discoveryPreviewStore,
-    t: (key, values) => values ? [key, values.hours, values.minutes, values.seconds].filter(v => v !== undefined).join(' ') : key,
+    versionName: presentation.versionName,
+    t: (key, values) => key === 'converter.version' ? translateWith(enUS)(key, values)
+      : values ? [key, values.hours, values.minutes, values.seconds].filter(v => v !== undefined).join(' ') : key,
     animationStore: { isOff: true },
     prefersReducedMotion: { current: false },
     GradientSweep(renderer, { visible, children }) { if (visible) children(renderer); },
@@ -1435,7 +1528,7 @@ test('the player groups status, progress and elapsed time under the selected sou
   assert.match(badgeParts[1], /badge-label[^>]*>converter\.transcribing</);
   assert.match(badgeParts[2], /badge-percent[^>]*>67%</);
   assert.match(badgeParts[3], /role="timer"[^>]*>converter\.elapsedSeconds 22</);
-  assert.match(running, /V2 · MIDI[\s\S]*?badge-label[^>]*>converter\.transcribing[\s\S]*?67%[\s\S]*?role="timer"[^>]*>converter\.elapsedSeconds 22</);
+  assert.match(running, /Transcription 2 · MIDI[\s\S]*?badge-label[^>]*>converter\.transcribing[\s\S]*?67%[\s\S]*?role="timer"[^>]*>converter\.elapsedSeconds 22</);
   assert.doesNotMatch(running, /preview-status/);
   assert.match(running, /role="progressbar"[^>]*aria-valuenow="67"/);
   const progress = running.match(/--cover-progress:\s*([\d.]+)%/);
@@ -1444,23 +1537,24 @@ test('the player groups status, progress and elapsed time under the selected sou
   assert.match(render(Info).body, /role="progressbar"[^>]*aria-valuenow="0"/);
   store.operation = run;
   assert.deepEqual(store.playerStatus, { percent: '67%', label: 'converter.transcribing', elapsedMs: 22950 });
+  store.version = { ...store.version, customName: 'Bass take' };
   player.setMix(50);
   const combined = render(Info).body;
-  assert.match(combined, /V2 · converter\.audio \+ MIDI[\s\S]*?badge-percent[^>]*>67%/);
+  assert.match(combined, /Bass take · converter\.audio \+ MIDI[\s\S]*?badge-percent[^>]*>67%/);
   assert.equal(combined.match(/>67%</g).length, 1);
   player.setMix(100);
   player.currentTimeSeconds = 4.32;
   await player.togglePlay();
   assert.equal(player.waiting, true);
   const waiting = render(Info).body;
-  assert.match(waiting, /V2 · MIDI[\s\S]*?class="waiting[^>]*>· converter\.waitingMidiShort[\s\S]*?badge-label[^>]*>converter\.transcribing[\s\S]*?67%[\s\S]*?converter\.elapsedSeconds 22</);
+  assert.match(waiting, /Bass take · MIDI[\s\S]*?class="waiting[^>]*>· converter\.waitingMidiShort[\s\S]*?badge-label[^>]*>converter\.transcribing[\s\S]*?67%[\s\S]*?converter\.elapsedSeconds 22</);
   for (const stage of ['verifying', 'loading', 'checking', 'uploading', 'pausing', 'paused']) {
     store.operation = { ...run, stage };
     const label = 'converter.' + stage + (stage === 'paused' ? '' : 'Short');
     assert.deepEqual(store.playerStatus, { percent: '67%', label, elapsedMs: 22950 });
     const row = render(Info).body;
     const [details, badge] = row.split('preview-badge-slot');
-    assert.match(details, /V2 · MIDI/);
+    assert.match(details, /Bass take · MIDI/);
     assert.ok(!details.includes(label));
     assert.ok(badge.includes(label));
     assert.match(badge, /badge-percent[^>]*>67%[\s\S]*?converter\.elapsedSeconds 22</);

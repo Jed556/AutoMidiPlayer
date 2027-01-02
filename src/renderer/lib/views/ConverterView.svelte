@@ -4,7 +4,7 @@
   import { converterStore as converter } from '../state/converterStore.svelte';
   import { uiStore } from '../state/uiStore.svelte';
   import { themeStore } from '../state/themeStore.svelte';
-  import type { ConversionVersion, Draft } from '$shared/types/converter';
+  import type { Draft } from '$shared/types/converter';
   import Button from '../components/Common/Button.svelte';
   import Dropdown from '../components/Common/Dropdown.svelte';
   import FluentIcon from '../components/Icons/FluentIcon.svelte';
@@ -14,10 +14,11 @@
   import DeviceNotice from '../components/Converter/DeviceNotice.svelte';
   import Instruments from '../components/Converter/Instruments.svelte';
   import ModelMenu from '../components/Converter/ModelMenu.svelte';
-  import PickerLabel from '../components/Converter/PickerLabel.svelte';
+  import PickerOption from '../components/Converter/PickerOption.svelte';
+  import VersionMenu from '../components/Converter/VersionMenu.svelte';
   import SweepLabel from '../components/Converter/SweepLabel.svelte';
   import TranscriptionMark from '../components/Converter/TranscriptionMark.svelte';
-  import { ConverterRoll, modelSize, timeLabel, versionDetails } from '../components/Converter/presentation';
+  import { COMPACT_FOOTER_WIDTH, ConverterRoll, modelSize, timeLabel } from '../components/Converter/presentation';
 
   const preview = converter.transport;
   const source = { kind: 'preview', transport: preview } as const;
@@ -106,7 +107,10 @@
   let rollWidth = $state(0);
   const compactAction = $derived(rollWidth < (restoreModel ? 395 : 250));
   const showSecondaryLabels = $derived(rollWidth > (restoreModel ? 590 : 430));
-  const actionLabel = $derived(restoreModel && !verifying && rollWidth <= 555
+  const actionIcon = $derived(restoreModel ? 'ArrowDownload' : interrupted ? 'Play'
+    : download ? 'ArrowDownload' : verifying ? 'ArrowSync' : 'Transcription');
+  const compactFooter = $derived(rollWidth <= COMPACT_FOOTER_WIDTH);
+  const actionLabel = $derived(restoreModel && !verifying && compactFooter
     ? t('converter.downloadContinueShort', { size: modelSize(restoreModel.downloadBytes ?? restoreModel.entry.bytes) }) : caption);
   const collapsed = $derived(uiStore.converterSidebarCollapsed);
   const stackedControls = $derived(rollWidth <= 390);
@@ -132,31 +136,8 @@
 
   const draftOptions = $derived(converter.drafts.map(item => ({
     value: item.id, label: item.name, description: timeLabel(item.durationUs),
-    actionIcon: item.id === operation?.draftId ? undefined : 'Delete',
-    actionTitle: t('converter.discard'), onaction: () => void discard(item),
+    onremove: item.id === operation?.draftId ? undefined : () => discard(item),
   })));
-
-  async function removeVersion(item: Draft, result: ConversionVersion) {
-    const choice = await uiStore.showActionDialog({
-      title: t('converter.removeVersionTitle', { number: result.number }),
-      body: t('converter.removeVersionBody') + (result.remote &&
-        ['unknown', 'paused', 'pending', 'interrupted', 'incomplete'].includes(result.status) ? ' ' + t('converter.forgetRemote') : ''), icon: 'Delete', iconColor: 'var(--status-error)',
-      confirmButton: { variant: 'danger', text: t('converter.removeVersion') },
-      cancelButton: { variant: 'secondary', text: t('dialogs.cancel') },
-    });
-    if (choice === 'Confirmed') await converter.removeVersion(item.id, result.id);
-  }
-
-  const versionOptions = $derived(draft?.versions.map(v => {
-    const active = operation?.versionId === v.id;
-    const modelName = v.model ? v.name : t('converter.combined');
-    return {
-      value: v.id, label: `V${v.number} · ${modelName}`,
-      description: versionDetails(v, active ? converter.operationLabel : undefined, t),
-      actionIcon: active || converter.review.saving ? undefined : 'Delete',
-      actionTitle: t('converter.removeVersion'), onaction: () => draft && void removeVersion(draft, v),
-    };
-  }).reverse() ?? []);
 
   function run(fresh = false) {
     if (!draft || (!canSwitch && !(fresh && converter.canPark))) return;
@@ -210,9 +191,14 @@
             <SweepLabel visible={rollWidth > 610} text={openLabel} />
           </Button>
           <div class="drafts">
-            <Dropdown variant="ghost" portalMenu width="100%" title={draft.path} ariaLabel={t('converter.drafts')}
+            <Dropdown variant="ghost" portalMenu title={draft.path} ariaLabel={t('converter.drafts')}
               options={draftOptions} value={draft.id}
-              onchange={(id) => converter.select(converter.drafts.find(d => d.id === id) ?? null)} />
+              onchange={(id) => converter.select(converter.drafts.find(d => d.id === id) ?? null)}>
+              {#snippet itemSnippet(opt)}
+                <PickerOption label={opt.label} description={opt.description}
+                  removeTitle={t('converter.discard')} onremove={opt.onremove} />
+              {/snippet}
+            </Dropdown>
           </div>
         {:else}
           <h2>{t('nav.converter')}</h2>
@@ -233,7 +219,7 @@
             })} />
         {/if}
         {#if collapsed && hasNotes}
-          <Button variant="ghost" icon="Layer" size="sm" class="responsive-action" title={t('converter.reviewTracks')}
+          <Button variant="ghost" icon="Faders" size="sm" class="responsive-action" title={t('converter.reviewTracks')}
             ariaLabel={t('converter.reviewTracks')} onclick={() => {
               instruments?.showTracks();
               uiStore.setConverterSidebarCollapsed(false);
@@ -255,15 +241,7 @@
       <footer>
         <ModelMenu {rollWidth} />
         {#if draft?.versions.length && version}
-          <div class="versions">
-            <Dropdown variant="ghost" portalMenu singleLineDescriptions alignActions placement="top" width="100%"
-              title={t('converter.version', { number: version.number })} ariaLabel={t('converter.versions')}
-              value={version.id} options={versionOptions}
-              onchange={(id) => converter.select(draft, id)}>
-              <PickerLabel {rollWidth} icon="History24" value={'V' + version.number}
-                suffix={'· ' + (version.model ? version.name : t('converter.combined'))} />
-            </Dropdown>
-          </div>
+          <VersionMenu {draft} {version} {rollWidth} />
         {/if}
         <div class="job-buttons">
           {#if remoteWaiting && !operation && remote?.capabilities.cancel && remote.stop !== 'pending'}
@@ -303,11 +281,11 @@
               <SweepLabel visible={!compactAction} text={t('converter.checkJob')} anchor="left" />
             </Button>
           {:else if draft}
-            <Button variant="ghost" colorMode="accent" icon={restoreModel ? 'ArrowDownload' : interrupted ? 'Play' : download ? 'ArrowDownload' : 'ArrowSync'}
+            <Button variant="ghost" colorMode="accent" icon={actionIcon}
               class="responsive-action" title={caption} ariaLabel={caption}
               disabled={busy || cannotRelease || (!preview.originalAvailable && !(remoteWaiting && interrupted)) || !(current ?? model) || !!issue || !!converter.importing ||
                 verifying || (!interrupted && converter.needsTarget)} onclick={() => run()}>
-              <SweepLabel visible={!compactAction} text={actionLabel} anchor="left" />
+              <SweepLabel visible={actionIcon === 'Transcription' ? !compactFooter : !compactAction} text={actionLabel} anchor="left" />
             </Button>
           {/if}
         </div>
@@ -325,10 +303,7 @@
   header, footer { display: flex; flex-shrink: 0; align-items: center; background: var(--bg-secondary);
     padding: 6px 10px; gap: 6px; min-height: 44px; box-sizing: border-box; }
   h2 { font-weight: 600; font-size: 14px; margin: 0 auto 0 5px; }
-  .drafts, .versions { display: flex; align-items: center; }
-  .drafts { flex: 1; min-width: 0; max-width: 390px; margin-right: auto; }
-  .versions { flex: none; min-width: 0; max-width: min(145px, 25%); }
-  .versions :global(.fluent-dropdown.variant-ghost .dropdown-trigger) { min-height: 32px; }
+  .drafts { display: flex; align-items: center; flex: 1; min-width: 0; max-width: 390px; margin-right: auto; }
   .converter :global(.fluent-btn.responsive-action) { gap: 0; min-width: 32px; padding: 0 9px; }
   .track-count { margin-left: 6px; }
   .empty { display: flex; flex: 1; min-height: 0; flex-direction: column; align-items: center;

@@ -84,7 +84,7 @@
     { id: 'section-hotkeys', icon: 'Keyboard', labelKey: 'settings.hotkeys' },
     { id: 'section-song-defaults', icon: 'MusicNote2', labelKey: 'settings.newSongDefaults' },
     { id: 'section-midi-sources', icon: 'GlobeSearch', labelKey: 'settings.midiSources' },
-    { id: 'section-transcription-models', icon: 'Layer', labelKey: 'settings.transcriptionModels' },
+    { id: 'section-transcription-models', icon: 'SparkCube', labelKey: 'settings.transcriptionModels' },
     { id: 'section-midi-transcription', icon: 'Transcription', labelKey: 'converter.settings' },
     { id: 'section-style', icon: 'Color', labelKey: 'settings.style' },
     { id: 'section-system', icon: 'Settings', labelKey: 'settings.system' },

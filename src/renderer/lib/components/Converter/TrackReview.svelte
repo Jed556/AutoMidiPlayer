@@ -9,6 +9,7 @@
   import Button from '../Common/Button.svelte';
   import CustomScrollViewer from '../Common/CustomScrollViewer.svelte';
   import TrackCard from './TrackCard.svelte';
+  import { versionLabel } from './presentation';
 
   let { tracks, restoringNotes = 0, highlight = $bindable(null) }: {
     tracks: RollTrack[];
@@ -53,7 +54,7 @@
 </script>
 
 {#snippet heading(version: ConversionVersion)}
-  <h4>V{version.number} · {version.model ? version.name : t('converter.combined')}</h4>
+  <h4>{versionLabel(version, t)}</h4>
 {/snippet}
 
 <div class="review-header">
@@ -79,7 +80,7 @@
   {/each}
   {#each comparison.groups as group (group.version.id)}
     <section class="reveal" transition:reveal>
-      {@render heading(group.version)}
+      {@render heading(completed.find(v => v.id === group.version.id) ?? group.version)}
       {#each group.tracks ?? [] as track, i (track.index)}
         <TrackCard {track} part={group.version.parts[i]} bind:highlight />
       {:else}
